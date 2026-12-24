@@ -11,7 +11,7 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { createHash, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 
@@ -48,6 +48,7 @@ import {
   startAgentRun,
 } from "./tools/agent-hub.mjs";
 import { handleHttpMcp } from "./tools/mcp-server.mjs";
+import { isInvokedDirectly } from "./tools/entrypoint.mjs";
 
 function parseServerArgs(argv) {
   const options = {};
@@ -76,8 +77,7 @@ function parseServerArgs(argv) {
 }
 
 const RELEASE_DIR = path.dirname(fileURLToPath(import.meta.url));
-const INVOKED_DIRECTLY = process.argv[1] !== undefined
-  && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
+const INVOKED_DIRECTLY = isInvokedDirectly(import.meta.url);
 let CLI_OPTIONS = {};
 if (INVOKED_DIRECTLY) {
   try {

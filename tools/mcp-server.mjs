@@ -18,7 +18,9 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+
+import { isInvokedDirectly } from "./entrypoint.mjs";
 
 import {
   CHECKPOINT_TYPES,
@@ -1782,8 +1784,7 @@ export function startStdioMcpServer({ root = null, installDir = RELEASE_DIR } = 
   });
 }
 
-const invokedDirectly = process.argv[1] !== undefined
-  && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
+const invokedDirectly = isInvokedDirectly(import.meta.url);
 
 if (invokedDirectly) {
   const argv = process.argv.slice(2);

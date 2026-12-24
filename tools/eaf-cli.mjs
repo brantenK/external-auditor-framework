@@ -18,7 +18,7 @@
 import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, extname, join, relative, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { isInvokedDirectly } from "./entrypoint.mjs";
 
 import {
   ENGINE_ENTRY,
@@ -2201,8 +2201,7 @@ export async function main(argv) {
   return result.code;
 }
 
-const invokedDirectly = process.argv[1] !== undefined
-  && pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
+const invokedDirectly = isInvokedDirectly(import.meta.url);
 
 if (invokedDirectly) {
   main(process.argv.slice(2)).then((code) => {

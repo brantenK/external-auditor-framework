@@ -18,7 +18,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+
+import { isInvokedDirectly } from "./entrypoint.mjs";
 
 import { DEFAULT_PORT, formatStamp } from "./cli-workspace.mjs";
 
@@ -484,7 +486,7 @@ export async function main(argv = process.argv.slice(2)) {
   }
 }
 
-const invokedDirectly = process.argv[1] !== undefined && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
+const invokedDirectly = isInvokedDirectly(import.meta.url);
 if (invokedDirectly) {
   main().then((code) => { process.exitCode = code; });
 }
