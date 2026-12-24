@@ -1,0 +1,39 @@
+date,reference,accountCode,accountName,description,debit,credit,period,currency
+2026-01-01,GL-101,1000,Cash and Cash Equivalents,Opening bank balance FY2026,98000.00,0.00,FY2026,USD
+2026-12-31,GL-102,1000,Cash and Cash Equivalents,Net FY2026 operating and financing cash inflows,47000.00,0.00,FY2026,USD
+2026-01-01,GL-111,1100,Trade Receivables,Opening trade receivables FY2026,154000.00,0.00,FY2026,USD
+2026-12-20,GL-112,1100,Trade Receivables,Net Q4 credit sales INV-2026-1042 and collections,28500.00,0.00,FY2026,USD
+2026-01-01,GL-121,1200,Inventory,Opening finished goods and raw materials,82000.00,0.00,FY2026,USD
+2026-12-31,GL-122,1200,Inventory,Year-end physical stocktake adjustment,12000.00,0.00,FY2026,USD
+2026-01-01,GL-151,1500,Property Plant and Equipment - Cost,Opening PPE gross cost,360000.00,0.00,FY2026,USD
+2026-07-01,GL-152,1500,Property Plant and Equipment - Cost,Addition - Automated QA Scanner FA-004,60000.00,0.00,FY2026,USD
+2026-01-01,GL-153,1510,Accumulated Depreciation - PPE,Opening accumulated depreciation,0.00,86000.00,FY2026,USD
+2026-12-31,GL-154,1510,Accumulated Depreciation - PPE,FY2026 annual depreciation charge,0.00,32000.00,FY2026,USD
+2026-01-01,GL-201,2000,Trade Payables,Opening trade payables,0.00,96000.00,FY2026,USD
+2026-12-31,GL-202,2000,Trade Payables,Net December supplier accruals,0.00,16000.00,FY2026,USD
+2026-01-01,GL-211,2100,Payroll and Statutory Liabilities,Opening payroll tax liability,0.00,21000.00,FY2026,USD
+2026-12-31,GL-212,2100,Payroll and Statutory Liabilities,December statutory payroll accrual,0.00,3500.00,FY2026,USD
+2026-01-01,GL-221,2200,Income Tax Payable,Opening income tax payable,0.00,15000.00,FY2026,USD
+2026-12-31,GL-222,2200,Income Tax Payable,FY2026 net tax provision accrual,0.00,3200.00,FY2026,USD
+2026-01-01,GL-251,2500,Long-Term Bank Loan,Opening bank loan principal,0.00,180000.00,FY2026,USD
+2026-06-30,GL-252,2500,Long-Term Bank Loan,Scheduled principal repayment,30000.00,0.00,FY2026,USD
+2026-01-01,GL-301,3000,Share Capital,Issued ordinary share capital,0.00,100000.00,FY2026,USD
+2026-01-01,GL-311,3100,Retained Earnings - Opening,Brought-forward retained earnings,0.00,196000.00,FY2026,USD
+2026-03-31,GL-401,4000,Revenue - Widget Sales,Q1 commercial widget sales,0.00,225000.00,FY2026,USD
+2026-06-30,GL-402,4000,Revenue - Widget Sales,Q2 commercial widget sales,0.00,248000.00,FY2026,USD
+2026-09-30,GL-403,4000,Revenue - Widget Sales,Q3 commercial widget sales,0.00,262000.00,FY2026,USD
+2026-12-18,GL-404,4000,Revenue - Widget Sales,Q4 widget sales incl. INV-2026-1042,0.00,245000.00,FY2026,USD
+2026-06-30,GL-501,5000,Cost of Sales,H1 raw materials and direct manufacturing costs,262000.00,0.00,FY2026,USD
+2026-12-31,GL-502,5000,Cost of Sales,H2 raw materials and direct manufacturing costs,278000.00,0.00,FY2026,USD
+2026-06-30,GL-611,6100,Salaries and Wages,H1 payroll run - production and admin,95000.00,0.00,FY2026,USD
+2026-12-31,GL-612,6100,Salaries and Wages,H2 payroll run - production and admin,100000.00,0.00,FY2026,USD
+2026-12-03,GL-801,6200,Operating Expenses,Warehouse lease and utilities - December,12500.00,0.00,FY2026,USD
+2026-12-07,GL-802,6200,Operating Expenses,Industrial packaging materials batch B-44,11400.00,0.00,FY2026,USD
+2026-12-11,GL-803,6200,Operating Expenses,Equipment preventive maintenance contract Q4,9800.00,0.00,FY2026,USD
+2026-12-14,GL-804,6200,Operating Expenses,Outbound freight and customs brokerage - North Hub,8400.00,0.00,FY2026,USD
+2026-12-18,GL-805,6200,Operating Expenses,ERP cloud hosting and cybersecurity subscription,6900.00,0.00,FY2026,USD
+2026-12-21,GL-806,6200,Operating Expenses,Factory consumables and safety gear replenishment,5500.00,0.00,FY2026,USD
+2026-12-24,GL-807,6200,Operating Expenses,Commercial liability insurance installment,4800.00,0.00,FY2026,USD
+2026-12-29,GL-808,6200,Operating Expenses,External testing lab certification fees,3900.00,0.00,FY2026,USD
+2026-12-31,GL-631,6300,Depreciation Expense,FY2026 PPE depreciation per fixed asset register,32000.00,0.00,FY2026,USD
+2026-12-31,GL-701,7000,Income Tax Expense,FY2026 corporate income tax provision,27000.00,0.00,FY2026,USD

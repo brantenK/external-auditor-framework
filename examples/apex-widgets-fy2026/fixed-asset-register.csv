@@ -1,0 +1,5 @@
+assetId,description,category,acquisitionDate,cost,openingAccumDepr,additionsFY2026,disposalsFY2026,depreciationRatePct,depreciationFY2026,closingAccumDepr,closingNBV,location
+FA-001,CNC Milling Machine A,Plant & Machinery,2023-01-15,180000.00,54000.00,0.00,0.00,10.0,18000.00,72000.00,108000.00,Main Factory Floor
+FA-002,Packaging Conveyor Line,Plant & Machinery,2024-01-10,120000.00,24000.00,0.00,0.00,6.67,8000.00,32000.00,88000.00,Main Factory Floor
+FA-003,Delivery Van Fleet,Motor Vehicles,2025-01-05,60000.00,8000.00,0.00,0.00,6.67,4000.00,12000.00,48000.00,Logistics Bay
+FA-004,Automated QA Scanner,Equipment,2026-07-01,60000.00,0.00,60000.00,0.00,6.67,2000.00,2000.00,58000.00,Quality Lab

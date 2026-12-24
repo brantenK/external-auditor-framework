@@ -1,0 +1,817 @@
+date,reference,accountCode,accountName,description,debit,credit,period,currency
+2026-01-01,OPN-2026-001-01,1000,Cash at Bank - Main Operating Account,Opening Trial Balance brought forward from FY2025,285400.00,0.00,2026-01,USD
+2026-01-01,OPN-2026-001-02,1010,Cash at Bank - Reserve Savings Account,Opening Trial Balance brought forward from FY2025,120000.00,0.00,2026-01,USD
+2026-01-01,OPN-2026-001-03,1020,Petty Cash Imprest Float,Opening Trial Balance brought forward from FY2025,2500.00,0.00,2026-01,USD
+2026-01-01,OPN-2026-001-04,1100,Trade Receivables Control,Opening Trial Balance brought forward from FY2025,268500.00,0.00,2026-01,USD
+2026-01-01,OPN-2026-001-05,1110,Allowance for Expected Credit Losses,Opening Trial Balance brought forward from FY2025,0.00,14200.00,2026-01,USD
+2026-01-01,OPN-2026-001-06,1120,Prepayments and Utility Deposits,Opening Trial Balance brought forward from FY2025,28400.00,0.00,2026-01,USD
+2026-01-01,OPN-2026-001-07,1200,Inventory - Raw Materials,Opening Trial Balance brought forward from FY2025,142000.00,0.00,2026-01,USD
+2026-01-01,OPN-2026-001-08,1210,Inventory - Work in Progress,Opening Trial Balance brought forward from FY2025,68500.00,0.00,2026-01,USD
+2026-01-01,OPN-2026-001-09,1220,Inventory - Finished Goods,Opening Trial Balance brought forward from FY2025,174000.00,0.00,2026-01,USD
+2026-01-01,OPN-2026-001-10,1230,Inventory - Obsolescence Allowance,Opening Trial Balance brought forward from FY2025,0.00,12500.00,2026-01,USD
+2026-01-01,OPN-2026-001-11,1500,PPE - Land and Buildings (Cost),Opening Trial Balance brought forward from FY2025,640000.00,0.00,2026-01,USD
+2026-01-01,OPN-2026-001-12,1505,PPE - Land and Buildings (Accum Depr),Opening Trial Balance brought forward from FY2025,0.00,96000.00,2026-01,USD
+2026-01-01,OPN-2026-001-13,1510,PPE - Plant and Machinery (Cost),Opening Trial Balance brought forward from FY2025,520000.00,0.00,2026-01,USD
+2026-01-01,OPN-2026-001-14,1515,PPE - Plant and Machinery (Accum Depr),Opening Trial Balance brought forward from FY2025,0.00,164000.00,2026-01,USD
+2026-01-01,OPN-2026-001-15,1520,PPE - Vehicles and IT Equipment (Cost),Opening Trial Balance brought forward from FY2025,210000.00,0.00,2026-01,USD
+2026-01-01,OPN-2026-001-16,1525,PPE - Vehicles and IT Equipment (Accum Depr),Opening Trial Balance brought forward from FY2025,0.00,78000.00,2026-01,USD
+2026-01-01,OPN-2026-001-17,1600,Intangibles - ERP and CAD Software (Cost),Opening Trial Balance brought forward from FY2025,95000.00,0.00,2026-01,USD
+2026-01-01,OPN-2026-001-18,1605,Intangibles - ERP and CAD Software (Accum Amort),Opening Trial Balance brought forward from FY2025,0.00,38000.00,2026-01,USD
+2026-01-01,OPN-2026-001-19,1650,Investment Property - Annex Warehouse (FV),Opening Trial Balance brought forward from FY2025,340000.00,0.00,2026-01,USD
+2026-01-01,OPN-2026-001-20,1700,Other Financial Assets - Listed Bond Portfolio,Opening Trial Balance brought forward from FY2025,85000.00,0.00,2026-01,USD
+2026-01-01,OPN-2026-001-21,1750,Investment in Subsidiary - Apex Logistics Ltd,Opening Trial Balance brought forward from FY2025,150000.00,0.00,2026-01,USD
+2026-01-01,OPN-2026-001-22,1760,Intercompany Loan Receivable - Apex Logistics Ltd,Opening Trial Balance brought forward from FY2025,90000.00,0.00,2026-01,USD
+2026-01-01,OPN-2026-001-23,1770,Counterparty Loan Receivable - Harborview Holdings,Opening Trial Balance brought forward from FY2025,60000.00,0.00,2026-01,USD
+2026-01-01,OPN-2026-001-24,1800,Deferred Tax Asset,Opening Trial Balance brought forward from FY2025,26400.00,0.00,2026-01,USD
+2026-01-01,OPN-2026-001-25,2000,Trade Payables Control,Opening Trial Balance brought forward from FY2025,0.00,198400.00,2026-01,USD
+2026-01-01,OPN-2026-001-26,2010,Accrued Expenses,Opening Trial Balance brought forward from FY2025,0.00,42600.00,2026-01,USD
+2026-01-01,OPN-2026-001-27,2100,Payroll Tax Payable (PAYE and Social),Opening Trial Balance brought forward from FY2025,0.00,31800.00,2026-01,USD
+2026-01-01,OPN-2026-001-28,2110,Leave Pay Provision,Opening Trial Balance brought forward from FY2025,0.00,28400.00,2026-01,USD
+2026-01-01,OPN-2026-001-29,2120,Deferred Revenue - Service Contracts,Opening Trial Balance brought forward from FY2025,0.00,36000.00,2026-01,USD
+2026-01-01,OPN-2026-001-30,2150,Indirect Tax (VAT/GST) Control Account,Opening Trial Balance brought forward from FY2025,0.00,24500.00,2026-01,USD
+2026-01-01,OPN-2026-001-31,2200,Current Income Tax Payable,Opening Trial Balance brought forward from FY2025,0.00,38200.00,2026-01,USD
+2026-01-01,OPN-2026-001-32,2250,Bank Overdraft and Revolving Facility,Opening Trial Balance brought forward from FY2025,0.00,55000.00,2026-01,USD
+2026-01-01,OPN-2026-001-33,2500,Long-Term Bank Loan - Summit Commercial,Opening Trial Balance brought forward from FY2025,0.00,480000.00,2026-01,USD
+2026-01-01,OPN-2026-001-34,2510,Lease Liability - Premises and Equipment,Opening Trial Balance brought forward from FY2025,0.00,145000.00,2026-01,USD
+2026-01-01,OPN-2026-001-35,3000,Share Capital - Ordinary Shares,Opening Trial Balance brought forward from FY2025,0.00,250000.00,2026-01,USD
+2026-01-01,OPN-2026-001-36,3010,Share Premium Reserve,Opening Trial Balance brought forward from FY2025,0.00,150000.00,2026-01,USD
+2026-01-01,OPN-2026-001-37,3100,Retained Earnings - Opening,Opening Trial Balance brought forward from FY2025,0.00,1303100.00,2026-01,USD
+2026-01-01,OPN-2026-001-38,3200,General Reserve,Opening Trial Balance brought forward from FY2025,0.00,120000.00,2026-01,USD
+2026-01-15,INV-DOM-2026-01-01,1100,Trade Receivables Control,Domestic commercial widget sales - 01/2026,194304.00,0.00,2026-01,USD
+2026-01-15,INV-DOM-2026-01-02,4000,Revenue - Domestic Widget Sales,Domestic commercial widget sales - 01/2026,0.00,168960.00,2026-01,USD
+2026-01-15,INV-DOM-2026-01-03,2150,Indirect Tax (VAT/GST) Control Account,Domestic commercial widget sales - 01/2026,0.00,25344.00,2026-01,USD
+2026-01-31,INV-SVC-2026-01-01,1100,Trade Receivables Control,Calibration and maintenance contracts - 01/2026,33225.00,0.00,2026-01,USD
+2026-01-31,INV-SVC-2026-01-02,2120,Deferred Revenue - Service Contracts,Calibration and maintenance contracts - 01/2026,3000.00,0.00,2026-01,USD
+2026-01-31,INV-SVC-2026-01-03,4010,Revenue - Service and Maintenance Contracts,Calibration and maintenance contracts - 01/2026,0.00,31500.00,2026-01,USD
+2026-01-31,INV-SVC-2026-01-04,2150,Indirect Tax (VAT/GST) Control Account,Calibration and maintenance contracts - 01/2026,0.00,4725.00,2026-01,USD
+2026-01-25,INV-EXP-2026-01-01,1100,Trade Receivables Control,Export widget shipments (zero-rated) - 01/2026,42240.00,0.00,2026-01,USD
+2026-01-25,INV-EXP-2026-01-02,4020,Revenue - Export Widget Sales,Export widget shipments (zero-rated) - 01/2026,0.00,42240.00,2026-01,USD
+2026-01-25,CRN-2026-01-01,4030,Sales Returns and Customer Rebates,Customer returns and volume rebates - 01/2026,3696.00,0.00,2026-01,USD
+2026-01-25,CRN-2026-01-02,2150,Indirect Tax (VAT/GST) Control Account,Customer returns and volume rebates - 01/2026,554.40,0.00,2026-01,USD
+2026-01-25,CRN-2026-01-03,1100,Trade Receivables Control,Customer returns and volume rebates - 01/2026,0.00,4250.40,2026-01,USD
+2026-01-31,RCP-2026-01-01,1000,Cash at Bank - Main Operating Account,Customer EFT collections - 01/2026,261318.60,0.00,2026-01,USD
+2026-01-31,RCP-2026-01-02,1100,Trade Receivables Control,Customer EFT collections - 01/2026,0.00,261318.60,2026-01,USD
+2026-01-08,PUR-RM-2026-01-01,5000,Cost of Sales - Raw Material Purchases,"Raw steel, alloys and fasteners - 01/2026",86240.00,0.00,2026-01,USD
+2026-01-08,PUR-RM-2026-01-02,2150,Indirect Tax (VAT/GST) Control Account,"Raw steel, alloys and fasteners - 01/2026",12936.00,0.00,2026-01,USD
+2026-01-08,PUR-RM-2026-01-03,2000,Trade Payables Control,"Raw steel, alloys and fasteners - 01/2026",0.00,99176.00,2026-01,USD
+2026-01-15,PUR-SC-2026-01-01,5020,Cost of Sales - Inbound Freight and Duties,Inbound freight and subcontract machining - 01/2026,7392.00,0.00,2026-01,USD
+2026-01-15,PUR-SC-2026-01-02,5030,Cost of Sales - Subcontract Machining,Inbound freight and subcontract machining - 01/2026,13376.00,0.00,2026-01,USD
+2026-01-15,PUR-SC-2026-01-03,2150,Indirect Tax (VAT/GST) Control Account,Inbound freight and subcontract machining - 01/2026,2006.40,0.00,2026-01,USD
+2026-01-15,PUR-SC-2026-01-04,2000,Trade Payables Control,Inbound freight and subcontract machining - 01/2026,0.00,22774.40,2026-01,USD
+2026-01-25,PMT-SUP-2026-01-01,2000,Trade Payables Control,Scheduled supplier EFT settlement - 01/2026,119850.40,0.00,2026-01,USD
+2026-01-25,PMT-SUP-2026-01-02,1000,Cash at Bank - Main Operating Account,Scheduled supplier EFT settlement - 01/2026,0.00,119850.40,2026-01,USD
+2026-01-25,PAY-2026-01-01,5010,Cost of Sales - Direct Labour,Monthly payroll run and statutory taxes - 01/2026,37500.00,0.00,2026-01,USD
+2026-01-25,PAY-2026-01-02,6000,Employee Costs - Administration Salaries,Monthly payroll run and statutory taxes - 01/2026,32500.00,0.00,2026-01,USD
+2026-01-25,PAY-2026-01-03,6010,Employee Costs - Warehouse Wages and Overtime,Monthly payroll run and statutory taxes - 01/2026,13500.00,0.00,2026-01,USD
+2026-01-25,PAY-2026-01-04,6020,"Employee Costs - Bonuses, Payroll Tax and Benefits",Monthly payroll run and statutory taxes - 01/2026,7200.00,0.00,2026-01,USD
+2026-01-25,PAY-2026-01-05,2100,Payroll Tax Payable (PAYE and Social),Monthly payroll run and statutory taxes - 01/2026,0.00,16800.00,2026-01,USD
+2026-01-25,PAY-2026-01-06,1000,Cash at Bank - Main Operating Account,Monthly payroll run and statutory taxes - 01/2026,0.00,73900.00,2026-01,USD
+2026-01-08,TAX-PAYE-2026-01-01,2100,Payroll Tax Payable (PAYE and Social),Statutory payroll tax remittance - 01/2026,16400.00,0.00,2026-01,USD
+2026-01-08,TAX-PAYE-2026-01-02,1000,Cash at Bank - Main Operating Account,Statutory payroll tax remittance - 01/2026,0.00,16400.00,2026-01,USD
+2026-01-31,DEP-2026-01-01,6150,Operating Expenses - Depreciation (PPE),Monthly PPE depreciation schedule - 01/2026,8100.00,0.00,2026-01,USD
+2026-01-31,DEP-2026-01-02,1505,PPE - Land and Buildings (Accum Depr),Monthly PPE depreciation schedule - 01/2026,0.00,1600.00,2026-01,USD
+2026-01-31,DEP-2026-01-03,1515,PPE - Plant and Machinery (Accum Depr),Monthly PPE depreciation schedule - 01/2026,0.00,4200.00,2026-01,USD
+2026-01-31,DEP-2026-01-04,1525,PPE - Vehicles and IT Equipment (Accum Depr),Monthly PPE depreciation schedule - 01/2026,0.00,2300.00,2026-01,USD
+2026-01-31,AMR-2026-01-01,6160,Operating Expenses - Amortization (Intangibles),Monthly ERP and CAD software amortization - 01/2026,1950.00,0.00,2026-01,USD
+2026-01-31,AMR-2026-01-02,1605,Intangibles - ERP and CAD Software (Accum Amort),Monthly ERP and CAD software amortization - 01/2026,0.00,1950.00,2026-01,USD
+2026-01-08,RNT-2026-01-01,6100,Operating Expenses - Rent and Utilities,"Factory utilities, rates and ancillary rent - 01/2026",11400.00,0.00,2026-01,USD
+2026-01-08,RNT-2026-01-02,1000,Cash at Bank - Main Operating Account,"Factory utilities, rates and ancillary rent - 01/2026",0.00,11400.00,2026-01,USD
+2026-01-31,INS-2026-01-01,6110,Operating Expenses - Commercial Insurance,Monthly commercial insurance amortization - 01/2026,3100.00,0.00,2026-01,USD
+2026-01-31,INS-2026-01-02,1120,Prepayments and Utility Deposits,Monthly commercial insurance amortization - 01/2026,0.00,3100.00,2026-01,USD
+2026-01-15,IT-2026-01-01,6180,"Operating Expenses - IT, Cloud and Office Supplies","ERP cloud hosting, licenses and office consumables - 01/2026",4150.00,0.00,2026-01,USD
+2026-01-15,IT-2026-01-02,6170,"Operating Expenses - Bad Debt, ECL and Bank Charges","ERP cloud hosting, licenses and office consumables - 01/2026",680.00,0.00,2026-01,USD
+2026-01-15,IT-2026-01-03,1000,Cash at Bank - Main Operating Account,"ERP cloud hosting, licenses and office consumables - 01/2026",0.00,4830.00,2026-01,USD
+2026-01-25,MKT-2026-01-01,6130,Operating Expenses - Marketing and Travel,"Marketing campaigns, travel and plant repairs - 01/2026",4200.00,0.00,2026-01,USD
+2026-01-25,MKT-2026-01-02,6140,Operating Expenses - Repairs and Maintenance,"Marketing campaigns, travel and plant repairs - 01/2026",3750.00,0.00,2026-01,USD
+2026-01-25,MKT-2026-01-03,1000,Cash at Bank - Main Operating Account,"Marketing campaigns, travel and plant repairs - 01/2026",0.00,7950.00,2026-01,USD
+2026-01-31,LSE-2026-01-01,2510,Lease Liability - Premises and Equipment,Lease installment - premises and equipment - 01/2026,2400.00,0.00,2026-01,USD
+2026-01-31,LSE-2026-01-02,6500,Finance Costs - Loan and Lease Interest,Lease installment - premises and equipment - 01/2026,850.00,0.00,2026-01,USD
+2026-01-31,LSE-2026-01-03,1000,Cash at Bank - Main Operating Account,Lease installment - premises and equipment - 01/2026,0.00,3250.00,2026-01,USD
+2026-01-31,VAT-2026-01-01,2150,Indirect Tax (VAT/GST) Control Account,Indirect tax (VAT/GST) periodic return payment - 01/2026,18500.00,0.00,2026-01,USD
+2026-01-31,VAT-2026-01-02,1000,Cash at Bank - Main Operating Account,Indirect tax (VAT/GST) periodic return payment - 01/2026,0.00,18500.00,2026-01,USD
+2026-01-31,INT-INC-2026-01-01,1010,Cash at Bank - Reserve Savings Account,Reserve bank interest credited - 01/2026,650.00,0.00,2026-01,USD
+2026-01-31,INT-INC-2026-01-02,4300,Investment Income - Interest and Dividends,Reserve bank interest credited - 01/2026,0.00,650.00,2026-01,USD
+2026-01-31,PET-2026-01-01,6180,"Operating Expenses - IT, Cloud and Office Supplies",Petty cash float reimbursement - 01/2026,420.00,0.00,2026-01,USD
+2026-01-31,PET-2026-01-02,1000,Cash at Bank - Main Operating Account,Petty cash float reimbursement - 01/2026,0.00,420.00,2026-01,USD
+2026-02-15,INV-DOM-2026-02-01,1100,Trade Receivables Control,Domestic commercial widget sales - 02/2026,203136.00,0.00,2026-02,USD
+2026-02-15,INV-DOM-2026-02-02,4000,Revenue - Domestic Widget Sales,Domestic commercial widget sales - 02/2026,0.00,176640.00,2026-02,USD
+2026-02-15,INV-DOM-2026-02-03,2150,Indirect Tax (VAT/GST) Control Account,Domestic commercial widget sales - 02/2026,0.00,26496.00,2026-02,USD
+2026-02-28,INV-SVC-2026-02-01,1100,Trade Receivables Control,Calibration and maintenance contracts - 02/2026,33225.00,0.00,2026-02,USD
+2026-02-28,INV-SVC-2026-02-02,2120,Deferred Revenue - Service Contracts,Calibration and maintenance contracts - 02/2026,3000.00,0.00,2026-02,USD
+2026-02-28,INV-SVC-2026-02-03,4010,Revenue - Service and Maintenance Contracts,Calibration and maintenance contracts - 02/2026,0.00,31500.00,2026-02,USD
+2026-02-28,INV-SVC-2026-02-04,2150,Indirect Tax (VAT/GST) Control Account,Calibration and maintenance contracts - 02/2026,0.00,4725.00,2026-02,USD
+2026-02-25,INV-EXP-2026-02-01,1100,Trade Receivables Control,Export widget shipments (zero-rated) - 02/2026,44160.00,0.00,2026-02,USD
+2026-02-25,INV-EXP-2026-02-02,4020,Revenue - Export Widget Sales,Export widget shipments (zero-rated) - 02/2026,0.00,44160.00,2026-02,USD
+2026-02-25,CRN-2026-02-01,4030,Sales Returns and Customer Rebates,Customer returns and volume rebates - 02/2026,3864.00,0.00,2026-02,USD
+2026-02-25,CRN-2026-02-02,2150,Indirect Tax (VAT/GST) Control Account,Customer returns and volume rebates - 02/2026,579.60,0.00,2026-02,USD
+2026-02-25,CRN-2026-02-03,1100,Trade Receivables Control,Customer returns and volume rebates - 02/2026,0.00,4443.60,2026-02,USD
+2026-02-28,RCP-2026-02-01,1000,Cash at Bank - Main Operating Account,Customer EFT collections - 02/2026,271877.40,0.00,2026-02,USD
+2026-02-28,RCP-2026-02-02,1100,Trade Receivables Control,Customer EFT collections - 02/2026,0.00,271877.40,2026-02,USD
+2026-02-08,PUR-RM-2026-02-01,5000,Cost of Sales - Raw Material Purchases,"Raw steel, alloys and fasteners - 02/2026",90160.00,0.00,2026-02,USD
+2026-02-08,PUR-RM-2026-02-02,2150,Indirect Tax (VAT/GST) Control Account,"Raw steel, alloys and fasteners - 02/2026",13524.00,0.00,2026-02,USD
+2026-02-08,PUR-RM-2026-02-03,2000,Trade Payables Control,"Raw steel, alloys and fasteners - 02/2026",0.00,103684.00,2026-02,USD
+2026-02-15,PUR-SC-2026-02-01,5020,Cost of Sales - Inbound Freight and Duties,Inbound freight and subcontract machining - 02/2026,7728.00,0.00,2026-02,USD
+2026-02-15,PUR-SC-2026-02-02,5030,Cost of Sales - Subcontract Machining,Inbound freight and subcontract machining - 02/2026,13984.00,0.00,2026-02,USD
+2026-02-15,PUR-SC-2026-02-03,2150,Indirect Tax (VAT/GST) Control Account,Inbound freight and subcontract machining - 02/2026,2097.60,0.00,2026-02,USD
+2026-02-15,PUR-SC-2026-02-04,2000,Trade Payables Control,Inbound freight and subcontract machining - 02/2026,0.00,23809.60,2026-02,USD
+2026-02-25,PMT-SUP-2026-02-01,2000,Trade Payables Control,Scheduled supplier EFT settlement - 02/2026,125393.60,0.00,2026-02,USD
+2026-02-25,PMT-SUP-2026-02-02,1000,Cash at Bank - Main Operating Account,Scheduled supplier EFT settlement - 02/2026,0.00,125393.60,2026-02,USD
+2026-02-25,PAY-2026-02-01,5010,Cost of Sales - Direct Labour,Monthly payroll run and statutory taxes - 02/2026,37500.00,0.00,2026-02,USD
+2026-02-25,PAY-2026-02-02,6000,Employee Costs - Administration Salaries,Monthly payroll run and statutory taxes - 02/2026,32500.00,0.00,2026-02,USD
+2026-02-25,PAY-2026-02-03,6010,Employee Costs - Warehouse Wages and Overtime,Monthly payroll run and statutory taxes - 02/2026,13500.00,0.00,2026-02,USD
+2026-02-25,PAY-2026-02-04,6020,"Employee Costs - Bonuses, Payroll Tax and Benefits",Monthly payroll run and statutory taxes - 02/2026,7200.00,0.00,2026-02,USD
+2026-02-25,PAY-2026-02-05,2100,Payroll Tax Payable (PAYE and Social),Monthly payroll run and statutory taxes - 02/2026,0.00,16800.00,2026-02,USD
+2026-02-25,PAY-2026-02-06,1000,Cash at Bank - Main Operating Account,Monthly payroll run and statutory taxes - 02/2026,0.00,73900.00,2026-02,USD
+2026-02-08,TAX-PAYE-2026-02-01,2100,Payroll Tax Payable (PAYE and Social),Statutory payroll tax remittance - 02/2026,16400.00,0.00,2026-02,USD
+2026-02-08,TAX-PAYE-2026-02-02,1000,Cash at Bank - Main Operating Account,Statutory payroll tax remittance - 02/2026,0.00,16400.00,2026-02,USD
+2026-02-28,DEP-2026-02-01,6150,Operating Expenses - Depreciation (PPE),Monthly PPE depreciation schedule - 02/2026,8100.00,0.00,2026-02,USD
+2026-02-28,DEP-2026-02-02,1505,PPE - Land and Buildings (Accum Depr),Monthly PPE depreciation schedule - 02/2026,0.00,1600.00,2026-02,USD
+2026-02-28,DEP-2026-02-03,1515,PPE - Plant and Machinery (Accum Depr),Monthly PPE depreciation schedule - 02/2026,0.00,4200.00,2026-02,USD
+2026-02-28,DEP-2026-02-04,1525,PPE - Vehicles and IT Equipment (Accum Depr),Monthly PPE depreciation schedule - 02/2026,0.00,2300.00,2026-02,USD
+2026-02-28,AMR-2026-02-01,6160,Operating Expenses - Amortization (Intangibles),Monthly ERP and CAD software amortization - 02/2026,1950.00,0.00,2026-02,USD
+2026-02-28,AMR-2026-02-02,1605,Intangibles - ERP and CAD Software (Accum Amort),Monthly ERP and CAD software amortization - 02/2026,0.00,1950.00,2026-02,USD
+2026-02-08,RNT-2026-02-01,6100,Operating Expenses - Rent and Utilities,"Factory utilities, rates and ancillary rent - 02/2026",11400.00,0.00,2026-02,USD
+2026-02-08,RNT-2026-02-02,1000,Cash at Bank - Main Operating Account,"Factory utilities, rates and ancillary rent - 02/2026",0.00,11400.00,2026-02,USD
+2026-02-28,INS-2026-02-01,6110,Operating Expenses - Commercial Insurance,Monthly commercial insurance amortization - 02/2026,3100.00,0.00,2026-02,USD
+2026-02-28,INS-2026-02-02,1120,Prepayments and Utility Deposits,Monthly commercial insurance amortization - 02/2026,0.00,3100.00,2026-02,USD
+2026-02-15,IT-2026-02-01,6180,"Operating Expenses - IT, Cloud and Office Supplies","ERP cloud hosting, licenses and office consumables - 02/2026",4150.00,0.00,2026-02,USD
+2026-02-15,IT-2026-02-02,6170,"Operating Expenses - Bad Debt, ECL and Bank Charges","ERP cloud hosting, licenses and office consumables - 02/2026",680.00,0.00,2026-02,USD
+2026-02-15,IT-2026-02-03,1000,Cash at Bank - Main Operating Account,"ERP cloud hosting, licenses and office consumables - 02/2026",0.00,4830.00,2026-02,USD
+2026-02-25,MKT-2026-02-01,6130,Operating Expenses - Marketing and Travel,"Marketing campaigns, travel and plant repairs - 02/2026",4200.00,0.00,2026-02,USD
+2026-02-25,MKT-2026-02-02,6140,Operating Expenses - Repairs and Maintenance,"Marketing campaigns, travel and plant repairs - 02/2026",3750.00,0.00,2026-02,USD
+2026-02-25,MKT-2026-02-03,1000,Cash at Bank - Main Operating Account,"Marketing campaigns, travel and plant repairs - 02/2026",0.00,7950.00,2026-02,USD
+2026-02-28,LSE-2026-02-01,2510,Lease Liability - Premises and Equipment,Lease installment - premises and equipment - 02/2026,2400.00,0.00,2026-02,USD
+2026-02-28,LSE-2026-02-02,6500,Finance Costs - Loan and Lease Interest,Lease installment - premises and equipment - 02/2026,850.00,0.00,2026-02,USD
+2026-02-28,LSE-2026-02-03,1000,Cash at Bank - Main Operating Account,Lease installment - premises and equipment - 02/2026,0.00,3250.00,2026-02,USD
+2026-02-28,VAT-2026-02-01,2150,Indirect Tax (VAT/GST) Control Account,Indirect tax (VAT/GST) periodic return payment - 02/2026,18500.00,0.00,2026-02,USD
+2026-02-28,VAT-2026-02-02,1000,Cash at Bank - Main Operating Account,Indirect tax (VAT/GST) periodic return payment - 02/2026,0.00,18500.00,2026-02,USD
+2026-02-28,INT-INC-2026-02-01,1010,Cash at Bank - Reserve Savings Account,Reserve bank interest credited - 02/2026,650.00,0.00,2026-02,USD
+2026-02-28,INT-INC-2026-02-02,4300,Investment Income - Interest and Dividends,Reserve bank interest credited - 02/2026,0.00,650.00,2026-02,USD
+2026-02-28,PET-2026-02-01,6180,"Operating Expenses - IT, Cloud and Office Supplies",Petty cash float reimbursement - 02/2026,420.00,0.00,2026-02,USD
+2026-02-28,PET-2026-02-02,1000,Cash at Bank - Main Operating Account,Petty cash float reimbursement - 02/2026,0.00,420.00,2026-02,USD
+2026-03-15,INV-DOM-2026-03-01,1100,Trade Receivables Control,Domestic commercial widget sales - 03/2026,229632.00,0.00,2026-03,USD
+2026-03-15,INV-DOM-2026-03-02,4000,Revenue - Domestic Widget Sales,Domestic commercial widget sales - 03/2026,0.00,199680.00,2026-03,USD
+2026-03-15,INV-DOM-2026-03-03,2150,Indirect Tax (VAT/GST) Control Account,Domestic commercial widget sales - 03/2026,0.00,29952.00,2026-03,USD
+2026-03-31,INV-SVC-2026-03-01,1100,Trade Receivables Control,Calibration and maintenance contracts - 03/2026,33225.00,0.00,2026-03,USD
+2026-03-31,INV-SVC-2026-03-02,2120,Deferred Revenue - Service Contracts,Calibration and maintenance contracts - 03/2026,3000.00,0.00,2026-03,USD
+2026-03-31,INV-SVC-2026-03-03,4010,Revenue - Service and Maintenance Contracts,Calibration and maintenance contracts - 03/2026,0.00,31500.00,2026-03,USD
+2026-03-31,INV-SVC-2026-03-04,2150,Indirect Tax (VAT/GST) Control Account,Calibration and maintenance contracts - 03/2026,0.00,4725.00,2026-03,USD
+2026-03-25,INV-EXP-2026-03-01,1100,Trade Receivables Control,Export widget shipments (zero-rated) - 03/2026,49920.00,0.00,2026-03,USD
+2026-03-25,INV-EXP-2026-03-02,4020,Revenue - Export Widget Sales,Export widget shipments (zero-rated) - 03/2026,0.00,49920.00,2026-03,USD
+2026-03-25,CRN-2026-03-01,4030,Sales Returns and Customer Rebates,Customer returns and volume rebates - 03/2026,4368.00,0.00,2026-03,USD
+2026-03-25,CRN-2026-03-02,2150,Indirect Tax (VAT/GST) Control Account,Customer returns and volume rebates - 03/2026,655.20,0.00,2026-03,USD
+2026-03-25,CRN-2026-03-03,1100,Trade Receivables Control,Customer returns and volume rebates - 03/2026,0.00,5023.20,2026-03,USD
+2026-03-31,RCP-2026-03-01,1000,Cash at Bank - Main Operating Account,Customer EFT collections - 03/2026,303553.80,0.00,2026-03,USD
+2026-03-31,RCP-2026-03-02,1100,Trade Receivables Control,Customer EFT collections - 03/2026,0.00,303553.80,2026-03,USD
+2026-03-08,PUR-RM-2026-03-01,5000,Cost of Sales - Raw Material Purchases,"Raw steel, alloys and fasteners - 03/2026",101920.00,0.00,2026-03,USD
+2026-03-08,PUR-RM-2026-03-02,2150,Indirect Tax (VAT/GST) Control Account,"Raw steel, alloys and fasteners - 03/2026",15288.00,0.00,2026-03,USD
+2026-03-08,PUR-RM-2026-03-03,2000,Trade Payables Control,"Raw steel, alloys and fasteners - 03/2026",0.00,117208.00,2026-03,USD
+2026-03-15,PUR-SC-2026-03-01,5020,Cost of Sales - Inbound Freight and Duties,Inbound freight and subcontract machining - 03/2026,8736.00,0.00,2026-03,USD
+2026-03-15,PUR-SC-2026-03-02,5030,Cost of Sales - Subcontract Machining,Inbound freight and subcontract machining - 03/2026,15808.00,0.00,2026-03,USD
+2026-03-15,PUR-SC-2026-03-03,2150,Indirect Tax (VAT/GST) Control Account,Inbound freight and subcontract machining - 03/2026,2371.20,0.00,2026-03,USD
+2026-03-15,PUR-SC-2026-03-04,2000,Trade Payables Control,Inbound freight and subcontract machining - 03/2026,0.00,26915.20,2026-03,USD
+2026-03-25,PMT-SUP-2026-03-01,2000,Trade Payables Control,Scheduled supplier EFT settlement - 03/2026,142023.20,0.00,2026-03,USD
+2026-03-25,PMT-SUP-2026-03-02,1000,Cash at Bank - Main Operating Account,Scheduled supplier EFT settlement - 03/2026,0.00,142023.20,2026-03,USD
+2026-03-25,PAY-2026-03-01,5010,Cost of Sales - Direct Labour,Monthly payroll run and statutory taxes - 03/2026,37500.00,0.00,2026-03,USD
+2026-03-25,PAY-2026-03-02,6000,Employee Costs - Administration Salaries,Monthly payroll run and statutory taxes - 03/2026,32500.00,0.00,2026-03,USD
+2026-03-25,PAY-2026-03-03,6010,Employee Costs - Warehouse Wages and Overtime,Monthly payroll run and statutory taxes - 03/2026,13500.00,0.00,2026-03,USD
+2026-03-25,PAY-2026-03-04,6020,"Employee Costs - Bonuses, Payroll Tax and Benefits",Monthly payroll run and statutory taxes - 03/2026,7200.00,0.00,2026-03,USD
+2026-03-25,PAY-2026-03-05,2100,Payroll Tax Payable (PAYE and Social),Monthly payroll run and statutory taxes - 03/2026,0.00,16800.00,2026-03,USD
+2026-03-25,PAY-2026-03-06,1000,Cash at Bank - Main Operating Account,Monthly payroll run and statutory taxes - 03/2026,0.00,73900.00,2026-03,USD
+2026-03-08,TAX-PAYE-2026-03-01,2100,Payroll Tax Payable (PAYE and Social),Statutory payroll tax remittance - 03/2026,16400.00,0.00,2026-03,USD
+2026-03-08,TAX-PAYE-2026-03-02,1000,Cash at Bank - Main Operating Account,Statutory payroll tax remittance - 03/2026,0.00,16400.00,2026-03,USD
+2026-03-31,DEP-2026-03-01,6150,Operating Expenses - Depreciation (PPE),Monthly PPE depreciation schedule - 03/2026,8100.00,0.00,2026-03,USD
+2026-03-31,DEP-2026-03-02,1505,PPE - Land and Buildings (Accum Depr),Monthly PPE depreciation schedule - 03/2026,0.00,1600.00,2026-03,USD
+2026-03-31,DEP-2026-03-03,1515,PPE - Plant and Machinery (Accum Depr),Monthly PPE depreciation schedule - 03/2026,0.00,4200.00,2026-03,USD
+2026-03-31,DEP-2026-03-04,1525,PPE - Vehicles and IT Equipment (Accum Depr),Monthly PPE depreciation schedule - 03/2026,0.00,2300.00,2026-03,USD
+2026-03-31,AMR-2026-03-01,6160,Operating Expenses - Amortization (Intangibles),Monthly ERP and CAD software amortization - 03/2026,1950.00,0.00,2026-03,USD
+2026-03-31,AMR-2026-03-02,1605,Intangibles - ERP and CAD Software (Accum Amort),Monthly ERP and CAD software amortization - 03/2026,0.00,1950.00,2026-03,USD
+2026-03-08,RNT-2026-03-01,6100,Operating Expenses - Rent and Utilities,"Factory utilities, rates and ancillary rent - 03/2026",11400.00,0.00,2026-03,USD
+2026-03-08,RNT-2026-03-02,1000,Cash at Bank - Main Operating Account,"Factory utilities, rates and ancillary rent - 03/2026",0.00,11400.00,2026-03,USD
+2026-03-31,INS-2026-03-01,6110,Operating Expenses - Commercial Insurance,Monthly commercial insurance amortization - 03/2026,3100.00,0.00,2026-03,USD
+2026-03-31,INS-2026-03-02,1120,Prepayments and Utility Deposits,Monthly commercial insurance amortization - 03/2026,0.00,3100.00,2026-03,USD
+2026-03-15,IT-2026-03-01,6180,"Operating Expenses - IT, Cloud and Office Supplies","ERP cloud hosting, licenses and office consumables - 03/2026",4150.00,0.00,2026-03,USD
+2026-03-15,IT-2026-03-02,6170,"Operating Expenses - Bad Debt, ECL and Bank Charges","ERP cloud hosting, licenses and office consumables - 03/2026",680.00,0.00,2026-03,USD
+2026-03-15,IT-2026-03-03,1000,Cash at Bank - Main Operating Account,"ERP cloud hosting, licenses and office consumables - 03/2026",0.00,4830.00,2026-03,USD
+2026-03-25,MKT-2026-03-01,6130,Operating Expenses - Marketing and Travel,"Marketing campaigns, travel and plant repairs - 03/2026",4200.00,0.00,2026-03,USD
+2026-03-25,MKT-2026-03-02,6140,Operating Expenses - Repairs and Maintenance,"Marketing campaigns, travel and plant repairs - 03/2026",3750.00,0.00,2026-03,USD
+2026-03-25,MKT-2026-03-03,1000,Cash at Bank - Main Operating Account,"Marketing campaigns, travel and plant repairs - 03/2026",0.00,7950.00,2026-03,USD
+2026-03-31,LSE-2026-03-01,2510,Lease Liability - Premises and Equipment,Lease installment - premises and equipment - 03/2026,2400.00,0.00,2026-03,USD
+2026-03-31,LSE-2026-03-02,6500,Finance Costs - Loan and Lease Interest,Lease installment - premises and equipment - 03/2026,850.00,0.00,2026-03,USD
+2026-03-31,LSE-2026-03-03,1000,Cash at Bank - Main Operating Account,Lease installment - premises and equipment - 03/2026,0.00,3250.00,2026-03,USD
+2026-03-31,VAT-2026-03-01,2150,Indirect Tax (VAT/GST) Control Account,Indirect tax (VAT/GST) periodic return payment - 03/2026,18500.00,0.00,2026-03,USD
+2026-03-31,VAT-2026-03-02,1000,Cash at Bank - Main Operating Account,Indirect tax (VAT/GST) periodic return payment - 03/2026,0.00,18500.00,2026-03,USD
+2026-03-31,INT-INC-2026-03-01,1010,Cash at Bank - Reserve Savings Account,Reserve bank interest credited - 03/2026,650.00,0.00,2026-03,USD
+2026-03-31,INT-INC-2026-03-02,4300,Investment Income - Interest and Dividends,Reserve bank interest credited - 03/2026,0.00,650.00,2026-03,USD
+2026-03-31,PET-2026-03-01,6180,"Operating Expenses - IT, Cloud and Office Supplies",Petty cash float reimbursement - 03/2026,420.00,0.00,2026-03,USD
+2026-03-31,PET-2026-03-02,1000,Cash at Bank - Main Operating Account,Petty cash float reimbursement - 03/2026,0.00,420.00,2026-03,USD
+2026-04-15,INV-DOM-2026-04-01,1100,Trade Receivables Control,Domestic commercial widget sales - 04/2026,216384.00,0.00,2026-04,USD
+2026-04-15,INV-DOM-2026-04-02,4000,Revenue - Domestic Widget Sales,Domestic commercial widget sales - 04/2026,0.00,188160.00,2026-04,USD
+2026-04-15,INV-DOM-2026-04-03,2150,Indirect Tax (VAT/GST) Control Account,Domestic commercial widget sales - 04/2026,0.00,28224.00,2026-04,USD
+2026-04-30,INV-SVC-2026-04-01,1100,Trade Receivables Control,Calibration and maintenance contracts - 04/2026,33225.00,0.00,2026-04,USD
+2026-04-30,INV-SVC-2026-04-02,2120,Deferred Revenue - Service Contracts,Calibration and maintenance contracts - 04/2026,3000.00,0.00,2026-04,USD
+2026-04-30,INV-SVC-2026-04-03,4010,Revenue - Service and Maintenance Contracts,Calibration and maintenance contracts - 04/2026,0.00,31500.00,2026-04,USD
+2026-04-30,INV-SVC-2026-04-04,2150,Indirect Tax (VAT/GST) Control Account,Calibration and maintenance contracts - 04/2026,0.00,4725.00,2026-04,USD
+2026-04-25,INV-EXP-2026-04-01,1100,Trade Receivables Control,Export widget shipments (zero-rated) - 04/2026,47040.00,0.00,2026-04,USD
+2026-04-25,INV-EXP-2026-04-02,4020,Revenue - Export Widget Sales,Export widget shipments (zero-rated) - 04/2026,0.00,47040.00,2026-04,USD
+2026-04-25,CRN-2026-04-01,4030,Sales Returns and Customer Rebates,Customer returns and volume rebates - 04/2026,4116.00,0.00,2026-04,USD
+2026-04-25,CRN-2026-04-02,2150,Indirect Tax (VAT/GST) Control Account,Customer returns and volume rebates - 04/2026,617.40,0.00,2026-04,USD
+2026-04-25,CRN-2026-04-03,1100,Trade Receivables Control,Customer returns and volume rebates - 04/2026,0.00,4733.40,2026-04,USD
+2026-04-30,RCP-2026-04-01,1000,Cash at Bank - Main Operating Account,Customer EFT collections - 04/2026,287715.60,0.00,2026-04,USD
+2026-04-30,RCP-2026-04-02,1100,Trade Receivables Control,Customer EFT collections - 04/2026,0.00,287715.60,2026-04,USD
+2026-04-08,PUR-RM-2026-04-01,5000,Cost of Sales - Raw Material Purchases,"Raw steel, alloys and fasteners - 04/2026",96040.00,0.00,2026-04,USD
+2026-04-08,PUR-RM-2026-04-02,2150,Indirect Tax (VAT/GST) Control Account,"Raw steel, alloys and fasteners - 04/2026",14406.00,0.00,2026-04,USD
+2026-04-08,PUR-RM-2026-04-03,2000,Trade Payables Control,"Raw steel, alloys and fasteners - 04/2026",0.00,110446.00,2026-04,USD
+2026-04-15,PUR-SC-2026-04-01,5020,Cost of Sales - Inbound Freight and Duties,Inbound freight and subcontract machining - 04/2026,8232.00,0.00,2026-04,USD
+2026-04-15,PUR-SC-2026-04-02,5030,Cost of Sales - Subcontract Machining,Inbound freight and subcontract machining - 04/2026,14896.00,0.00,2026-04,USD
+2026-04-15,PUR-SC-2026-04-03,2150,Indirect Tax (VAT/GST) Control Account,Inbound freight and subcontract machining - 04/2026,2234.40,0.00,2026-04,USD
+2026-04-15,PUR-SC-2026-04-04,2000,Trade Payables Control,Inbound freight and subcontract machining - 04/2026,0.00,25362.40,2026-04,USD
+2026-04-25,PMT-SUP-2026-04-01,2000,Trade Payables Control,Scheduled supplier EFT settlement - 04/2026,133708.40,0.00,2026-04,USD
+2026-04-25,PMT-SUP-2026-04-02,1000,Cash at Bank - Main Operating Account,Scheduled supplier EFT settlement - 04/2026,0.00,133708.40,2026-04,USD
+2026-04-25,PAY-2026-04-01,5010,Cost of Sales - Direct Labour,Monthly payroll run and statutory taxes - 04/2026,37500.00,0.00,2026-04,USD
+2026-04-25,PAY-2026-04-02,6000,Employee Costs - Administration Salaries,Monthly payroll run and statutory taxes - 04/2026,32500.00,0.00,2026-04,USD
+2026-04-25,PAY-2026-04-03,6010,Employee Costs - Warehouse Wages and Overtime,Monthly payroll run and statutory taxes - 04/2026,13500.00,0.00,2026-04,USD
+2026-04-25,PAY-2026-04-04,6020,"Employee Costs - Bonuses, Payroll Tax and Benefits",Monthly payroll run and statutory taxes - 04/2026,7200.00,0.00,2026-04,USD
+2026-04-25,PAY-2026-04-05,2100,Payroll Tax Payable (PAYE and Social),Monthly payroll run and statutory taxes - 04/2026,0.00,16800.00,2026-04,USD
+2026-04-25,PAY-2026-04-06,1000,Cash at Bank - Main Operating Account,Monthly payroll run and statutory taxes - 04/2026,0.00,73900.00,2026-04,USD
+2026-04-08,TAX-PAYE-2026-04-01,2100,Payroll Tax Payable (PAYE and Social),Statutory payroll tax remittance - 04/2026,16400.00,0.00,2026-04,USD
+2026-04-08,TAX-PAYE-2026-04-02,1000,Cash at Bank - Main Operating Account,Statutory payroll tax remittance - 04/2026,0.00,16400.00,2026-04,USD
+2026-04-30,DEP-2026-04-01,6150,Operating Expenses - Depreciation (PPE),Monthly PPE depreciation schedule - 04/2026,8100.00,0.00,2026-04,USD
+2026-04-30,DEP-2026-04-02,1505,PPE - Land and Buildings (Accum Depr),Monthly PPE depreciation schedule - 04/2026,0.00,1600.00,2026-04,USD
+2026-04-30,DEP-2026-04-03,1515,PPE - Plant and Machinery (Accum Depr),Monthly PPE depreciation schedule - 04/2026,0.00,4200.00,2026-04,USD
+2026-04-30,DEP-2026-04-04,1525,PPE - Vehicles and IT Equipment (Accum Depr),Monthly PPE depreciation schedule - 04/2026,0.00,2300.00,2026-04,USD
+2026-04-30,AMR-2026-04-01,6160,Operating Expenses - Amortization (Intangibles),Monthly ERP and CAD software amortization - 04/2026,1950.00,0.00,2026-04,USD
+2026-04-30,AMR-2026-04-02,1605,Intangibles - ERP and CAD Software (Accum Amort),Monthly ERP and CAD software amortization - 04/2026,0.00,1950.00,2026-04,USD
+2026-04-08,RNT-2026-04-01,6100,Operating Expenses - Rent and Utilities,"Factory utilities, rates and ancillary rent - 04/2026",11400.00,0.00,2026-04,USD
+2026-04-08,RNT-2026-04-02,1000,Cash at Bank - Main Operating Account,"Factory utilities, rates and ancillary rent - 04/2026",0.00,11400.00,2026-04,USD
+2026-04-30,INS-2026-04-01,6110,Operating Expenses - Commercial Insurance,Monthly commercial insurance amortization - 04/2026,3100.00,0.00,2026-04,USD
+2026-04-30,INS-2026-04-02,1120,Prepayments and Utility Deposits,Monthly commercial insurance amortization - 04/2026,0.00,3100.00,2026-04,USD
+2026-04-15,IT-2026-04-01,6180,"Operating Expenses - IT, Cloud and Office Supplies","ERP cloud hosting, licenses and office consumables - 04/2026",4150.00,0.00,2026-04,USD
+2026-04-15,IT-2026-04-02,6170,"Operating Expenses - Bad Debt, ECL and Bank Charges","ERP cloud hosting, licenses and office consumables - 04/2026",680.00,0.00,2026-04,USD
+2026-04-15,IT-2026-04-03,1000,Cash at Bank - Main Operating Account,"ERP cloud hosting, licenses and office consumables - 04/2026",0.00,4830.00,2026-04,USD
+2026-04-25,MKT-2026-04-01,6130,Operating Expenses - Marketing and Travel,"Marketing campaigns, travel and plant repairs - 04/2026",4200.00,0.00,2026-04,USD
+2026-04-25,MKT-2026-04-02,6140,Operating Expenses - Repairs and Maintenance,"Marketing campaigns, travel and plant repairs - 04/2026",3750.00,0.00,2026-04,USD
+2026-04-25,MKT-2026-04-03,1000,Cash at Bank - Main Operating Account,"Marketing campaigns, travel and plant repairs - 04/2026",0.00,7950.00,2026-04,USD
+2026-04-30,LSE-2026-04-01,2510,Lease Liability - Premises and Equipment,Lease installment - premises and equipment - 04/2026,2400.00,0.00,2026-04,USD
+2026-04-30,LSE-2026-04-02,6500,Finance Costs - Loan and Lease Interest,Lease installment - premises and equipment - 04/2026,850.00,0.00,2026-04,USD
+2026-04-30,LSE-2026-04-03,1000,Cash at Bank - Main Operating Account,Lease installment - premises and equipment - 04/2026,0.00,3250.00,2026-04,USD
+2026-04-30,VAT-2026-04-01,2150,Indirect Tax (VAT/GST) Control Account,Indirect tax (VAT/GST) periodic return payment - 04/2026,18500.00,0.00,2026-04,USD
+2026-04-30,VAT-2026-04-02,1000,Cash at Bank - Main Operating Account,Indirect tax (VAT/GST) periodic return payment - 04/2026,0.00,18500.00,2026-04,USD
+2026-04-30,INT-INC-2026-04-01,1010,Cash at Bank - Reserve Savings Account,Reserve bank interest credited - 04/2026,650.00,0.00,2026-04,USD
+2026-04-30,INT-INC-2026-04-02,4300,Investment Income - Interest and Dividends,Reserve bank interest credited - 04/2026,0.00,650.00,2026-04,USD
+2026-04-30,PET-2026-04-01,6180,"Operating Expenses - IT, Cloud and Office Supplies",Petty cash float reimbursement - 04/2026,420.00,0.00,2026-04,USD
+2026-04-30,PET-2026-04-02,1000,Cash at Bank - Main Operating Account,Petty cash float reimbursement - 04/2026,0.00,420.00,2026-04,USD
+2026-05-15,INV-DOM-2026-05-01,1100,Trade Receivables Control,Domestic commercial widget sales - 05/2026,225216.00,0.00,2026-05,USD
+2026-05-15,INV-DOM-2026-05-02,4000,Revenue - Domestic Widget Sales,Domestic commercial widget sales - 05/2026,0.00,195840.00,2026-05,USD
+2026-05-15,INV-DOM-2026-05-03,2150,Indirect Tax (VAT/GST) Control Account,Domestic commercial widget sales - 05/2026,0.00,29376.00,2026-05,USD
+2026-05-31,INV-SVC-2026-05-01,1100,Trade Receivables Control,Calibration and maintenance contracts - 05/2026,33225.00,0.00,2026-05,USD
+2026-05-31,INV-SVC-2026-05-02,2120,Deferred Revenue - Service Contracts,Calibration and maintenance contracts - 05/2026,3000.00,0.00,2026-05,USD
+2026-05-31,INV-SVC-2026-05-03,4010,Revenue - Service and Maintenance Contracts,Calibration and maintenance contracts - 05/2026,0.00,31500.00,2026-05,USD
+2026-05-31,INV-SVC-2026-05-04,2150,Indirect Tax (VAT/GST) Control Account,Calibration and maintenance contracts - 05/2026,0.00,4725.00,2026-05,USD
+2026-05-25,INV-EXP-2026-05-01,1100,Trade Receivables Control,Export widget shipments (zero-rated) - 05/2026,48960.00,0.00,2026-05,USD
+2026-05-25,INV-EXP-2026-05-02,4020,Revenue - Export Widget Sales,Export widget shipments (zero-rated) - 05/2026,0.00,48960.00,2026-05,USD
+2026-05-25,CRN-2026-05-01,4030,Sales Returns and Customer Rebates,Customer returns and volume rebates - 05/2026,4284.00,0.00,2026-05,USD
+2026-05-25,CRN-2026-05-02,2150,Indirect Tax (VAT/GST) Control Account,Customer returns and volume rebates - 05/2026,642.60,0.00,2026-05,USD
+2026-05-25,CRN-2026-05-03,1100,Trade Receivables Control,Customer returns and volume rebates - 05/2026,0.00,4926.60,2026-05,USD
+2026-05-31,RCP-2026-05-01,1000,Cash at Bank - Main Operating Account,Customer EFT collections - 05/2026,298274.40,0.00,2026-05,USD
+2026-05-31,RCP-2026-05-02,1100,Trade Receivables Control,Customer EFT collections - 05/2026,0.00,298274.40,2026-05,USD
+2026-05-08,PUR-RM-2026-05-01,5000,Cost of Sales - Raw Material Purchases,"Raw steel, alloys and fasteners - 05/2026",99960.00,0.00,2026-05,USD
+2026-05-08,PUR-RM-2026-05-02,2150,Indirect Tax (VAT/GST) Control Account,"Raw steel, alloys and fasteners - 05/2026",14994.00,0.00,2026-05,USD
+2026-05-08,PUR-RM-2026-05-03,2000,Trade Payables Control,"Raw steel, alloys and fasteners - 05/2026",0.00,114954.00,2026-05,USD
+2026-05-15,PUR-SC-2026-05-01,5020,Cost of Sales - Inbound Freight and Duties,Inbound freight and subcontract machining - 05/2026,8568.00,0.00,2026-05,USD
+2026-05-15,PUR-SC-2026-05-02,5030,Cost of Sales - Subcontract Machining,Inbound freight and subcontract machining - 05/2026,15504.00,0.00,2026-05,USD
+2026-05-15,PUR-SC-2026-05-03,2150,Indirect Tax (VAT/GST) Control Account,Inbound freight and subcontract machining - 05/2026,2325.60,0.00,2026-05,USD
+2026-05-15,PUR-SC-2026-05-04,2000,Trade Payables Control,Inbound freight and subcontract machining - 05/2026,0.00,26397.60,2026-05,USD
+2026-05-25,PMT-SUP-2026-05-01,2000,Trade Payables Control,Scheduled supplier EFT settlement - 05/2026,139251.60,0.00,2026-05,USD
+2026-05-25,PMT-SUP-2026-05-02,1000,Cash at Bank - Main Operating Account,Scheduled supplier EFT settlement - 05/2026,0.00,139251.60,2026-05,USD
+2026-05-25,PAY-2026-05-01,5010,Cost of Sales - Direct Labour,Monthly payroll run and statutory taxes - 05/2026,37500.00,0.00,2026-05,USD
+2026-05-25,PAY-2026-05-02,6000,Employee Costs - Administration Salaries,Monthly payroll run and statutory taxes - 05/2026,32500.00,0.00,2026-05,USD
+2026-05-25,PAY-2026-05-03,6010,Employee Costs - Warehouse Wages and Overtime,Monthly payroll run and statutory taxes - 05/2026,13500.00,0.00,2026-05,USD
+2026-05-25,PAY-2026-05-04,6020,"Employee Costs - Bonuses, Payroll Tax and Benefits",Monthly payroll run and statutory taxes - 05/2026,7200.00,0.00,2026-05,USD
+2026-05-25,PAY-2026-05-05,2100,Payroll Tax Payable (PAYE and Social),Monthly payroll run and statutory taxes - 05/2026,0.00,16800.00,2026-05,USD
+2026-05-25,PAY-2026-05-06,1000,Cash at Bank - Main Operating Account,Monthly payroll run and statutory taxes - 05/2026,0.00,73900.00,2026-05,USD
+2026-05-08,TAX-PAYE-2026-05-01,2100,Payroll Tax Payable (PAYE and Social),Statutory payroll tax remittance - 05/2026,16400.00,0.00,2026-05,USD
+2026-05-08,TAX-PAYE-2026-05-02,1000,Cash at Bank - Main Operating Account,Statutory payroll tax remittance - 05/2026,0.00,16400.00,2026-05,USD
+2026-05-31,DEP-2026-05-01,6150,Operating Expenses - Depreciation (PPE),Monthly PPE depreciation schedule - 05/2026,8100.00,0.00,2026-05,USD
+2026-05-31,DEP-2026-05-02,1505,PPE - Land and Buildings (Accum Depr),Monthly PPE depreciation schedule - 05/2026,0.00,1600.00,2026-05,USD
+2026-05-31,DEP-2026-05-03,1515,PPE - Plant and Machinery (Accum Depr),Monthly PPE depreciation schedule - 05/2026,0.00,4200.00,2026-05,USD
+2026-05-31,DEP-2026-05-04,1525,PPE - Vehicles and IT Equipment (Accum Depr),Monthly PPE depreciation schedule - 05/2026,0.00,2300.00,2026-05,USD
+2026-05-31,AMR-2026-05-01,6160,Operating Expenses - Amortization (Intangibles),Monthly ERP and CAD software amortization - 05/2026,1950.00,0.00,2026-05,USD
+2026-05-31,AMR-2026-05-02,1605,Intangibles - ERP and CAD Software (Accum Amort),Monthly ERP and CAD software amortization - 05/2026,0.00,1950.00,2026-05,USD
+2026-05-08,RNT-2026-05-01,6100,Operating Expenses - Rent and Utilities,"Factory utilities, rates and ancillary rent - 05/2026",11400.00,0.00,2026-05,USD
+2026-05-08,RNT-2026-05-02,1000,Cash at Bank - Main Operating Account,"Factory utilities, rates and ancillary rent - 05/2026",0.00,11400.00,2026-05,USD
+2026-05-31,INS-2026-05-01,6110,Operating Expenses - Commercial Insurance,Monthly commercial insurance amortization - 05/2026,3100.00,0.00,2026-05,USD
+2026-05-31,INS-2026-05-02,1120,Prepayments and Utility Deposits,Monthly commercial insurance amortization - 05/2026,0.00,3100.00,2026-05,USD
+2026-05-15,IT-2026-05-01,6180,"Operating Expenses - IT, Cloud and Office Supplies","ERP cloud hosting, licenses and office consumables - 05/2026",4150.00,0.00,2026-05,USD
+2026-05-15,IT-2026-05-02,6170,"Operating Expenses - Bad Debt, ECL and Bank Charges","ERP cloud hosting, licenses and office consumables - 05/2026",680.00,0.00,2026-05,USD
+2026-05-15,IT-2026-05-03,1000,Cash at Bank - Main Operating Account,"ERP cloud hosting, licenses and office consumables - 05/2026",0.00,4830.00,2026-05,USD
+2026-05-25,MKT-2026-05-01,6130,Operating Expenses - Marketing and Travel,"Marketing campaigns, travel and plant repairs - 05/2026",4200.00,0.00,2026-05,USD
+2026-05-25,MKT-2026-05-02,6140,Operating Expenses - Repairs and Maintenance,"Marketing campaigns, travel and plant repairs - 05/2026",3750.00,0.00,2026-05,USD
+2026-05-25,MKT-2026-05-03,1000,Cash at Bank - Main Operating Account,"Marketing campaigns, travel and plant repairs - 05/2026",0.00,7950.00,2026-05,USD
+2026-05-31,LSE-2026-05-01,2510,Lease Liability - Premises and Equipment,Lease installment - premises and equipment - 05/2026,2400.00,0.00,2026-05,USD
+2026-05-31,LSE-2026-05-02,6500,Finance Costs - Loan and Lease Interest,Lease installment - premises and equipment - 05/2026,850.00,0.00,2026-05,USD
+2026-05-31,LSE-2026-05-03,1000,Cash at Bank - Main Operating Account,Lease installment - premises and equipment - 05/2026,0.00,3250.00,2026-05,USD
+2026-05-31,VAT-2026-05-01,2150,Indirect Tax (VAT/GST) Control Account,Indirect tax (VAT/GST) periodic return payment - 05/2026,18500.00,0.00,2026-05,USD
+2026-05-31,VAT-2026-05-02,1000,Cash at Bank - Main Operating Account,Indirect tax (VAT/GST) periodic return payment - 05/2026,0.00,18500.00,2026-05,USD
+2026-05-31,INT-INC-2026-05-01,1010,Cash at Bank - Reserve Savings Account,Reserve bank interest credited - 05/2026,650.00,0.00,2026-05,USD
+2026-05-31,INT-INC-2026-05-02,4300,Investment Income - Interest and Dividends,Reserve bank interest credited - 05/2026,0.00,650.00,2026-05,USD
+2026-05-31,PET-2026-05-01,6180,"Operating Expenses - IT, Cloud and Office Supplies",Petty cash float reimbursement - 05/2026,420.00,0.00,2026-05,USD
+2026-05-31,PET-2026-05-02,1000,Cash at Bank - Main Operating Account,Petty cash float reimbursement - 05/2026,0.00,420.00,2026-05,USD
+2026-06-15,INV-DOM-2026-06-01,1100,Trade Receivables Control,Domestic commercial widget sales - 06/2026,238464.00,0.00,2026-06,USD
+2026-06-15,INV-DOM-2026-06-02,4000,Revenue - Domestic Widget Sales,Domestic commercial widget sales - 06/2026,0.00,207360.00,2026-06,USD
+2026-06-15,INV-DOM-2026-06-03,2150,Indirect Tax (VAT/GST) Control Account,Domestic commercial widget sales - 06/2026,0.00,31104.00,2026-06,USD
+2026-06-30,INV-SVC-2026-06-01,1100,Trade Receivables Control,Calibration and maintenance contracts - 06/2026,33225.00,0.00,2026-06,USD
+2026-06-30,INV-SVC-2026-06-02,2120,Deferred Revenue - Service Contracts,Calibration and maintenance contracts - 06/2026,3000.00,0.00,2026-06,USD
+2026-06-30,INV-SVC-2026-06-03,4010,Revenue - Service and Maintenance Contracts,Calibration and maintenance contracts - 06/2026,0.00,31500.00,2026-06,USD
+2026-06-30,INV-SVC-2026-06-04,2150,Indirect Tax (VAT/GST) Control Account,Calibration and maintenance contracts - 06/2026,0.00,4725.00,2026-06,USD
+2026-06-25,INV-EXP-2026-06-01,1100,Trade Receivables Control,Export widget shipments (zero-rated) - 06/2026,51840.00,0.00,2026-06,USD
+2026-06-25,INV-EXP-2026-06-02,4020,Revenue - Export Widget Sales,Export widget shipments (zero-rated) - 06/2026,0.00,51840.00,2026-06,USD
+2026-06-25,CRN-2026-06-01,4030,Sales Returns and Customer Rebates,Customer returns and volume rebates - 06/2026,4536.00,0.00,2026-06,USD
+2026-06-25,CRN-2026-06-02,2150,Indirect Tax (VAT/GST) Control Account,Customer returns and volume rebates - 06/2026,680.40,0.00,2026-06,USD
+2026-06-25,CRN-2026-06-03,1100,Trade Receivables Control,Customer returns and volume rebates - 06/2026,0.00,5216.40,2026-06,USD
+2026-06-30,RCP-2026-06-01,1000,Cash at Bank - Main Operating Account,Customer EFT collections - 06/2026,314112.60,0.00,2026-06,USD
+2026-06-30,RCP-2026-06-02,1100,Trade Receivables Control,Customer EFT collections - 06/2026,0.00,314112.60,2026-06,USD
+2026-06-08,PUR-RM-2026-06-01,5000,Cost of Sales - Raw Material Purchases,"Raw steel, alloys and fasteners - 06/2026",105840.00,0.00,2026-06,USD
+2026-06-08,PUR-RM-2026-06-02,2150,Indirect Tax (VAT/GST) Control Account,"Raw steel, alloys and fasteners - 06/2026",15876.00,0.00,2026-06,USD
+2026-06-08,PUR-RM-2026-06-03,2000,Trade Payables Control,"Raw steel, alloys and fasteners - 06/2026",0.00,121716.00,2026-06,USD
+2026-06-15,PUR-SC-2026-06-01,5020,Cost of Sales - Inbound Freight and Duties,Inbound freight and subcontract machining - 06/2026,9072.00,0.00,2026-06,USD
+2026-06-15,PUR-SC-2026-06-02,5030,Cost of Sales - Subcontract Machining,Inbound freight and subcontract machining - 06/2026,16416.00,0.00,2026-06,USD
+2026-06-15,PUR-SC-2026-06-03,2150,Indirect Tax (VAT/GST) Control Account,Inbound freight and subcontract machining - 06/2026,2462.40,0.00,2026-06,USD
+2026-06-15,PUR-SC-2026-06-04,2000,Trade Payables Control,Inbound freight and subcontract machining - 06/2026,0.00,27950.40,2026-06,USD
+2026-06-25,PMT-SUP-2026-06-01,2000,Trade Payables Control,Scheduled supplier EFT settlement - 06/2026,147566.40,0.00,2026-06,USD
+2026-06-25,PMT-SUP-2026-06-02,1000,Cash at Bank - Main Operating Account,Scheduled supplier EFT settlement - 06/2026,0.00,147566.40,2026-06,USD
+2026-06-25,PAY-2026-06-01,5010,Cost of Sales - Direct Labour,Monthly payroll run and statutory taxes - 06/2026,37500.00,0.00,2026-06,USD
+2026-06-25,PAY-2026-06-02,6000,Employee Costs - Administration Salaries,Monthly payroll run and statutory taxes - 06/2026,32500.00,0.00,2026-06,USD
+2026-06-25,PAY-2026-06-03,6010,Employee Costs - Warehouse Wages and Overtime,Monthly payroll run and statutory taxes - 06/2026,13500.00,0.00,2026-06,USD
+2026-06-25,PAY-2026-06-04,6020,"Employee Costs - Bonuses, Payroll Tax and Benefits",Monthly payroll run and statutory taxes - 06/2026,7200.00,0.00,2026-06,USD
+2026-06-25,PAY-2026-06-05,2100,Payroll Tax Payable (PAYE and Social),Monthly payroll run and statutory taxes - 06/2026,0.00,16800.00,2026-06,USD
+2026-06-25,PAY-2026-06-06,1000,Cash at Bank - Main Operating Account,Monthly payroll run and statutory taxes - 06/2026,0.00,73900.00,2026-06,USD
+2026-06-08,TAX-PAYE-2026-06-01,2100,Payroll Tax Payable (PAYE and Social),Statutory payroll tax remittance - 06/2026,16400.00,0.00,2026-06,USD
+2026-06-08,TAX-PAYE-2026-06-02,1000,Cash at Bank - Main Operating Account,Statutory payroll tax remittance - 06/2026,0.00,16400.00,2026-06,USD
+2026-06-30,DEP-2026-06-01,6150,Operating Expenses - Depreciation (PPE),Monthly PPE depreciation schedule - 06/2026,8100.00,0.00,2026-06,USD
+2026-06-30,DEP-2026-06-02,1505,PPE - Land and Buildings (Accum Depr),Monthly PPE depreciation schedule - 06/2026,0.00,1600.00,2026-06,USD
+2026-06-30,DEP-2026-06-03,1515,PPE - Plant and Machinery (Accum Depr),Monthly PPE depreciation schedule - 06/2026,0.00,4200.00,2026-06,USD
+2026-06-30,DEP-2026-06-04,1525,PPE - Vehicles and IT Equipment (Accum Depr),Monthly PPE depreciation schedule - 06/2026,0.00,2300.00,2026-06,USD
+2026-06-30,AMR-2026-06-01,6160,Operating Expenses - Amortization (Intangibles),Monthly ERP and CAD software amortization - 06/2026,1950.00,0.00,2026-06,USD
+2026-06-30,AMR-2026-06-02,1605,Intangibles - ERP and CAD Software (Accum Amort),Monthly ERP and CAD software amortization - 06/2026,0.00,1950.00,2026-06,USD
+2026-06-08,RNT-2026-06-01,6100,Operating Expenses - Rent and Utilities,"Factory utilities, rates and ancillary rent - 06/2026",11400.00,0.00,2026-06,USD
+2026-06-08,RNT-2026-06-02,1000,Cash at Bank - Main Operating Account,"Factory utilities, rates and ancillary rent - 06/2026",0.00,11400.00,2026-06,USD
+2026-06-30,INS-2026-06-01,6110,Operating Expenses - Commercial Insurance,Monthly commercial insurance amortization - 06/2026,3100.00,0.00,2026-06,USD
+2026-06-30,INS-2026-06-02,1120,Prepayments and Utility Deposits,Monthly commercial insurance amortization - 06/2026,0.00,3100.00,2026-06,USD
+2026-06-15,IT-2026-06-01,6180,"Operating Expenses - IT, Cloud and Office Supplies","ERP cloud hosting, licenses and office consumables - 06/2026",4150.00,0.00,2026-06,USD
+2026-06-15,IT-2026-06-02,6170,"Operating Expenses - Bad Debt, ECL and Bank Charges","ERP cloud hosting, licenses and office consumables - 06/2026",680.00,0.00,2026-06,USD
+2026-06-15,IT-2026-06-03,1000,Cash at Bank - Main Operating Account,"ERP cloud hosting, licenses and office consumables - 06/2026",0.00,4830.00,2026-06,USD
+2026-06-25,MKT-2026-06-01,6130,Operating Expenses - Marketing and Travel,"Marketing campaigns, travel and plant repairs - 06/2026",4200.00,0.00,2026-06,USD
+2026-06-25,MKT-2026-06-02,6140,Operating Expenses - Repairs and Maintenance,"Marketing campaigns, travel and plant repairs - 06/2026",3750.00,0.00,2026-06,USD
+2026-06-25,MKT-2026-06-03,1000,Cash at Bank - Main Operating Account,"Marketing campaigns, travel and plant repairs - 06/2026",0.00,7950.00,2026-06,USD
+2026-06-30,LSE-2026-06-01,2510,Lease Liability - Premises and Equipment,Lease installment - premises and equipment - 06/2026,2400.00,0.00,2026-06,USD
+2026-06-30,LSE-2026-06-02,6500,Finance Costs - Loan and Lease Interest,Lease installment - premises and equipment - 06/2026,850.00,0.00,2026-06,USD
+2026-06-30,LSE-2026-06-03,1000,Cash at Bank - Main Operating Account,Lease installment - premises and equipment - 06/2026,0.00,3250.00,2026-06,USD
+2026-06-30,VAT-2026-06-01,2150,Indirect Tax (VAT/GST) Control Account,Indirect tax (VAT/GST) periodic return payment - 06/2026,18500.00,0.00,2026-06,USD
+2026-06-30,VAT-2026-06-02,1000,Cash at Bank - Main Operating Account,Indirect tax (VAT/GST) periodic return payment - 06/2026,0.00,18500.00,2026-06,USD
+2026-06-30,INT-INC-2026-06-01,1010,Cash at Bank - Reserve Savings Account,Reserve bank interest credited - 06/2026,650.00,0.00,2026-06,USD
+2026-06-30,INT-INC-2026-06-02,4300,Investment Income - Interest and Dividends,Reserve bank interest credited - 06/2026,0.00,650.00,2026-06,USD
+2026-06-30,PET-2026-06-01,6180,"Operating Expenses - IT, Cloud and Office Supplies",Petty cash float reimbursement - 06/2026,420.00,0.00,2026-06,USD
+2026-06-30,PET-2026-06-02,1000,Cash at Bank - Main Operating Account,Petty cash float reimbursement - 06/2026,0.00,420.00,2026-06,USD
+2026-07-15,INV-DOM-2026-07-01,1100,Trade Receivables Control,Domestic commercial widget sales - 07/2026,211968.00,0.00,2026-07,USD
+2026-07-15,INV-DOM-2026-07-02,4000,Revenue - Domestic Widget Sales,Domestic commercial widget sales - 07/2026,0.00,184320.00,2026-07,USD
+2026-07-15,INV-DOM-2026-07-03,2150,Indirect Tax (VAT/GST) Control Account,Domestic commercial widget sales - 07/2026,0.00,27648.00,2026-07,USD
+2026-07-31,INV-SVC-2026-07-01,1100,Trade Receivables Control,Calibration and maintenance contracts - 07/2026,33225.00,0.00,2026-07,USD
+2026-07-31,INV-SVC-2026-07-02,2120,Deferred Revenue - Service Contracts,Calibration and maintenance contracts - 07/2026,3000.00,0.00,2026-07,USD
+2026-07-31,INV-SVC-2026-07-03,4010,Revenue - Service and Maintenance Contracts,Calibration and maintenance contracts - 07/2026,0.00,31500.00,2026-07,USD
+2026-07-31,INV-SVC-2026-07-04,2150,Indirect Tax (VAT/GST) Control Account,Calibration and maintenance contracts - 07/2026,0.00,4725.00,2026-07,USD
+2026-07-25,INV-EXP-2026-07-01,1100,Trade Receivables Control,Export widget shipments (zero-rated) - 07/2026,46080.00,0.00,2026-07,USD
+2026-07-25,INV-EXP-2026-07-02,4020,Revenue - Export Widget Sales,Export widget shipments (zero-rated) - 07/2026,0.00,46080.00,2026-07,USD
+2026-07-25,CRN-2026-07-01,4030,Sales Returns and Customer Rebates,Customer returns and volume rebates - 07/2026,4032.00,0.00,2026-07,USD
+2026-07-25,CRN-2026-07-02,2150,Indirect Tax (VAT/GST) Control Account,Customer returns and volume rebates - 07/2026,604.80,0.00,2026-07,USD
+2026-07-25,CRN-2026-07-03,1100,Trade Receivables Control,Customer returns and volume rebates - 07/2026,0.00,4636.80,2026-07,USD
+2026-07-31,RCP-2026-07-01,1000,Cash at Bank - Main Operating Account,Customer EFT collections - 07/2026,282436.20,0.00,2026-07,USD
+2026-07-31,RCP-2026-07-02,1100,Trade Receivables Control,Customer EFT collections - 07/2026,0.00,282436.20,2026-07,USD
+2026-07-08,PUR-RM-2026-07-01,5000,Cost of Sales - Raw Material Purchases,"Raw steel, alloys and fasteners - 07/2026",94080.00,0.00,2026-07,USD
+2026-07-08,PUR-RM-2026-07-02,2150,Indirect Tax (VAT/GST) Control Account,"Raw steel, alloys and fasteners - 07/2026",14112.00,0.00,2026-07,USD
+2026-07-08,PUR-RM-2026-07-03,2000,Trade Payables Control,"Raw steel, alloys and fasteners - 07/2026",0.00,108192.00,2026-07,USD
+2026-07-15,PUR-SC-2026-07-01,5020,Cost of Sales - Inbound Freight and Duties,Inbound freight and subcontract machining - 07/2026,8064.00,0.00,2026-07,USD
+2026-07-15,PUR-SC-2026-07-02,5030,Cost of Sales - Subcontract Machining,Inbound freight and subcontract machining - 07/2026,14592.00,0.00,2026-07,USD
+2026-07-15,PUR-SC-2026-07-03,2150,Indirect Tax (VAT/GST) Control Account,Inbound freight and subcontract machining - 07/2026,2188.80,0.00,2026-07,USD
+2026-07-15,PUR-SC-2026-07-04,2000,Trade Payables Control,Inbound freight and subcontract machining - 07/2026,0.00,24844.80,2026-07,USD
+2026-07-25,PMT-SUP-2026-07-01,2000,Trade Payables Control,Scheduled supplier EFT settlement - 07/2026,130936.80,0.00,2026-07,USD
+2026-07-25,PMT-SUP-2026-07-02,1000,Cash at Bank - Main Operating Account,Scheduled supplier EFT settlement - 07/2026,0.00,130936.80,2026-07,USD
+2026-07-25,PAY-2026-07-01,5010,Cost of Sales - Direct Labour,Monthly payroll run and statutory taxes - 07/2026,37500.00,0.00,2026-07,USD
+2026-07-25,PAY-2026-07-02,6000,Employee Costs - Administration Salaries,Monthly payroll run and statutory taxes - 07/2026,32500.00,0.00,2026-07,USD
+2026-07-25,PAY-2026-07-03,6010,Employee Costs - Warehouse Wages and Overtime,Monthly payroll run and statutory taxes - 07/2026,13500.00,0.00,2026-07,USD
+2026-07-25,PAY-2026-07-04,6020,"Employee Costs - Bonuses, Payroll Tax and Benefits",Monthly payroll run and statutory taxes - 07/2026,7200.00,0.00,2026-07,USD
+2026-07-25,PAY-2026-07-05,2100,Payroll Tax Payable (PAYE and Social),Monthly payroll run and statutory taxes - 07/2026,0.00,16800.00,2026-07,USD
+2026-07-25,PAY-2026-07-06,1000,Cash at Bank - Main Operating Account,Monthly payroll run and statutory taxes - 07/2026,0.00,73900.00,2026-07,USD
+2026-07-08,TAX-PAYE-2026-07-01,2100,Payroll Tax Payable (PAYE and Social),Statutory payroll tax remittance - 07/2026,16400.00,0.00,2026-07,USD
+2026-07-08,TAX-PAYE-2026-07-02,1000,Cash at Bank - Main Operating Account,Statutory payroll tax remittance - 07/2026,0.00,16400.00,2026-07,USD
+2026-07-31,DEP-2026-07-01,6150,Operating Expenses - Depreciation (PPE),Monthly PPE depreciation schedule - 07/2026,8100.00,0.00,2026-07,USD
+2026-07-31,DEP-2026-07-02,1505,PPE - Land and Buildings (Accum Depr),Monthly PPE depreciation schedule - 07/2026,0.00,1600.00,2026-07,USD
+2026-07-31,DEP-2026-07-03,1515,PPE - Plant and Machinery (Accum Depr),Monthly PPE depreciation schedule - 07/2026,0.00,4200.00,2026-07,USD
+2026-07-31,DEP-2026-07-04,1525,PPE - Vehicles and IT Equipment (Accum Depr),Monthly PPE depreciation schedule - 07/2026,0.00,2300.00,2026-07,USD
+2026-07-31,AMR-2026-07-01,6160,Operating Expenses - Amortization (Intangibles),Monthly ERP and CAD software amortization - 07/2026,1950.00,0.00,2026-07,USD
+2026-07-31,AMR-2026-07-02,1605,Intangibles - ERP and CAD Software (Accum Amort),Monthly ERP and CAD software amortization - 07/2026,0.00,1950.00,2026-07,USD
+2026-07-08,RNT-2026-07-01,6100,Operating Expenses - Rent and Utilities,"Factory utilities, rates and ancillary rent - 07/2026",11400.00,0.00,2026-07,USD
+2026-07-08,RNT-2026-07-02,1000,Cash at Bank - Main Operating Account,"Factory utilities, rates and ancillary rent - 07/2026",0.00,11400.00,2026-07,USD
+2026-07-31,INS-2026-07-01,6110,Operating Expenses - Commercial Insurance,Monthly commercial insurance amortization - 07/2026,3100.00,0.00,2026-07,USD
+2026-07-31,INS-2026-07-02,1120,Prepayments and Utility Deposits,Monthly commercial insurance amortization - 07/2026,0.00,3100.00,2026-07,USD
+2026-07-15,IT-2026-07-01,6180,"Operating Expenses - IT, Cloud and Office Supplies","ERP cloud hosting, licenses and office consumables - 07/2026",4150.00,0.00,2026-07,USD
+2026-07-15,IT-2026-07-02,6170,"Operating Expenses - Bad Debt, ECL and Bank Charges","ERP cloud hosting, licenses and office consumables - 07/2026",680.00,0.00,2026-07,USD
+2026-07-15,IT-2026-07-03,1000,Cash at Bank - Main Operating Account,"ERP cloud hosting, licenses and office consumables - 07/2026",0.00,4830.00,2026-07,USD
+2026-07-25,MKT-2026-07-01,6130,Operating Expenses - Marketing and Travel,"Marketing campaigns, travel and plant repairs - 07/2026",4200.00,0.00,2026-07,USD
+2026-07-25,MKT-2026-07-02,6140,Operating Expenses - Repairs and Maintenance,"Marketing campaigns, travel and plant repairs - 07/2026",3750.00,0.00,2026-07,USD
+2026-07-25,MKT-2026-07-03,1000,Cash at Bank - Main Operating Account,"Marketing campaigns, travel and plant repairs - 07/2026",0.00,7950.00,2026-07,USD
+2026-07-31,LSE-2026-07-01,2510,Lease Liability - Premises and Equipment,Lease installment - premises and equipment - 07/2026,2400.00,0.00,2026-07,USD
+2026-07-31,LSE-2026-07-02,6500,Finance Costs - Loan and Lease Interest,Lease installment - premises and equipment - 07/2026,850.00,0.00,2026-07,USD
+2026-07-31,LSE-2026-07-03,1000,Cash at Bank - Main Operating Account,Lease installment - premises and equipment - 07/2026,0.00,3250.00,2026-07,USD
+2026-07-31,VAT-2026-07-01,2150,Indirect Tax (VAT/GST) Control Account,Indirect tax (VAT/GST) periodic return payment - 07/2026,18500.00,0.00,2026-07,USD
+2026-07-31,VAT-2026-07-02,1000,Cash at Bank - Main Operating Account,Indirect tax (VAT/GST) periodic return payment - 07/2026,0.00,18500.00,2026-07,USD
+2026-07-31,INT-INC-2026-07-01,1010,Cash at Bank - Reserve Savings Account,Reserve bank interest credited - 07/2026,650.00,0.00,2026-07,USD
+2026-07-31,INT-INC-2026-07-02,4300,Investment Income - Interest and Dividends,Reserve bank interest credited - 07/2026,0.00,650.00,2026-07,USD
+2026-07-31,PET-2026-07-01,6180,"Operating Expenses - IT, Cloud and Office Supplies",Petty cash float reimbursement - 07/2026,420.00,0.00,2026-07,USD
+2026-07-31,PET-2026-07-02,1000,Cash at Bank - Main Operating Account,Petty cash float reimbursement - 07/2026,0.00,420.00,2026-07,USD
+2026-08-15,INV-DOM-2026-08-01,1100,Trade Receivables Control,Domestic commercial widget sales - 08/2026,207552.00,0.00,2026-08,USD
+2026-08-15,INV-DOM-2026-08-02,4000,Revenue - Domestic Widget Sales,Domestic commercial widget sales - 08/2026,0.00,180480.00,2026-08,USD
+2026-08-15,INV-DOM-2026-08-03,2150,Indirect Tax (VAT/GST) Control Account,Domestic commercial widget sales - 08/2026,0.00,27072.00,2026-08,USD
+2026-08-31,INV-SVC-2026-08-01,1100,Trade Receivables Control,Calibration and maintenance contracts - 08/2026,33225.00,0.00,2026-08,USD
+2026-08-31,INV-SVC-2026-08-02,2120,Deferred Revenue - Service Contracts,Calibration and maintenance contracts - 08/2026,3000.00,0.00,2026-08,USD
+2026-08-31,INV-SVC-2026-08-03,4010,Revenue - Service and Maintenance Contracts,Calibration and maintenance contracts - 08/2026,0.00,31500.00,2026-08,USD
+2026-08-31,INV-SVC-2026-08-04,2150,Indirect Tax (VAT/GST) Control Account,Calibration and maintenance contracts - 08/2026,0.00,4725.00,2026-08,USD
+2026-08-25,INV-EXP-2026-08-01,1100,Trade Receivables Control,Export widget shipments (zero-rated) - 08/2026,45120.00,0.00,2026-08,USD
+2026-08-25,INV-EXP-2026-08-02,4020,Revenue - Export Widget Sales,Export widget shipments (zero-rated) - 08/2026,0.00,45120.00,2026-08,USD
+2026-08-25,CRN-2026-08-01,4030,Sales Returns and Customer Rebates,Customer returns and volume rebates - 08/2026,3948.00,0.00,2026-08,USD
+2026-08-25,CRN-2026-08-02,2150,Indirect Tax (VAT/GST) Control Account,Customer returns and volume rebates - 08/2026,592.20,0.00,2026-08,USD
+2026-08-25,CRN-2026-08-03,1100,Trade Receivables Control,Customer returns and volume rebates - 08/2026,0.00,4540.20,2026-08,USD
+2026-08-31,RCP-2026-08-01,1000,Cash at Bank - Main Operating Account,Customer EFT collections - 08/2026,277156.80,0.00,2026-08,USD
+2026-08-31,RCP-2026-08-02,1100,Trade Receivables Control,Customer EFT collections - 08/2026,0.00,277156.80,2026-08,USD
+2026-08-08,PUR-RM-2026-08-01,5000,Cost of Sales - Raw Material Purchases,"Raw steel, alloys and fasteners - 08/2026",92120.00,0.00,2026-08,USD
+2026-08-08,PUR-RM-2026-08-02,2150,Indirect Tax (VAT/GST) Control Account,"Raw steel, alloys and fasteners - 08/2026",13818.00,0.00,2026-08,USD
+2026-08-08,PUR-RM-2026-08-03,2000,Trade Payables Control,"Raw steel, alloys and fasteners - 08/2026",0.00,105938.00,2026-08,USD
+2026-08-15,PUR-SC-2026-08-01,5020,Cost of Sales - Inbound Freight and Duties,Inbound freight and subcontract machining - 08/2026,7896.00,0.00,2026-08,USD
+2026-08-15,PUR-SC-2026-08-02,5030,Cost of Sales - Subcontract Machining,Inbound freight and subcontract machining - 08/2026,14288.00,0.00,2026-08,USD
+2026-08-15,PUR-SC-2026-08-03,2150,Indirect Tax (VAT/GST) Control Account,Inbound freight and subcontract machining - 08/2026,2143.20,0.00,2026-08,USD
+2026-08-15,PUR-SC-2026-08-04,2000,Trade Payables Control,Inbound freight and subcontract machining - 08/2026,0.00,24327.20,2026-08,USD
+2026-08-25,PMT-SUP-2026-08-01,2000,Trade Payables Control,Scheduled supplier EFT settlement - 08/2026,128165.20,0.00,2026-08,USD
+2026-08-25,PMT-SUP-2026-08-02,1000,Cash at Bank - Main Operating Account,Scheduled supplier EFT settlement - 08/2026,0.00,128165.20,2026-08,USD
+2026-08-25,PAY-2026-08-01,5010,Cost of Sales - Direct Labour,Monthly payroll run and statutory taxes - 08/2026,37500.00,0.00,2026-08,USD
+2026-08-25,PAY-2026-08-02,6000,Employee Costs - Administration Salaries,Monthly payroll run and statutory taxes - 08/2026,32500.00,0.00,2026-08,USD
+2026-08-25,PAY-2026-08-03,6010,Employee Costs - Warehouse Wages and Overtime,Monthly payroll run and statutory taxes - 08/2026,13500.00,0.00,2026-08,USD
+2026-08-25,PAY-2026-08-04,6020,"Employee Costs - Bonuses, Payroll Tax and Benefits",Monthly payroll run and statutory taxes - 08/2026,7200.00,0.00,2026-08,USD
+2026-08-25,PAY-2026-08-05,2100,Payroll Tax Payable (PAYE and Social),Monthly payroll run and statutory taxes - 08/2026,0.00,16800.00,2026-08,USD
+2026-08-25,PAY-2026-08-06,1000,Cash at Bank - Main Operating Account,Monthly payroll run and statutory taxes - 08/2026,0.00,73900.00,2026-08,USD
+2026-08-08,TAX-PAYE-2026-08-01,2100,Payroll Tax Payable (PAYE and Social),Statutory payroll tax remittance - 08/2026,16400.00,0.00,2026-08,USD
+2026-08-08,TAX-PAYE-2026-08-02,1000,Cash at Bank - Main Operating Account,Statutory payroll tax remittance - 08/2026,0.00,16400.00,2026-08,USD
+2026-08-31,DEP-2026-08-01,6150,Operating Expenses - Depreciation (PPE),Monthly PPE depreciation schedule - 08/2026,8100.00,0.00,2026-08,USD
+2026-08-31,DEP-2026-08-02,1505,PPE - Land and Buildings (Accum Depr),Monthly PPE depreciation schedule - 08/2026,0.00,1600.00,2026-08,USD
+2026-08-31,DEP-2026-08-03,1515,PPE - Plant and Machinery (Accum Depr),Monthly PPE depreciation schedule - 08/2026,0.00,4200.00,2026-08,USD
+2026-08-31,DEP-2026-08-04,1525,PPE - Vehicles and IT Equipment (Accum Depr),Monthly PPE depreciation schedule - 08/2026,0.00,2300.00,2026-08,USD
+2026-08-31,AMR-2026-08-01,6160,Operating Expenses - Amortization (Intangibles),Monthly ERP and CAD software amortization - 08/2026,1950.00,0.00,2026-08,USD
+2026-08-31,AMR-2026-08-02,1605,Intangibles - ERP and CAD Software (Accum Amort),Monthly ERP and CAD software amortization - 08/2026,0.00,1950.00,2026-08,USD
+2026-08-08,RNT-2026-08-01,6100,Operating Expenses - Rent and Utilities,"Factory utilities, rates and ancillary rent - 08/2026",11400.00,0.00,2026-08,USD
+2026-08-08,RNT-2026-08-02,1000,Cash at Bank - Main Operating Account,"Factory utilities, rates and ancillary rent - 08/2026",0.00,11400.00,2026-08,USD
+2026-08-31,INS-2026-08-01,6110,Operating Expenses - Commercial Insurance,Monthly commercial insurance amortization - 08/2026,3100.00,0.00,2026-08,USD
+2026-08-31,INS-2026-08-02,1120,Prepayments and Utility Deposits,Monthly commercial insurance amortization - 08/2026,0.00,3100.00,2026-08,USD
+2026-08-15,IT-2026-08-01,6180,"Operating Expenses - IT, Cloud and Office Supplies","ERP cloud hosting, licenses and office consumables - 08/2026",4150.00,0.00,2026-08,USD
+2026-08-15,IT-2026-08-02,6170,"Operating Expenses - Bad Debt, ECL and Bank Charges","ERP cloud hosting, licenses and office consumables - 08/2026",680.00,0.00,2026-08,USD
+2026-08-15,IT-2026-08-03,1000,Cash at Bank - Main Operating Account,"ERP cloud hosting, licenses and office consumables - 08/2026",0.00,4830.00,2026-08,USD
+2026-08-25,MKT-2026-08-01,6130,Operating Expenses - Marketing and Travel,"Marketing campaigns, travel and plant repairs - 08/2026",4200.00,0.00,2026-08,USD
+2026-08-25,MKT-2026-08-02,6140,Operating Expenses - Repairs and Maintenance,"Marketing campaigns, travel and plant repairs - 08/2026",3750.00,0.00,2026-08,USD
+2026-08-25,MKT-2026-08-03,1000,Cash at Bank - Main Operating Account,"Marketing campaigns, travel and plant repairs - 08/2026",0.00,7950.00,2026-08,USD
+2026-08-31,LSE-2026-08-01,2510,Lease Liability - Premises and Equipment,Lease installment - premises and equipment - 08/2026,2400.00,0.00,2026-08,USD
+2026-08-31,LSE-2026-08-02,6500,Finance Costs - Loan and Lease Interest,Lease installment - premises and equipment - 08/2026,850.00,0.00,2026-08,USD
+2026-08-31,LSE-2026-08-03,1000,Cash at Bank - Main Operating Account,Lease installment - premises and equipment - 08/2026,0.00,3250.00,2026-08,USD
+2026-08-31,VAT-2026-08-01,2150,Indirect Tax (VAT/GST) Control Account,Indirect tax (VAT/GST) periodic return payment - 08/2026,18500.00,0.00,2026-08,USD
+2026-08-31,VAT-2026-08-02,1000,Cash at Bank - Main Operating Account,Indirect tax (VAT/GST) periodic return payment - 08/2026,0.00,18500.00,2026-08,USD
+2026-08-31,INT-INC-2026-08-01,1010,Cash at Bank - Reserve Savings Account,Reserve bank interest credited - 08/2026,650.00,0.00,2026-08,USD
+2026-08-31,INT-INC-2026-08-02,4300,Investment Income - Interest and Dividends,Reserve bank interest credited - 08/2026,0.00,650.00,2026-08,USD
+2026-08-31,PET-2026-08-01,6180,"Operating Expenses - IT, Cloud and Office Supplies",Petty cash float reimbursement - 08/2026,420.00,0.00,2026-08,USD
+2026-08-31,PET-2026-08-02,1000,Cash at Bank - Main Operating Account,Petty cash float reimbursement - 08/2026,0.00,420.00,2026-08,USD
+2026-09-15,INV-DOM-2026-09-01,1100,Trade Receivables Control,Domestic commercial widget sales - 09/2026,234048.00,0.00,2026-09,USD
+2026-09-15,INV-DOM-2026-09-02,4000,Revenue - Domestic Widget Sales,Domestic commercial widget sales - 09/2026,0.00,203520.00,2026-09,USD
+2026-09-15,INV-DOM-2026-09-03,2150,Indirect Tax (VAT/GST) Control Account,Domestic commercial widget sales - 09/2026,0.00,30528.00,2026-09,USD
+2026-09-30,INV-SVC-2026-09-01,1100,Trade Receivables Control,Calibration and maintenance contracts - 09/2026,33225.00,0.00,2026-09,USD
+2026-09-30,INV-SVC-2026-09-02,2120,Deferred Revenue - Service Contracts,Calibration and maintenance contracts - 09/2026,3000.00,0.00,2026-09,USD
+2026-09-30,INV-SVC-2026-09-03,4010,Revenue - Service and Maintenance Contracts,Calibration and maintenance contracts - 09/2026,0.00,31500.00,2026-09,USD
+2026-09-30,INV-SVC-2026-09-04,2150,Indirect Tax (VAT/GST) Control Account,Calibration and maintenance contracts - 09/2026,0.00,4725.00,2026-09,USD
+2026-09-25,INV-EXP-2026-09-01,1100,Trade Receivables Control,Export widget shipments (zero-rated) - 09/2026,50880.00,0.00,2026-09,USD
+2026-09-25,INV-EXP-2026-09-02,4020,Revenue - Export Widget Sales,Export widget shipments (zero-rated) - 09/2026,0.00,50880.00,2026-09,USD
+2026-09-25,CRN-2026-09-01,4030,Sales Returns and Customer Rebates,Customer returns and volume rebates - 09/2026,4452.00,0.00,2026-09,USD
+2026-09-25,CRN-2026-09-02,2150,Indirect Tax (VAT/GST) Control Account,Customer returns and volume rebates - 09/2026,667.80,0.00,2026-09,USD
+2026-09-25,CRN-2026-09-03,1100,Trade Receivables Control,Customer returns and volume rebates - 09/2026,0.00,5119.80,2026-09,USD
+2026-09-30,RCP-2026-09-01,1000,Cash at Bank - Main Operating Account,Customer EFT collections - 09/2026,308833.20,0.00,2026-09,USD
+2026-09-30,RCP-2026-09-02,1100,Trade Receivables Control,Customer EFT collections - 09/2026,0.00,308833.20,2026-09,USD
+2026-09-08,PUR-RM-2026-09-01,5000,Cost of Sales - Raw Material Purchases,"Raw steel, alloys and fasteners - 09/2026",103880.00,0.00,2026-09,USD
+2026-09-08,PUR-RM-2026-09-02,2150,Indirect Tax (VAT/GST) Control Account,"Raw steel, alloys and fasteners - 09/2026",15582.00,0.00,2026-09,USD
+2026-09-08,PUR-RM-2026-09-03,2000,Trade Payables Control,"Raw steel, alloys and fasteners - 09/2026",0.00,119462.00,2026-09,USD
+2026-09-15,PUR-SC-2026-09-01,5020,Cost of Sales - Inbound Freight and Duties,Inbound freight and subcontract machining - 09/2026,8904.00,0.00,2026-09,USD
+2026-09-15,PUR-SC-2026-09-02,5030,Cost of Sales - Subcontract Machining,Inbound freight and subcontract machining - 09/2026,16112.00,0.00,2026-09,USD
+2026-09-15,PUR-SC-2026-09-03,2150,Indirect Tax (VAT/GST) Control Account,Inbound freight and subcontract machining - 09/2026,2416.80,0.00,2026-09,USD
+2026-09-15,PUR-SC-2026-09-04,2000,Trade Payables Control,Inbound freight and subcontract machining - 09/2026,0.00,27432.80,2026-09,USD
+2026-09-25,PMT-SUP-2026-09-01,2000,Trade Payables Control,Scheduled supplier EFT settlement - 09/2026,144794.80,0.00,2026-09,USD
+2026-09-25,PMT-SUP-2026-09-02,1000,Cash at Bank - Main Operating Account,Scheduled supplier EFT settlement - 09/2026,0.00,144794.80,2026-09,USD
+2026-09-25,PAY-2026-09-01,5010,Cost of Sales - Direct Labour,Monthly payroll run and statutory taxes - 09/2026,37500.00,0.00,2026-09,USD
+2026-09-25,PAY-2026-09-02,6000,Employee Costs - Administration Salaries,Monthly payroll run and statutory taxes - 09/2026,32500.00,0.00,2026-09,USD
+2026-09-25,PAY-2026-09-03,6010,Employee Costs - Warehouse Wages and Overtime,Monthly payroll run and statutory taxes - 09/2026,13500.00,0.00,2026-09,USD
+2026-09-25,PAY-2026-09-04,6020,"Employee Costs - Bonuses, Payroll Tax and Benefits",Monthly payroll run and statutory taxes - 09/2026,7200.00,0.00,2026-09,USD
+2026-09-25,PAY-2026-09-05,2100,Payroll Tax Payable (PAYE and Social),Monthly payroll run and statutory taxes - 09/2026,0.00,16800.00,2026-09,USD
+2026-09-25,PAY-2026-09-06,1000,Cash at Bank - Main Operating Account,Monthly payroll run and statutory taxes - 09/2026,0.00,73900.00,2026-09,USD
+2026-09-08,TAX-PAYE-2026-09-01,2100,Payroll Tax Payable (PAYE and Social),Statutory payroll tax remittance - 09/2026,16400.00,0.00,2026-09,USD
+2026-09-08,TAX-PAYE-2026-09-02,1000,Cash at Bank - Main Operating Account,Statutory payroll tax remittance - 09/2026,0.00,16400.00,2026-09,USD
+2026-09-30,DEP-2026-09-01,6150,Operating Expenses - Depreciation (PPE),Monthly PPE depreciation schedule - 09/2026,8100.00,0.00,2026-09,USD
+2026-09-30,DEP-2026-09-02,1505,PPE - Land and Buildings (Accum Depr),Monthly PPE depreciation schedule - 09/2026,0.00,1600.00,2026-09,USD
+2026-09-30,DEP-2026-09-03,1515,PPE - Plant and Machinery (Accum Depr),Monthly PPE depreciation schedule - 09/2026,0.00,4200.00,2026-09,USD
+2026-09-30,DEP-2026-09-04,1525,PPE - Vehicles and IT Equipment (Accum Depr),Monthly PPE depreciation schedule - 09/2026,0.00,2300.00,2026-09,USD
+2026-09-30,AMR-2026-09-01,6160,Operating Expenses - Amortization (Intangibles),Monthly ERP and CAD software amortization - 09/2026,1950.00,0.00,2026-09,USD
+2026-09-30,AMR-2026-09-02,1605,Intangibles - ERP and CAD Software (Accum Amort),Monthly ERP and CAD software amortization - 09/2026,0.00,1950.00,2026-09,USD
+2026-09-08,RNT-2026-09-01,6100,Operating Expenses - Rent and Utilities,"Factory utilities, rates and ancillary rent - 09/2026",11400.00,0.00,2026-09,USD
+2026-09-08,RNT-2026-09-02,1000,Cash at Bank - Main Operating Account,"Factory utilities, rates and ancillary rent - 09/2026",0.00,11400.00,2026-09,USD
+2026-09-30,INS-2026-09-01,6110,Operating Expenses - Commercial Insurance,Monthly commercial insurance amortization - 09/2026,3100.00,0.00,2026-09,USD
+2026-09-30,INS-2026-09-02,1120,Prepayments and Utility Deposits,Monthly commercial insurance amortization - 09/2026,0.00,3100.00,2026-09,USD
+2026-09-15,IT-2026-09-01,6180,"Operating Expenses - IT, Cloud and Office Supplies","ERP cloud hosting, licenses and office consumables - 09/2026",4150.00,0.00,2026-09,USD
+2026-09-15,IT-2026-09-02,6170,"Operating Expenses - Bad Debt, ECL and Bank Charges","ERP cloud hosting, licenses and office consumables - 09/2026",680.00,0.00,2026-09,USD
+2026-09-15,IT-2026-09-03,1000,Cash at Bank - Main Operating Account,"ERP cloud hosting, licenses and office consumables - 09/2026",0.00,4830.00,2026-09,USD
+2026-09-25,MKT-2026-09-01,6130,Operating Expenses - Marketing and Travel,"Marketing campaigns, travel and plant repairs - 09/2026",4200.00,0.00,2026-09,USD
+2026-09-25,MKT-2026-09-02,6140,Operating Expenses - Repairs and Maintenance,"Marketing campaigns, travel and plant repairs - 09/2026",3750.00,0.00,2026-09,USD
+2026-09-25,MKT-2026-09-03,1000,Cash at Bank - Main Operating Account,"Marketing campaigns, travel and plant repairs - 09/2026",0.00,7950.00,2026-09,USD
+2026-09-30,LSE-2026-09-01,2510,Lease Liability - Premises and Equipment,Lease installment - premises and equipment - 09/2026,2400.00,0.00,2026-09,USD
+2026-09-30,LSE-2026-09-02,6500,Finance Costs - Loan and Lease Interest,Lease installment - premises and equipment - 09/2026,850.00,0.00,2026-09,USD
+2026-09-30,LSE-2026-09-03,1000,Cash at Bank - Main Operating Account,Lease installment - premises and equipment - 09/2026,0.00,3250.00,2026-09,USD
+2026-09-30,VAT-2026-09-01,2150,Indirect Tax (VAT/GST) Control Account,Indirect tax (VAT/GST) periodic return payment - 09/2026,18500.00,0.00,2026-09,USD
+2026-09-30,VAT-2026-09-02,1000,Cash at Bank - Main Operating Account,Indirect tax (VAT/GST) periodic return payment - 09/2026,0.00,18500.00,2026-09,USD
+2026-09-30,INT-INC-2026-09-01,1010,Cash at Bank - Reserve Savings Account,Reserve bank interest credited - 09/2026,650.00,0.00,2026-09,USD
+2026-09-30,INT-INC-2026-09-02,4300,Investment Income - Interest and Dividends,Reserve bank interest credited - 09/2026,0.00,650.00,2026-09,USD
+2026-09-30,PET-2026-09-01,6180,"Operating Expenses - IT, Cloud and Office Supplies",Petty cash float reimbursement - 09/2026,420.00,0.00,2026-09,USD
+2026-09-30,PET-2026-09-02,1000,Cash at Bank - Main Operating Account,Petty cash float reimbursement - 09/2026,0.00,420.00,2026-09,USD
+2026-10-15,INV-DOM-2026-10-01,1100,Trade Receivables Control,Domestic commercial widget sales - 10/2026,242880.00,0.00,2026-10,USD
+2026-10-15,INV-DOM-2026-10-02,4000,Revenue - Domestic Widget Sales,Domestic commercial widget sales - 10/2026,0.00,211200.00,2026-10,USD
+2026-10-15,INV-DOM-2026-10-03,2150,Indirect Tax (VAT/GST) Control Account,Domestic commercial widget sales - 10/2026,0.00,31680.00,2026-10,USD
+2026-10-31,INV-SVC-2026-10-01,1100,Trade Receivables Control,Calibration and maintenance contracts - 10/2026,33225.00,0.00,2026-10,USD
+2026-10-31,INV-SVC-2026-10-02,2120,Deferred Revenue - Service Contracts,Calibration and maintenance contracts - 10/2026,3000.00,0.00,2026-10,USD
+2026-10-31,INV-SVC-2026-10-03,4010,Revenue - Service and Maintenance Contracts,Calibration and maintenance contracts - 10/2026,0.00,31500.00,2026-10,USD
+2026-10-31,INV-SVC-2026-10-04,2150,Indirect Tax (VAT/GST) Control Account,Calibration and maintenance contracts - 10/2026,0.00,4725.00,2026-10,USD
+2026-10-25,INV-EXP-2026-10-01,1100,Trade Receivables Control,Export widget shipments (zero-rated) - 10/2026,52800.00,0.00,2026-10,USD
+2026-10-25,INV-EXP-2026-10-02,4020,Revenue - Export Widget Sales,Export widget shipments (zero-rated) - 10/2026,0.00,52800.00,2026-10,USD
+2026-10-25,CRN-2026-10-01,4030,Sales Returns and Customer Rebates,Customer returns and volume rebates - 10/2026,4620.00,0.00,2026-10,USD
+2026-10-25,CRN-2026-10-02,2150,Indirect Tax (VAT/GST) Control Account,Customer returns and volume rebates - 10/2026,693.00,0.00,2026-10,USD
+2026-10-25,CRN-2026-10-03,1100,Trade Receivables Control,Customer returns and volume rebates - 10/2026,0.00,5313.00,2026-10,USD
+2026-10-31,RCP-2026-10-01,1000,Cash at Bank - Main Operating Account,Customer EFT collections - 10/2026,319392.00,0.00,2026-10,USD
+2026-10-31,RCP-2026-10-02,1100,Trade Receivables Control,Customer EFT collections - 10/2026,0.00,319392.00,2026-10,USD
+2026-10-08,PUR-RM-2026-10-01,5000,Cost of Sales - Raw Material Purchases,"Raw steel, alloys and fasteners - 10/2026",107800.00,0.00,2026-10,USD
+2026-10-08,PUR-RM-2026-10-02,2150,Indirect Tax (VAT/GST) Control Account,"Raw steel, alloys and fasteners - 10/2026",16170.00,0.00,2026-10,USD
+2026-10-08,PUR-RM-2026-10-03,2000,Trade Payables Control,"Raw steel, alloys and fasteners - 10/2026",0.00,123970.00,2026-10,USD
+2026-10-15,PUR-SC-2026-10-01,5020,Cost of Sales - Inbound Freight and Duties,Inbound freight and subcontract machining - 10/2026,9240.00,0.00,2026-10,USD
+2026-10-15,PUR-SC-2026-10-02,5030,Cost of Sales - Subcontract Machining,Inbound freight and subcontract machining - 10/2026,16720.00,0.00,2026-10,USD
+2026-10-15,PUR-SC-2026-10-03,2150,Indirect Tax (VAT/GST) Control Account,Inbound freight and subcontract machining - 10/2026,2508.00,0.00,2026-10,USD
+2026-10-15,PUR-SC-2026-10-04,2000,Trade Payables Control,Inbound freight and subcontract machining - 10/2026,0.00,28468.00,2026-10,USD
+2026-10-25,PMT-SUP-2026-10-01,2000,Trade Payables Control,Scheduled supplier EFT settlement - 10/2026,150338.00,0.00,2026-10,USD
+2026-10-25,PMT-SUP-2026-10-02,1000,Cash at Bank - Main Operating Account,Scheduled supplier EFT settlement - 10/2026,0.00,150338.00,2026-10,USD
+2026-10-25,PAY-2026-10-01,5010,Cost of Sales - Direct Labour,Monthly payroll run and statutory taxes - 10/2026,37500.00,0.00,2026-10,USD
+2026-10-25,PAY-2026-10-02,6000,Employee Costs - Administration Salaries,Monthly payroll run and statutory taxes - 10/2026,32500.00,0.00,2026-10,USD
+2026-10-25,PAY-2026-10-03,6010,Employee Costs - Warehouse Wages and Overtime,Monthly payroll run and statutory taxes - 10/2026,13500.00,0.00,2026-10,USD
+2026-10-25,PAY-2026-10-04,6020,"Employee Costs - Bonuses, Payroll Tax and Benefits",Monthly payroll run and statutory taxes - 10/2026,7200.00,0.00,2026-10,USD
+2026-10-25,PAY-2026-10-05,2100,Payroll Tax Payable (PAYE and Social),Monthly payroll run and statutory taxes - 10/2026,0.00,16800.00,2026-10,USD
+2026-10-25,PAY-2026-10-06,1000,Cash at Bank - Main Operating Account,Monthly payroll run and statutory taxes - 10/2026,0.00,73900.00,2026-10,USD
+2026-10-08,TAX-PAYE-2026-10-01,2100,Payroll Tax Payable (PAYE and Social),Statutory payroll tax remittance - 10/2026,16400.00,0.00,2026-10,USD
+2026-10-08,TAX-PAYE-2026-10-02,1000,Cash at Bank - Main Operating Account,Statutory payroll tax remittance - 10/2026,0.00,16400.00,2026-10,USD
+2026-10-31,DEP-2026-10-01,6150,Operating Expenses - Depreciation (PPE),Monthly PPE depreciation schedule - 10/2026,8100.00,0.00,2026-10,USD
+2026-10-31,DEP-2026-10-02,1505,PPE - Land and Buildings (Accum Depr),Monthly PPE depreciation schedule - 10/2026,0.00,1600.00,2026-10,USD
+2026-10-31,DEP-2026-10-03,1515,PPE - Plant and Machinery (Accum Depr),Monthly PPE depreciation schedule - 10/2026,0.00,4200.00,2026-10,USD
+2026-10-31,DEP-2026-10-04,1525,PPE - Vehicles and IT Equipment (Accum Depr),Monthly PPE depreciation schedule - 10/2026,0.00,2300.00,2026-10,USD
+2026-10-31,AMR-2026-10-01,6160,Operating Expenses - Amortization (Intangibles),Monthly ERP and CAD software amortization - 10/2026,1950.00,0.00,2026-10,USD
+2026-10-31,AMR-2026-10-02,1605,Intangibles - ERP and CAD Software (Accum Amort),Monthly ERP and CAD software amortization - 10/2026,0.00,1950.00,2026-10,USD
+2026-10-08,RNT-2026-10-01,6100,Operating Expenses - Rent and Utilities,"Factory utilities, rates and ancillary rent - 10/2026",11400.00,0.00,2026-10,USD
+2026-10-08,RNT-2026-10-02,1000,Cash at Bank - Main Operating Account,"Factory utilities, rates and ancillary rent - 10/2026",0.00,11400.00,2026-10,USD
+2026-10-31,INS-2026-10-01,6110,Operating Expenses - Commercial Insurance,Monthly commercial insurance amortization - 10/2026,3100.00,0.00,2026-10,USD
+2026-10-31,INS-2026-10-02,1120,Prepayments and Utility Deposits,Monthly commercial insurance amortization - 10/2026,0.00,3100.00,2026-10,USD
+2026-10-15,IT-2026-10-01,6180,"Operating Expenses - IT, Cloud and Office Supplies","ERP cloud hosting, licenses and office consumables - 10/2026",4150.00,0.00,2026-10,USD
+2026-10-15,IT-2026-10-02,6170,"Operating Expenses - Bad Debt, ECL and Bank Charges","ERP cloud hosting, licenses and office consumables - 10/2026",680.00,0.00,2026-10,USD
+2026-10-15,IT-2026-10-03,1000,Cash at Bank - Main Operating Account,"ERP cloud hosting, licenses and office consumables - 10/2026",0.00,4830.00,2026-10,USD
+2026-10-25,MKT-2026-10-01,6130,Operating Expenses - Marketing and Travel,"Marketing campaigns, travel and plant repairs - 10/2026",4200.00,0.00,2026-10,USD
+2026-10-25,MKT-2026-10-02,6140,Operating Expenses - Repairs and Maintenance,"Marketing campaigns, travel and plant repairs - 10/2026",3750.00,0.00,2026-10,USD
+2026-10-25,MKT-2026-10-03,1000,Cash at Bank - Main Operating Account,"Marketing campaigns, travel and plant repairs - 10/2026",0.00,7950.00,2026-10,USD
+2026-10-31,LSE-2026-10-01,2510,Lease Liability - Premises and Equipment,Lease installment - premises and equipment - 10/2026,2400.00,0.00,2026-10,USD
+2026-10-31,LSE-2026-10-02,6500,Finance Costs - Loan and Lease Interest,Lease installment - premises and equipment - 10/2026,850.00,0.00,2026-10,USD
+2026-10-31,LSE-2026-10-03,1000,Cash at Bank - Main Operating Account,Lease installment - premises and equipment - 10/2026,0.00,3250.00,2026-10,USD
+2026-10-31,VAT-2026-10-01,2150,Indirect Tax (VAT/GST) Control Account,Indirect tax (VAT/GST) periodic return payment - 10/2026,18500.00,0.00,2026-10,USD
+2026-10-31,VAT-2026-10-02,1000,Cash at Bank - Main Operating Account,Indirect tax (VAT/GST) periodic return payment - 10/2026,0.00,18500.00,2026-10,USD
+2026-10-31,INT-INC-2026-10-01,1010,Cash at Bank - Reserve Savings Account,Reserve bank interest credited - 10/2026,650.00,0.00,2026-10,USD
+2026-10-31,INT-INC-2026-10-02,4300,Investment Income - Interest and Dividends,Reserve bank interest credited - 10/2026,0.00,650.00,2026-10,USD
+2026-10-31,PET-2026-10-01,6180,"Operating Expenses - IT, Cloud and Office Supplies",Petty cash float reimbursement - 10/2026,420.00,0.00,2026-10,USD
+2026-10-31,PET-2026-10-02,1000,Cash at Bank - Main Operating Account,Petty cash float reimbursement - 10/2026,0.00,420.00,2026-10,USD
+2026-11-15,INV-DOM-2026-11-01,1100,Trade Receivables Control,Domestic commercial widget sales - 11/2026,231840.00,0.00,2026-11,USD
+2026-11-15,INV-DOM-2026-11-02,4000,Revenue - Domestic Widget Sales,Domestic commercial widget sales - 11/2026,0.00,201600.00,2026-11,USD
+2026-11-15,INV-DOM-2026-11-03,2150,Indirect Tax (VAT/GST) Control Account,Domestic commercial widget sales - 11/2026,0.00,30240.00,2026-11,USD
+2026-11-30,INV-SVC-2026-11-01,1100,Trade Receivables Control,Calibration and maintenance contracts - 11/2026,33225.00,0.00,2026-11,USD
+2026-11-30,INV-SVC-2026-11-02,2120,Deferred Revenue - Service Contracts,Calibration and maintenance contracts - 11/2026,3000.00,0.00,2026-11,USD
+2026-11-30,INV-SVC-2026-11-03,4010,Revenue - Service and Maintenance Contracts,Calibration and maintenance contracts - 11/2026,0.00,31500.00,2026-11,USD
+2026-11-30,INV-SVC-2026-11-04,2150,Indirect Tax (VAT/GST) Control Account,Calibration and maintenance contracts - 11/2026,0.00,4725.00,2026-11,USD
+2026-11-25,INV-EXP-2026-11-01,1100,Trade Receivables Control,Export widget shipments (zero-rated) - 11/2026,50400.00,0.00,2026-11,USD
+2026-11-25,INV-EXP-2026-11-02,4020,Revenue - Export Widget Sales,Export widget shipments (zero-rated) - 11/2026,0.00,50400.00,2026-11,USD
+2026-11-25,CRN-2026-11-01,4030,Sales Returns and Customer Rebates,Customer returns and volume rebates - 11/2026,4410.00,0.00,2026-11,USD
+2026-11-25,CRN-2026-11-02,2150,Indirect Tax (VAT/GST) Control Account,Customer returns and volume rebates - 11/2026,661.50,0.00,2026-11,USD
+2026-11-25,CRN-2026-11-03,1100,Trade Receivables Control,Customer returns and volume rebates - 11/2026,0.00,5071.50,2026-11,USD
+2026-11-30,RCP-2026-11-01,1000,Cash at Bank - Main Operating Account,Customer EFT collections - 11/2026,306193.50,0.00,2026-11,USD
+2026-11-30,RCP-2026-11-02,1100,Trade Receivables Control,Customer EFT collections - 11/2026,0.00,306193.50,2026-11,USD
+2026-11-08,PUR-RM-2026-11-01,5000,Cost of Sales - Raw Material Purchases,"Raw steel, alloys and fasteners - 11/2026",102900.00,0.00,2026-11,USD
+2026-11-08,PUR-RM-2026-11-02,2150,Indirect Tax (VAT/GST) Control Account,"Raw steel, alloys and fasteners - 11/2026",15435.00,0.00,2026-11,USD
+2026-11-08,PUR-RM-2026-11-03,2000,Trade Payables Control,"Raw steel, alloys and fasteners - 11/2026",0.00,118335.00,2026-11,USD
+2026-11-15,PUR-SC-2026-11-01,5020,Cost of Sales - Inbound Freight and Duties,Inbound freight and subcontract machining - 11/2026,8820.00,0.00,2026-11,USD
+2026-11-15,PUR-SC-2026-11-02,5030,Cost of Sales - Subcontract Machining,Inbound freight and subcontract machining - 11/2026,15960.00,0.00,2026-11,USD
+2026-11-15,PUR-SC-2026-11-03,2150,Indirect Tax (VAT/GST) Control Account,Inbound freight and subcontract machining - 11/2026,2394.00,0.00,2026-11,USD
+2026-11-15,PUR-SC-2026-11-04,2000,Trade Payables Control,Inbound freight and subcontract machining - 11/2026,0.00,27174.00,2026-11,USD
+2026-11-25,PMT-SUP-2026-11-01,2000,Trade Payables Control,Scheduled supplier EFT settlement - 11/2026,143409.00,0.00,2026-11,USD
+2026-11-25,PMT-SUP-2026-11-02,1000,Cash at Bank - Main Operating Account,Scheduled supplier EFT settlement - 11/2026,0.00,143409.00,2026-11,USD
+2026-11-25,PAY-2026-11-01,5010,Cost of Sales - Direct Labour,Monthly payroll run and statutory taxes - 11/2026,37500.00,0.00,2026-11,USD
+2026-11-25,PAY-2026-11-02,6000,Employee Costs - Administration Salaries,Monthly payroll run and statutory taxes - 11/2026,32500.00,0.00,2026-11,USD
+2026-11-25,PAY-2026-11-03,6010,Employee Costs - Warehouse Wages and Overtime,Monthly payroll run and statutory taxes - 11/2026,13500.00,0.00,2026-11,USD
+2026-11-25,PAY-2026-11-04,6020,"Employee Costs - Bonuses, Payroll Tax and Benefits",Monthly payroll run and statutory taxes - 11/2026,7200.00,0.00,2026-11,USD
+2026-11-25,PAY-2026-11-05,2100,Payroll Tax Payable (PAYE and Social),Monthly payroll run and statutory taxes - 11/2026,0.00,16800.00,2026-11,USD
+2026-11-25,PAY-2026-11-06,1000,Cash at Bank - Main Operating Account,Monthly payroll run and statutory taxes - 11/2026,0.00,73900.00,2026-11,USD
+2026-11-08,TAX-PAYE-2026-11-01,2100,Payroll Tax Payable (PAYE and Social),Statutory payroll tax remittance - 11/2026,16400.00,0.00,2026-11,USD
+2026-11-08,TAX-PAYE-2026-11-02,1000,Cash at Bank - Main Operating Account,Statutory payroll tax remittance - 11/2026,0.00,16400.00,2026-11,USD
+2026-11-30,DEP-2026-11-01,6150,Operating Expenses - Depreciation (PPE),Monthly PPE depreciation schedule - 11/2026,8100.00,0.00,2026-11,USD
+2026-11-30,DEP-2026-11-02,1505,PPE - Land and Buildings (Accum Depr),Monthly PPE depreciation schedule - 11/2026,0.00,1600.00,2026-11,USD
+2026-11-30,DEP-2026-11-03,1515,PPE - Plant and Machinery (Accum Depr),Monthly PPE depreciation schedule - 11/2026,0.00,4200.00,2026-11,USD
+2026-11-30,DEP-2026-11-04,1525,PPE - Vehicles and IT Equipment (Accum Depr),Monthly PPE depreciation schedule - 11/2026,0.00,2300.00,2026-11,USD
+2026-11-30,AMR-2026-11-01,6160,Operating Expenses - Amortization (Intangibles),Monthly ERP and CAD software amortization - 11/2026,1950.00,0.00,2026-11,USD
+2026-11-30,AMR-2026-11-02,1605,Intangibles - ERP and CAD Software (Accum Amort),Monthly ERP and CAD software amortization - 11/2026,0.00,1950.00,2026-11,USD
+2026-11-08,RNT-2026-11-01,6100,Operating Expenses - Rent and Utilities,"Factory utilities, rates and ancillary rent - 11/2026",11400.00,0.00,2026-11,USD
+2026-11-08,RNT-2026-11-02,1000,Cash at Bank - Main Operating Account,"Factory utilities, rates and ancillary rent - 11/2026",0.00,11400.00,2026-11,USD
+2026-11-30,INS-2026-11-01,6110,Operating Expenses - Commercial Insurance,Monthly commercial insurance amortization - 11/2026,3100.00,0.00,2026-11,USD
+2026-11-30,INS-2026-11-02,1120,Prepayments and Utility Deposits,Monthly commercial insurance amortization - 11/2026,0.00,3100.00,2026-11,USD
+2026-11-15,IT-2026-11-01,6180,"Operating Expenses - IT, Cloud and Office Supplies","ERP cloud hosting, licenses and office consumables - 11/2026",4150.00,0.00,2026-11,USD
+2026-11-15,IT-2026-11-02,6170,"Operating Expenses - Bad Debt, ECL and Bank Charges","ERP cloud hosting, licenses and office consumables - 11/2026",680.00,0.00,2026-11,USD
+2026-11-15,IT-2026-11-03,1000,Cash at Bank - Main Operating Account,"ERP cloud hosting, licenses and office consumables - 11/2026",0.00,4830.00,2026-11,USD
+2026-11-25,MKT-2026-11-01,6130,Operating Expenses - Marketing and Travel,"Marketing campaigns, travel and plant repairs - 11/2026",4200.00,0.00,2026-11,USD
+2026-11-25,MKT-2026-11-02,6140,Operating Expenses - Repairs and Maintenance,"Marketing campaigns, travel and plant repairs - 11/2026",3750.00,0.00,2026-11,USD
+2026-11-25,MKT-2026-11-03,1000,Cash at Bank - Main Operating Account,"Marketing campaigns, travel and plant repairs - 11/2026",0.00,7950.00,2026-11,USD
+2026-11-30,LSE-2026-11-01,2510,Lease Liability - Premises and Equipment,Lease installment - premises and equipment - 11/2026,2400.00,0.00,2026-11,USD
+2026-11-30,LSE-2026-11-02,6500,Finance Costs - Loan and Lease Interest,Lease installment - premises and equipment - 11/2026,850.00,0.00,2026-11,USD
+2026-11-30,LSE-2026-11-03,1000,Cash at Bank - Main Operating Account,Lease installment - premises and equipment - 11/2026,0.00,3250.00,2026-11,USD
+2026-11-30,VAT-2026-11-01,2150,Indirect Tax (VAT/GST) Control Account,Indirect tax (VAT/GST) periodic return payment - 11/2026,18500.00,0.00,2026-11,USD
+2026-11-30,VAT-2026-11-02,1000,Cash at Bank - Main Operating Account,Indirect tax (VAT/GST) periodic return payment - 11/2026,0.00,18500.00,2026-11,USD
+2026-11-30,INT-INC-2026-11-01,1010,Cash at Bank - Reserve Savings Account,Reserve bank interest credited - 11/2026,650.00,0.00,2026-11,USD
+2026-11-30,INT-INC-2026-11-02,4300,Investment Income - Interest and Dividends,Reserve bank interest credited - 11/2026,0.00,650.00,2026-11,USD
+2026-11-30,PET-2026-11-01,6180,"Operating Expenses - IT, Cloud and Office Supplies",Petty cash float reimbursement - 11/2026,420.00,0.00,2026-11,USD
+2026-11-30,PET-2026-11-02,1000,Cash at Bank - Main Operating Account,Petty cash float reimbursement - 11/2026,0.00,420.00,2026-11,USD
+2026-12-15,INV-DOM-2026-12-01,1100,Trade Receivables Control,Domestic commercial widget sales - 12/2026,247296.00,0.00,2026-12,USD
+2026-12-15,INV-DOM-2026-12-02,4000,Revenue - Domestic Widget Sales,Domestic commercial widget sales - 12/2026,0.00,215040.00,2026-12,USD
+2026-12-15,INV-DOM-2026-12-03,2150,Indirect Tax (VAT/GST) Control Account,Domestic commercial widget sales - 12/2026,0.00,32256.00,2026-12,USD
+2026-12-31,INV-SVC-2026-12-01,1100,Trade Receivables Control,Calibration and maintenance contracts - 12/2026,33225.00,0.00,2026-12,USD
+2026-12-31,INV-SVC-2026-12-02,2120,Deferred Revenue - Service Contracts,Calibration and maintenance contracts - 12/2026,3000.00,0.00,2026-12,USD
+2026-12-31,INV-SVC-2026-12-03,4010,Revenue - Service and Maintenance Contracts,Calibration and maintenance contracts - 12/2026,0.00,31500.00,2026-12,USD
+2026-12-31,INV-SVC-2026-12-04,2150,Indirect Tax (VAT/GST) Control Account,Calibration and maintenance contracts - 12/2026,0.00,4725.00,2026-12,USD
+2026-12-25,INV-EXP-2026-12-01,1100,Trade Receivables Control,Export widget shipments (zero-rated) - 12/2026,53760.00,0.00,2026-12,USD
+2026-12-25,INV-EXP-2026-12-02,4020,Revenue - Export Widget Sales,Export widget shipments (zero-rated) - 12/2026,0.00,53760.00,2026-12,USD
+2026-12-25,CRN-2026-12-01,4030,Sales Returns and Customer Rebates,Customer returns and volume rebates - 12/2026,4704.00,0.00,2026-12,USD
+2026-12-25,CRN-2026-12-02,2150,Indirect Tax (VAT/GST) Control Account,Customer returns and volume rebates - 12/2026,705.60,0.00,2026-12,USD
+2026-12-25,CRN-2026-12-03,1100,Trade Receivables Control,Customer returns and volume rebates - 12/2026,0.00,5409.60,2026-12,USD
+2026-12-31,RCP-2026-12-01,1000,Cash at Bank - Main Operating Account,Customer EFT collections - 12/2026,324671.40,0.00,2026-12,USD
+2026-12-31,RCP-2026-12-02,1100,Trade Receivables Control,Customer EFT collections - 12/2026,0.00,324671.40,2026-12,USD
+2026-12-08,PUR-RM-2026-12-01,5000,Cost of Sales - Raw Material Purchases,"Raw steel, alloys and fasteners - 12/2026",109760.00,0.00,2026-12,USD
+2026-12-08,PUR-RM-2026-12-02,2150,Indirect Tax (VAT/GST) Control Account,"Raw steel, alloys and fasteners - 12/2026",16464.00,0.00,2026-12,USD
+2026-12-08,PUR-RM-2026-12-03,2000,Trade Payables Control,"Raw steel, alloys and fasteners - 12/2026",0.00,126224.00,2026-12,USD
+2026-12-15,PUR-SC-2026-12-01,5020,Cost of Sales - Inbound Freight and Duties,Inbound freight and subcontract machining - 12/2026,9408.00,0.00,2026-12,USD
+2026-12-15,PUR-SC-2026-12-02,5030,Cost of Sales - Subcontract Machining,Inbound freight and subcontract machining - 12/2026,17024.00,0.00,2026-12,USD
+2026-12-15,PUR-SC-2026-12-03,2150,Indirect Tax (VAT/GST) Control Account,Inbound freight and subcontract machining - 12/2026,2553.60,0.00,2026-12,USD
+2026-12-15,PUR-SC-2026-12-04,2000,Trade Payables Control,Inbound freight and subcontract machining - 12/2026,0.00,28985.60,2026-12,USD
+2026-12-25,PMT-SUP-2026-12-01,2000,Trade Payables Control,Scheduled supplier EFT settlement - 12/2026,153109.60,0.00,2026-12,USD
+2026-12-25,PMT-SUP-2026-12-02,1000,Cash at Bank - Main Operating Account,Scheduled supplier EFT settlement - 12/2026,0.00,153109.60,2026-12,USD
+2026-12-25,PAY-2026-12-01,5010,Cost of Sales - Direct Labour,Monthly payroll run and statutory taxes - 12/2026,37500.00,0.00,2026-12,USD
+2026-12-25,PAY-2026-12-02,6000,Employee Costs - Administration Salaries,Monthly payroll run and statutory taxes - 12/2026,32500.00,0.00,2026-12,USD
+2026-12-25,PAY-2026-12-03,6010,Employee Costs - Warehouse Wages and Overtime,Monthly payroll run and statutory taxes - 12/2026,13500.00,0.00,2026-12,USD
+2026-12-25,PAY-2026-12-04,6020,"Employee Costs - Bonuses, Payroll Tax and Benefits",Monthly payroll run and statutory taxes - 12/2026,7200.00,0.00,2026-12,USD
+2026-12-25,PAY-2026-12-05,2100,Payroll Tax Payable (PAYE and Social),Monthly payroll run and statutory taxes - 12/2026,0.00,16800.00,2026-12,USD
+2026-12-25,PAY-2026-12-06,1000,Cash at Bank - Main Operating Account,Monthly payroll run and statutory taxes - 12/2026,0.00,73900.00,2026-12,USD
+2026-12-08,TAX-PAYE-2026-12-01,2100,Payroll Tax Payable (PAYE and Social),Statutory payroll tax remittance - 12/2026,16400.00,0.00,2026-12,USD
+2026-12-08,TAX-PAYE-2026-12-02,1000,Cash at Bank - Main Operating Account,Statutory payroll tax remittance - 12/2026,0.00,16400.00,2026-12,USD
+2026-12-31,DEP-2026-12-01,6150,Operating Expenses - Depreciation (PPE),Monthly PPE depreciation schedule - 12/2026,8100.00,0.00,2026-12,USD
+2026-12-31,DEP-2026-12-02,1505,PPE - Land and Buildings (Accum Depr),Monthly PPE depreciation schedule - 12/2026,0.00,1600.00,2026-12,USD
+2026-12-31,DEP-2026-12-03,1515,PPE - Plant and Machinery (Accum Depr),Monthly PPE depreciation schedule - 12/2026,0.00,4200.00,2026-12,USD
+2026-12-31,DEP-2026-12-04,1525,PPE - Vehicles and IT Equipment (Accum Depr),Monthly PPE depreciation schedule - 12/2026,0.00,2300.00,2026-12,USD
+2026-12-31,AMR-2026-12-01,6160,Operating Expenses - Amortization (Intangibles),Monthly ERP and CAD software amortization - 12/2026,1950.00,0.00,2026-12,USD
+2026-12-31,AMR-2026-12-02,1605,Intangibles - ERP and CAD Software (Accum Amort),Monthly ERP and CAD software amortization - 12/2026,0.00,1950.00,2026-12,USD
+2026-12-08,RNT-2026-12-01,6100,Operating Expenses - Rent and Utilities,"Factory utilities, rates and ancillary rent - 12/2026",11400.00,0.00,2026-12,USD
+2026-12-08,RNT-2026-12-02,1000,Cash at Bank - Main Operating Account,"Factory utilities, rates and ancillary rent - 12/2026",0.00,11400.00,2026-12,USD
+2026-12-31,INS-2026-12-01,6110,Operating Expenses - Commercial Insurance,Monthly commercial insurance amortization - 12/2026,3100.00,0.00,2026-12,USD
+2026-12-31,INS-2026-12-02,1120,Prepayments and Utility Deposits,Monthly commercial insurance amortization - 12/2026,0.00,3100.00,2026-12,USD
+2026-12-15,IT-2026-12-01,6180,"Operating Expenses - IT, Cloud and Office Supplies","ERP cloud hosting, licenses and office consumables - 12/2026",4150.00,0.00,2026-12,USD
+2026-12-15,IT-2026-12-02,6170,"Operating Expenses - Bad Debt, ECL and Bank Charges","ERP cloud hosting, licenses and office consumables - 12/2026",680.00,0.00,2026-12,USD
+2026-12-15,IT-2026-12-03,1000,Cash at Bank - Main Operating Account,"ERP cloud hosting, licenses and office consumables - 12/2026",0.00,4830.00,2026-12,USD
+2026-12-25,MKT-2026-12-01,6130,Operating Expenses - Marketing and Travel,"Marketing campaigns, travel and plant repairs - 12/2026",4200.00,0.00,2026-12,USD
+2026-12-25,MKT-2026-12-02,6140,Operating Expenses - Repairs and Maintenance,"Marketing campaigns, travel and plant repairs - 12/2026",3750.00,0.00,2026-12,USD
+2026-12-25,MKT-2026-12-03,1000,Cash at Bank - Main Operating Account,"Marketing campaigns, travel and plant repairs - 12/2026",0.00,7950.00,2026-12,USD
+2026-12-31,LSE-2026-12-01,2510,Lease Liability - Premises and Equipment,Lease installment - premises and equipment - 12/2026,2400.00,0.00,2026-12,USD
+2026-12-31,LSE-2026-12-02,6500,Finance Costs - Loan and Lease Interest,Lease installment - premises and equipment - 12/2026,850.00,0.00,2026-12,USD
+2026-12-31,LSE-2026-12-03,1000,Cash at Bank - Main Operating Account,Lease installment - premises and equipment - 12/2026,0.00,3250.00,2026-12,USD
+2026-12-31,VAT-2026-12-01,2150,Indirect Tax (VAT/GST) Control Account,Indirect tax (VAT/GST) periodic return payment - 12/2026,18500.00,0.00,2026-12,USD
+2026-12-31,VAT-2026-12-02,1000,Cash at Bank - Main Operating Account,Indirect tax (VAT/GST) periodic return payment - 12/2026,0.00,18500.00,2026-12,USD
+2026-12-31,INT-INC-2026-12-01,1010,Cash at Bank - Reserve Savings Account,Reserve bank interest credited - 12/2026,650.00,0.00,2026-12,USD
+2026-12-31,INT-INC-2026-12-02,4300,Investment Income - Interest and Dividends,Reserve bank interest credited - 12/2026,0.00,650.00,2026-12,USD
+2026-12-31,PET-2026-12-01,6180,"Operating Expenses - IT, Cloud and Office Supplies",Petty cash float reimbursement - 12/2026,420.00,0.00,2026-12,USD
+2026-12-31,PET-2026-12-02,1000,Cash at Bank - Main Operating Account,Petty cash float reimbursement - 12/2026,0.00,420.00,2026-12,USD
+2026-03-31,LON-PMT-2026-Q1-01,2500,Long-Term Bank Loan - Summit Commercial,Long-term bank loan principal and interest Q1,18000.00,0.00,2026-03,USD
+2026-03-31,LON-PMT-2026-Q1-02,6500,Finance Costs - Loan and Lease Interest,Long-term bank loan principal and interest Q1,10200.00,0.00,2026-03,USD
+2026-03-31,LON-PMT-2026-Q1-03,1000,Cash at Bank - Main Operating Account,Long-term bank loan principal and interest Q1,0.00,28200.00,2026-03,USD
+2026-03-31,IC-INT-2026-Q1-01,1760,Intercompany Loan Receivable - Apex Logistics Ltd,Intercompany loan interest - Apex Logistics Q1,2100.00,0.00,2026-03,USD
+2026-03-31,IC-INT-2026-Q1-02,4300,Investment Income - Interest and Dividends,Intercompany loan interest - Apex Logistics Q1,0.00,2100.00,2026-03,USD
+2026-03-31,CP-INT-2026-Q1-01,1770,Counterparty Loan Receivable - Harborview Holdings,Counterparty loan interest - Harborview Holdings Q1,1350.00,0.00,2026-03,USD
+2026-03-31,CP-INT-2026-Q1-02,4300,Investment Income - Interest and Dividends,Counterparty loan interest - Harborview Holdings Q1,0.00,1350.00,2026-03,USD
+2026-06-30,LON-PMT-2026-Q2-01,2500,Long-Term Bank Loan - Summit Commercial,Long-term bank loan principal and interest Q2,18000.00,0.00,2026-06,USD
+2026-06-30,LON-PMT-2026-Q2-02,6500,Finance Costs - Loan and Lease Interest,Long-term bank loan principal and interest Q2,10200.00,0.00,2026-06,USD
+2026-06-30,LON-PMT-2026-Q2-03,1000,Cash at Bank - Main Operating Account,Long-term bank loan principal and interest Q2,0.00,28200.00,2026-06,USD
+2026-06-30,IC-INT-2026-Q2-01,1760,Intercompany Loan Receivable - Apex Logistics Ltd,Intercompany loan interest - Apex Logistics Q2,2100.00,0.00,2026-06,USD
+2026-06-30,IC-INT-2026-Q2-02,4300,Investment Income - Interest and Dividends,Intercompany loan interest - Apex Logistics Q2,0.00,2100.00,2026-06,USD
+2026-06-30,CP-INT-2026-Q2-01,1770,Counterparty Loan Receivable - Harborview Holdings,Counterparty loan interest - Harborview Holdings Q2,1350.00,0.00,2026-06,USD
+2026-06-30,CP-INT-2026-Q2-02,4300,Investment Income - Interest and Dividends,Counterparty loan interest - Harborview Holdings Q2,0.00,1350.00,2026-06,USD
+2026-09-30,LON-PMT-2026-Q3-01,2500,Long-Term Bank Loan - Summit Commercial,Long-term bank loan principal and interest Q3,18000.00,0.00,2026-09,USD
+2026-09-30,LON-PMT-2026-Q3-02,6500,Finance Costs - Loan and Lease Interest,Long-term bank loan principal and interest Q3,10200.00,0.00,2026-09,USD
+2026-09-30,LON-PMT-2026-Q3-03,1000,Cash at Bank - Main Operating Account,Long-term bank loan principal and interest Q3,0.00,28200.00,2026-09,USD
+2026-09-30,IC-INT-2026-Q3-01,1760,Intercompany Loan Receivable - Apex Logistics Ltd,Intercompany loan interest - Apex Logistics Q3,2100.00,0.00,2026-09,USD
+2026-09-30,IC-INT-2026-Q3-02,4300,Investment Income - Interest and Dividends,Intercompany loan interest - Apex Logistics Q3,0.00,2100.00,2026-09,USD
+2026-09-30,CP-INT-2026-Q3-01,1770,Counterparty Loan Receivable - Harborview Holdings,Counterparty loan interest - Harborview Holdings Q3,1350.00,0.00,2026-09,USD
+2026-09-30,CP-INT-2026-Q3-02,4300,Investment Income - Interest and Dividends,Counterparty loan interest - Harborview Holdings Q3,0.00,1350.00,2026-09,USD
+2026-12-31,LON-PMT-2026-Q4-01,2500,Long-Term Bank Loan - Summit Commercial,Long-term bank loan principal and interest Q4,18000.00,0.00,2026-12,USD
+2026-12-31,LON-PMT-2026-Q4-02,6500,Finance Costs - Loan and Lease Interest,Long-term bank loan principal and interest Q4,10200.00,0.00,2026-12,USD
+2026-12-31,LON-PMT-2026-Q4-03,1000,Cash at Bank - Main Operating Account,Long-term bank loan principal and interest Q4,0.00,28200.00,2026-12,USD
+2026-12-31,IC-INT-2026-Q4-01,1760,Intercompany Loan Receivable - Apex Logistics Ltd,Intercompany loan interest - Apex Logistics Q4,2100.00,0.00,2026-12,USD
+2026-12-31,IC-INT-2026-Q4-02,4300,Investment Income - Interest and Dividends,Intercompany loan interest - Apex Logistics Q4,0.00,2100.00,2026-12,USD
+2026-12-31,CP-INT-2026-Q4-01,1770,Counterparty Loan Receivable - Harborview Holdings,Counterparty loan interest - Harborview Holdings Q4,1350.00,0.00,2026-12,USD
+2026-12-31,CP-INT-2026-Q4-02,4300,Investment Income - Interest and Dividends,Counterparty loan interest - Harborview Holdings Q4,0.00,1350.00,2026-12,USD
+2026-02-05,INS-RNW-2026-01-01,1120,Prepayments and Utility Deposits,Annual commercial insurance policy prepayment,40800.00,0.00,2026-02,USD
+2026-02-05,INS-RNW-2026-01-02,1000,Cash at Bank - Main Operating Account,Annual commercial insurance policy prepayment,0.00,40800.00,2026-02,USD
+2026-03-18,CAP-PPE-2026-01-01,1510,PPE - Plant and Machinery (Cost),Key Item: Acquisition of 5-axis CNC machining center (cash + term loan),185000.00,0.00,2026-03,USD
+2026-03-18,CAP-PPE-2026-01-02,1000,Cash at Bank - Main Operating Account,Key Item: Acquisition of 5-axis CNC machining center (cash + term loan),0.00,45000.00,2026-03,USD
+2026-03-18,CAP-PPE-2026-01-03,2500,Long-Term Bank Loan - Summit Commercial,Key Item: Acquisition of 5-axis CNC machining center (cash + term loan),0.00,140000.00,2026-03,USD
+2026-05-12,CAP-PPE-2026-02-01,1520,PPE - Vehicles and IT Equipment (Cost),Acquisition of electric delivery truck,48000.00,0.00,2026-05,USD
+2026-05-12,CAP-PPE-2026-02-02,2510,Lease Liability - Premises and Equipment,Acquisition of electric delivery truck,0.00,48000.00,2026-05,USD
+2026-08-22,DIS-PPE-2026-01-01,1000,Cash at Bank - Main Operating Account,"Disposal of legacy lathe (cost 45,000, AD 37,500, proceeds 14,000)",14000.00,0.00,2026-08,USD
+2026-08-22,DIS-PPE-2026-01-02,1515,PPE - Plant and Machinery (Accum Depr),"Disposal of legacy lathe (cost 45,000, AD 37,500, proceeds 14,000)",37500.00,0.00,2026-08,USD
+2026-08-22,DIS-PPE-2026-01-03,1510,PPE - Plant and Machinery (Cost),"Disposal of legacy lathe (cost 45,000, AD 37,500, proceeds 14,000)",0.00,45000.00,2026-08,USD
+2026-08-22,DIS-PPE-2026-01-04,4200,"Other Income - Scrap, Disposal Gain and FV","Disposal of legacy lathe (cost 45,000, AD 37,500, proceeds 14,000)",0.00,6500.00,2026-08,USD
+2026-04-09,CAP-INT-2026-01-01,1600,Intangibles - ERP and CAD Software (Cost),ERP warehouse automation software module capitalization,42000.00,0.00,2026-04,USD
+2026-04-09,CAP-INT-2026-01-02,1000,Cash at Bank - Main Operating Account,ERP warehouse automation software module capitalization,0.00,42000.00,2026-04,USD
+2026-06-14,PUR-KEY-2026-01-01,5000,Cost of Sales - Raw Material Purchases,Key Item: Bulk aerospace aluminum alloy contract,120000.00,0.00,2026-06,USD
+2026-06-14,PUR-KEY-2026-01-02,2000,Trade Payables Control,Key Item: Bulk aerospace aluminum alloy contract,0.00,120000.00,2026-06,USD
+2026-07-14,PMT-KEY-2026-01-01,2000,Trade Payables Control,Settlement of bulk aerospace alloy contract,120000.00,0.00,2026-07,USD
+2026-07-14,PMT-KEY-2026-01-02,1000,Cash at Bank - Main Operating Account,Settlement of bulk aerospace alloy contract,0.00,120000.00,2026-07,USD
+2026-02-20,IC-ADV-2026-01-01,1760,Intercompany Loan Receivable - Apex Logistics Ltd,Working-capital advance to Apex Logistics Ltd (RP),35000.00,0.00,2026-02,USD
+2026-02-20,IC-ADV-2026-01-02,1000,Cash at Bank - Main Operating Account,Working-capital advance to Apex Logistics Ltd (RP),0.00,35000.00,2026-02,USD
+2026-10-15,IC-RCP-2026-01-01,1000,Cash at Bank - Main Operating Account,Partial loan repayment from Apex Logistics Ltd (RP),20000.00,0.00,2026-10,USD
+2026-10-15,IC-RCP-2026-01-02,1760,Intercompany Loan Receivable - Apex Logistics Ltd,Partial loan repayment from Apex Logistics Ltd (RP),0.00,20000.00,2026-10,USD
+2026-07-02,OFA-BUY-2026-01-01,1700,Other Financial Assets - Listed Bond Portfolio,Purchase of short-duration treasury bond tranche,15000.00,0.00,2026-07,USD
+2026-07-02,OFA-BUY-2026-01-02,1010,Cash at Bank - Reserve Savings Account,Purchase of short-duration treasury bond tranche,0.00,15000.00,2026-07,USD
+2026-09-10,INV-DIV-2026-01-01,1010,Cash at Bank - Reserve Savings Account,Annual investment distribution received,6800.00,0.00,2026-09,USD
+2026-09-10,INV-DIV-2026-01-02,4300,Investment Income - Interest and Dividends,Annual investment distribution received,0.00,6800.00,2026-09,USD
+2026-11-06,OI-SCRAP-2026-01-01,1000,Cash at Bank - Main Operating Account,Metal scrap and offcuts salvage proceeds,9400.00,0.00,2026-11,USD
+2026-11-06,OI-SCRAP-2026-01-02,4200,"Other Income - Scrap, Disposal Gain and FV",Metal scrap and offcuts salvage proceeds,0.00,9400.00,2026-11,USD
+2026-04-30,EQ-RES-2026-01-01,3100,Retained Earnings - Opening,Board-approved transfer to general reserve,20000.00,0.00,2026-04,USD
+2026-04-30,EQ-RES-2026-01-02,3200,General Reserve,Board-approved transfer to general reserve,0.00,20000.00,2026-04,USD
+2026-09-20,FAC-2026-01-01,2250,Bank Overdraft and Revolving Facility,Partial paydown of revolving overdraft facility,15000.00,0.00,2026-09,USD
+2026-09-20,FAC-2026-01-02,1000,Cash at Bank - Main Operating Account,Partial paydown of revolving overdraft facility,0.00,15000.00,2026-09,USD
+2026-11-19,INV-KEY-2026-01-01,1100,Trade Receivables Control,Key Item: Special export tooling order (North Atlantic),95000.00,0.00,2026-11,USD
+2026-11-19,INV-KEY-2026-01-02,4020,Revenue - Export Widget Sales,Key Item: Special export tooling order (North Atlantic),0.00,95000.00,2026-11,USD
+2026-12-22,RCP-KEY-2026-01-01,1000,Cash at Bank - Main Operating Account,Partial settlement of special export tooling order,55000.00,0.00,2026-12,USD
+2026-12-22,RCP-KEY-2026-01-02,1100,Trade Receivables Control,Partial settlement of special export tooling order,0.00,55000.00,2026-12,USD
+2026-03-27,PRO-2026-01-01,6120,"Operating Expenses - Audit, Legal and Professional",Statutory audit fee - FY2025 closeout,28000.00,0.00,2026-03,USD
+2026-03-27,PRO-2026-01-02,1000,Cash at Bank - Main Operating Account,Statutory audit fee - FY2025 closeout,0.00,28000.00,2026-03,USD
+2026-10-28,PRO-2026-02-01,6120,"Operating Expenses - Audit, Legal and Professional",Commercial legal and contract review fees,18500.00,0.00,2026-10,USD
+2026-10-28,PRO-2026-02-02,1000,Cash at Bank - Main Operating Account,Commercial legal and contract review fees,0.00,18500.00,2026-10,USD
+2026-06-30,TAX-PROV-2026-01-01,2200,Current Income Tax Payable,First provisional corporate income tax payment,38200.00,0.00,2026-06,USD
+2026-06-30,TAX-PROV-2026-01-02,1000,Cash at Bank - Main Operating Account,First provisional corporate income tax payment,0.00,38200.00,2026-06,USD
+2026-12-15,TAX-PROV-2026-02-01,2200,Current Income Tax Payable,Second provisional corporate income tax payment,34000.00,0.00,2026-12,USD
+2026-12-15,TAX-PROV-2026-02-02,1000,Cash at Bank - Main Operating Account,Second provisional corporate income tax payment,0.00,34000.00,2026-12,USD
+2026-06-30,FX-2026-Q2-01,6510,Finance Costs - Foreign Exchange Loss (Net),Half-year FX remeasurement on export receivables,4600.00,0.00,2026-06,USD
+2026-06-30,FX-2026-Q2-02,1100,Trade Receivables Control,Half-year FX remeasurement on export receivables,0.00,4600.00,2026-06,USD
+2026-12-31,FX-2026-Q4-01,6510,Finance Costs - Foreign Exchange Loss (Net),Year-end FX remeasurement on foreign balances,5100.00,0.00,2026-12,USD
+2026-12-31,FX-2026-Q4-02,2000,Trade Payables Control,Year-end FX remeasurement on foreign balances,0.00,5100.00,2026-12,USD
+2026-12-31,INV-YE-2026-01-01,1200,Inventory - Raw Materials,"Year-end physical stocktake movement (raw, WIP, FG)",24000.00,0.00,2026-12,USD
+2026-12-31,INV-YE-2026-01-02,1210,Inventory - Work in Progress,"Year-end physical stocktake movement (raw, WIP, FG)",9500.00,0.00,2026-12,USD
+2026-12-31,INV-YE-2026-01-03,1220,Inventory - Finished Goods,"Year-end physical stocktake movement (raw, WIP, FG)",18500.00,0.00,2026-12,USD
+2026-12-31,INV-YE-2026-01-04,5040,Cost of Sales - Inventory Movement Adjustment,"Year-end physical stocktake movement (raw, WIP, FG)",0.00,52000.00,2026-12,USD
+2026-12-31,INV-YE-2026-02-01,5040,Cost of Sales - Inventory Movement Adjustment,Year-end slow-moving inventory obsolescence allowance top-up,4500.00,0.00,2026-12,USD
+2026-12-31,INV-YE-2026-02-02,1230,Inventory - Obsolescence Allowance,Year-end slow-moving inventory obsolescence allowance top-up,0.00,4500.00,2026-12,USD
+2026-12-31,FV-IP-2026-01-01,1650,Investment Property - Annex Warehouse (FV),Investment property fair-value uplift per independent valuation,35000.00,0.00,2026-12,USD
+2026-12-31,FV-IP-2026-01-02,4200,"Other Income - Scrap, Disposal Gain and FV",Investment property fair-value uplift per independent valuation,0.00,35000.00,2026-12,USD
+2026-12-31,JNL-MAN-2026-01-01,6020,"Employee Costs - Bonuses, Payroll Tax and Benefits",Manual YE Journal: Round-dollar executive bonus accrual,25000.00,0.00,2026-12,USD
+2026-12-31,JNL-MAN-2026-01-02,2010,Accrued Expenses,Manual YE Journal: Round-dollar executive bonus accrual,0.00,25000.00,2026-12,USD
+2026-12-31,JNL-MAN-2026-02-01,6170,"Operating Expenses - Bad Debt, ECL and Bank Charges",Manual YE Journal: Round-dollar ECL reserve adjustment,15000.00,0.00,2026-12,USD
+2026-12-31,JNL-MAN-2026-02-02,1110,Allowance for Expected Credit Losses,Manual YE Journal: Round-dollar ECL reserve adjustment,0.00,15000.00,2026-12,USD
+2026-12-31,JNL-MAN-2026-03-01,6120,"Operating Expenses - Audit, Legal and Professional",Manual YE Journal: Round-dollar legal contingency accrual,10000.00,0.00,2026-12,USD
+2026-12-31,JNL-MAN-2026-03-02,2010,Accrued Expenses,Manual YE Journal: Round-dollar legal contingency accrual,0.00,10000.00,2026-12,USD
+2026-12-31,ACC-YE-2026-01-01,6020,"Employee Costs - Bonuses, Payroll Tax and Benefits",Year-end leave pay provision recalculation,6400.00,0.00,2026-12,USD
+2026-12-31,ACC-YE-2026-01-02,2110,Leave Pay Provision,Year-end leave pay provision recalculation,0.00,6400.00,2026-12,USD
+2026-12-31,ACC-YE-2026-02-01,6120,"Operating Expenses - Audit, Legal and Professional",FY2026 audit fee accrual and cut-off utilities,29500.00,0.00,2026-12,USD
+2026-12-31,ACC-YE-2026-02-02,6100,Operating Expenses - Rent and Utilities,FY2026 audit fee accrual and cut-off utilities,4200.00,0.00,2026-12,USD
+2026-12-31,ACC-YE-2026-02-03,2010,Accrued Expenses,FY2026 audit fee accrual and cut-off utilities,0.00,33700.00,2026-12,USD
+2026-12-31,ACC-YE-2026-03-01,1100,Trade Receivables Control,Annual maintenance contract invoiced in advance (FY2027),18000.00,0.00,2026-12,USD
+2026-12-31,ACC-YE-2026-03-02,2120,Deferred Revenue - Service Contracts,Annual maintenance contract invoiced in advance (FY2027),0.00,18000.00,2026-12,USD
+2026-12-31,TAX-YE-2026-01-01,7000,Income Tax Expense - Current,FY2026 corporate income tax provision,92400.00,0.00,2026-12,USD
+2026-12-31,TAX-YE-2026-01-02,2200,Current Income Tax Payable,FY2026 corporate income tax provision,0.00,92400.00,2026-12,USD
+2026-12-31,TAX-YE-2026-02-01,1800,Deferred Tax Asset,FY2026 deferred tax temporary difference movement,7800.00,0.00,2026-12,USD
+2026-12-31,TAX-YE-2026-02-02,7010,Income Tax Expense - Deferred,FY2026 deferred tax temporary difference movement,0.00,7800.00,2026-12,USD
+2026-12-31,PET-YE-2026-01-01,1020,Petty Cash Imprest Float,Year-end petty cash float increase for front desk,500.00,0.00,2026-12,USD
+2026-12-31,PET-YE-2026-01-02,1000,Cash at Bank - Main Operating Account,Year-end petty cash float increase for front desk,0.00,500.00,2026-12,USD
+2026-12-28,DEP-CUT-2026-01-01,1120,Prepayments and Utility Deposits,Refundable customs bond deposit for FY2027 exports,6000.00,0.00,2026-12,USD
+2026-12-28,DEP-CUT-2026-01-02,1000,Cash at Bank - Main Operating Account,Refundable customs bond deposit for FY2027 exports,0.00,6000.00,2026-12,USD
+2026-12-30,RCP-CUT-2026-01-01,1000,Cash at Bank - Main Operating Account,Unallocated advance receipt from Meridian Precision,4500.00,0.00,2026-12,USD
+2026-12-30,RCP-CUT-2026-01-02,1100,Trade Receivables Control,Unallocated advance receipt from Meridian Precision,0.00,4500.00,2026-12,USD

@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "external-auditor-framework": {
+      "command": "node",
+      "args": ["./tools/mcp-server.mjs"],
+      "env": {
+        "EAF_DATA": "./data"
+      }
+    }
+  }
+}

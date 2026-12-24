@@ -1,0 +1,21 @@
+SYNTHETIC MOCK EVIDENCE — FOR DEMONSTRATION AND TESTING ONLY
+================================================================
+SUPPLIER TAX INVOICE
+Supplier:       Northstar Industrial Packaging Co. (Fictional)
+Invoice Number: NS-2026-8841
+Invoice Date:   2026-12-07
+Customer:       Apex Widgets Ltd
+Purchase Order: PO-2026-312
+GL Reference:   GL-802
+
+Line Items:
+  1. Corrugated shipping cartons (Batch B-44, 4,000 units @ $2.10)   $8,400.00
+  2. Protective foam inserts (Batch B-44, 6,000 units @ $0.50)      $3,000.00
+----------------------------------------------------------------
+Net Amount (excl. tax):                                             $11,400.00
+Indirect Tax (0% wholesale resale certificate - synthetic):             $0.00
+Total Payable:                                                      $11,400.00
+
+Related Delivery Note: DN-4418 (signed 2026-12-07)
+Payment Terms: Net 30 days
+Status: Recorded in Account 6200 (Operating Expenses) — GL-802

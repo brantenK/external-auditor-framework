@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+workspace.json
+data/
+demo-data/
+release/
+_build-archive/
+*.bak*
+engine/live.ndjson
+_engine/
+tools/scan-rules.json
+.env*
+~$*.xlsx
+node_modules/
+.superpowers/

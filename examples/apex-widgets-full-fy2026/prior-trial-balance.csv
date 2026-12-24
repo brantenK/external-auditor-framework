@@ -1,0 +1,66 @@
+accountCode,accountName,debit,credit,balance,period,currency
+1000,Cash at Bank - Main Operating Account,285400.00,0.00,285400.00,FY2025,USD
+1010,Cash at Bank - Reserve Savings Account,120000.00,0.00,120000.00,FY2025,USD
+1020,Petty Cash Imprest Float,2500.00,0.00,2500.00,FY2025,USD
+1100,Trade Receivables Control,268500.00,0.00,268500.00,FY2025,USD
+1110,Allowance for Expected Credit Losses,0.00,14200.00,-14200.00,FY2025,USD
+1120,Prepayments and Utility Deposits,28400.00,0.00,28400.00,FY2025,USD
+1200,Inventory - Raw Materials,142000.00,0.00,142000.00,FY2025,USD
+1210,Inventory - Work in Progress,68500.00,0.00,68500.00,FY2025,USD
+1220,Inventory - Finished Goods,174000.00,0.00,174000.00,FY2025,USD
+1230,Inventory - Obsolescence Allowance,0.00,12500.00,-12500.00,FY2025,USD
+1500,PPE - Land and Buildings (Cost),640000.00,0.00,640000.00,FY2025,USD
+1505,PPE - Land and Buildings (Accum Depr),0.00,96000.00,-96000.00,FY2025,USD
+1510,PPE - Plant and Machinery (Cost),520000.00,0.00,520000.00,FY2025,USD
+1515,PPE - Plant and Machinery (Accum Depr),0.00,164000.00,-164000.00,FY2025,USD
+1520,PPE - Vehicles and IT Equipment (Cost),210000.00,0.00,210000.00,FY2025,USD
+1525,PPE - Vehicles and IT Equipment (Accum Depr),0.00,78000.00,-78000.00,FY2025,USD
+1600,Intangibles - ERP and CAD Software (Cost),95000.00,0.00,95000.00,FY2025,USD
+1605,Intangibles - ERP and CAD Software (Accum Amort),0.00,38000.00,-38000.00,FY2025,USD
+1650,Investment Property - Annex Warehouse (FV),340000.00,0.00,340000.00,FY2025,USD
+1700,Other Financial Assets - Listed Bond Portfolio,85000.00,0.00,85000.00,FY2025,USD
+1750,Investment in Subsidiary - Apex Logistics Ltd,150000.00,0.00,150000.00,FY2025,USD
+1760,Intercompany Loan Receivable - Apex Logistics Ltd,90000.00,0.00,90000.00,FY2025,USD
+1770,Counterparty Loan Receivable - Harborview Holdings,60000.00,0.00,60000.00,FY2025,USD
+1800,Deferred Tax Asset,26400.00,0.00,26400.00,FY2025,USD
+2000,Trade Payables Control,0.00,198400.00,-198400.00,FY2025,USD
+2010,Accrued Expenses,0.00,42600.00,-42600.00,FY2025,USD
+2100,Payroll Tax Payable (PAYE and Social),0.00,31800.00,-31800.00,FY2025,USD
+2110,Leave Pay Provision,0.00,28400.00,-28400.00,FY2025,USD
+2120,Deferred Revenue - Service Contracts,0.00,36000.00,-36000.00,FY2025,USD
+2150,Indirect Tax (VAT/GST) Control Account,0.00,24500.00,-24500.00,FY2025,USD
+2200,Current Income Tax Payable,0.00,38200.00,-38200.00,FY2025,USD
+2250,Bank Overdraft and Revolving Facility,0.00,55000.00,-55000.00,FY2025,USD
+2500,Long-Term Bank Loan - Summit Commercial,0.00,480000.00,-480000.00,FY2025,USD
+2510,Lease Liability - Premises and Equipment,0.00,145000.00,-145000.00,FY2025,USD
+3000,Share Capital - Ordinary Shares,0.00,250000.00,-250000.00,FY2025,USD
+3010,Share Premium Reserve,0.00,150000.00,-150000.00,FY2025,USD
+3100,Retained Earnings - Opening,0.00,1220200.00,-1220200.00,FY2025,USD
+3200,General Reserve,0.00,120000.00,-120000.00,FY2025,USD
+4000,Revenue - Domestic Widget Sales,0.00,2180000.00,-2180000.00,FY2025,USD
+4010,Revenue - Service and Maintenance Contracts,0.00,340000.00,-340000.00,FY2025,USD
+4020,Revenue - Export Widget Sales,0.00,520000.00,-520000.00,FY2025,USD
+4030,Sales Returns and Customer Rebates,48000.00,0.00,48000.00,FY2025,USD
+4200,"Other Income - Scrap, Disposal Gain and FV",0.00,32000.00,-32000.00,FY2025,USD
+4300,Investment Income - Interest and Dividends,0.00,24500.00,-24500.00,FY2025,USD
+5000,Cost of Sales - Raw Material Purchases,1120000.00,0.00,1120000.00,FY2025,USD
+5010,Cost of Sales - Direct Labour,410000.00,0.00,410000.00,FY2025,USD
+5020,Cost of Sales - Inbound Freight and Duties,94000.00,0.00,94000.00,FY2025,USD
+5030,Cost of Sales - Subcontract Machining,168000.00,0.00,168000.00,FY2025,USD
+5040,Cost of Sales - Inventory Movement Adjustment,0.00,36000.00,-36000.00,FY2025,USD
+6000,Employee Costs - Administration Salaries,360000.00,0.00,360000.00,FY2025,USD
+6010,Employee Costs - Warehouse Wages and Overtime,148000.00,0.00,148000.00,FY2025,USD
+6020,"Employee Costs - Bonuses, Payroll Tax and Benefits",112000.00,0.00,112000.00,FY2025,USD
+6100,Operating Expenses - Rent and Utilities,128000.00,0.00,128000.00,FY2025,USD
+6110,Operating Expenses - Commercial Insurance,34000.00,0.00,34000.00,FY2025,USD
+6120,"Operating Expenses - Audit, Legal and Professional",52000.00,0.00,52000.00,FY2025,USD
+6130,Operating Expenses - Marketing and Travel,46000.00,0.00,46000.00,FY2025,USD
+6140,Operating Expenses - Repairs and Maintenance,41000.00,0.00,41000.00,FY2025,USD
+6150,Operating Expenses - Depreciation (PPE),88000.00,0.00,88000.00,FY2025,USD
+6160,Operating Expenses - Amortization (Intangibles),19000.00,0.00,19000.00,FY2025,USD
+6170,"Operating Expenses - Bad Debt, ECL and Bank Charges",18600.00,0.00,18600.00,FY2025,USD
+6180,"Operating Expenses - IT, Cloud and Office Supplies",44500.00,0.00,44500.00,FY2025,USD
+6500,Finance Costs - Loan and Lease Interest,54000.00,0.00,54000.00,FY2025,USD
+6510,Finance Costs - Foreign Exchange Loss (Net),8400.00,0.00,8400.00,FY2025,USD
+7000,Income Tax Expense - Current,62500.00,0.00,62500.00,FY2025,USD
+7010,Income Tax Expense - Deferred,0.00,6400.00,-6400.00,FY2025,USD

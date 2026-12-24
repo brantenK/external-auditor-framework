@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "app": "external-auditor-framework",
+  "dataRoot": "./data",
+  "port": 4175,
+  "firmId": "default",
+  "firmName": "",
+  "defaultReferenceScheme": "international",
+  "currency": "USD",
+  "currencySymbol": "$"
+}

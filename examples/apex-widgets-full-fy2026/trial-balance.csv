@@ -1,0 +1,66 @@
+accountCode,accountName,opening,debit,credit,balance,period,currency
+1000,Cash at Bank - Main Operating Account,285400.00,109688.50,0.00,109688.50,FY2026,USD
+1010,Cash at Bank - Reserve Savings Account,120000.00,119600.00,0.00,119600.00,FY2026,USD
+1020,Petty Cash Imprest Float,2500.00,3000.00,0.00,3000.00,FY2026,USD
+1100,Trade Receivables Control,268500.00,367800.00,0.00,367800.00,FY2026,USD
+1110,Allowance for Expected Credit Losses,-14200.00,0.00,29200.00,-29200.00,FY2026,USD
+1120,Prepayments and Utility Deposits,28400.00,38000.00,0.00,38000.00,FY2026,USD
+1200,Inventory - Raw Materials,142000.00,166000.00,0.00,166000.00,FY2026,USD
+1210,Inventory - Work in Progress,68500.00,78000.00,0.00,78000.00,FY2026,USD
+1220,Inventory - Finished Goods,174000.00,192500.00,0.00,192500.00,FY2026,USD
+1230,Inventory - Obsolescence Allowance,-12500.00,0.00,17000.00,-17000.00,FY2026,USD
+1500,PPE - Land and Buildings (Cost),640000.00,640000.00,0.00,640000.00,FY2026,USD
+1505,PPE - Land and Buildings (Accum Depr),-96000.00,0.00,115200.00,-115200.00,FY2026,USD
+1510,PPE - Plant and Machinery (Cost),520000.00,660000.00,0.00,660000.00,FY2026,USD
+1515,PPE - Plant and Machinery (Accum Depr),-164000.00,0.00,176900.00,-176900.00,FY2026,USD
+1520,PPE - Vehicles and IT Equipment (Cost),210000.00,258000.00,0.00,258000.00,FY2026,USD
+1525,PPE - Vehicles and IT Equipment (Accum Depr),-78000.00,0.00,105600.00,-105600.00,FY2026,USD
+1600,Intangibles - ERP and CAD Software (Cost),95000.00,137000.00,0.00,137000.00,FY2026,USD
+1605,Intangibles - ERP and CAD Software (Accum Amort),-38000.00,0.00,61400.00,-61400.00,FY2026,USD
+1650,Investment Property - Annex Warehouse (FV),340000.00,375000.00,0.00,375000.00,FY2026,USD
+1700,Other Financial Assets - Listed Bond Portfolio,85000.00,100000.00,0.00,100000.00,FY2026,USD
+1750,Investment in Subsidiary - Apex Logistics Ltd,150000.00,150000.00,0.00,150000.00,FY2026,USD
+1760,Intercompany Loan Receivable - Apex Logistics Ltd,90000.00,113400.00,0.00,113400.00,FY2026,USD
+1770,Counterparty Loan Receivable - Harborview Holdings,60000.00,65400.00,0.00,65400.00,FY2026,USD
+1800,Deferred Tax Asset,26400.00,34200.00,0.00,34200.00,FY2026,USD
+2000,Trade Payables Control,-198400.00,0.00,228700.00,-228700.00,FY2026,USD
+2010,Accrued Expenses,-42600.00,0.00,111300.00,-111300.00,FY2026,USD
+2100,Payroll Tax Payable (PAYE and Social),-31800.00,0.00,36600.00,-36600.00,FY2026,USD
+2110,Leave Pay Provision,-28400.00,0.00,34800.00,-34800.00,FY2026,USD
+2120,Deferred Revenue - Service Contracts,-36000.00,0.00,18000.00,-18000.00,FY2026,USD
+2150,Indirect Tax (VAT/GST) Control Account,-24500.00,4841.50,0.00,4841.50,FY2026,USD
+2200,Current Income Tax Payable,-38200.00,0.00,58400.00,-58400.00,FY2026,USD
+2250,Bank Overdraft and Revolving Facility,-55000.00,0.00,40000.00,-40000.00,FY2026,USD
+2500,Long-Term Bank Loan - Summit Commercial,-480000.00,0.00,548000.00,-548000.00,FY2026,USD
+2510,Lease Liability - Premises and Equipment,-145000.00,0.00,164200.00,-164200.00,FY2026,USD
+3000,Share Capital - Ordinary Shares,-250000.00,0.00,250000.00,-250000.00,FY2026,USD
+3010,Share Premium Reserve,-150000.00,0.00,150000.00,-150000.00,FY2026,USD
+3100,Retained Earnings - Opening,-1303100.00,0.00,1283100.00,-1283100.00,FY2026,USD
+3200,General Reserve,-120000.00,0.00,140000.00,-140000.00,FY2026,USD
+4000,Revenue - Domestic Widget Sales,0.00,0.00,2332800.00,-2332800.00,FY2026,USD
+4010,Revenue - Service and Maintenance Contracts,0.00,0.00,378000.00,-378000.00,FY2026,USD
+4020,Revenue - Export Widget Sales,0.00,0.00,678200.00,-678200.00,FY2026,USD
+4030,Sales Returns and Customer Rebates,0.00,51030.00,0.00,51030.00,FY2026,USD
+4200,"Other Income - Scrap, Disposal Gain and FV",0.00,0.00,50900.00,-50900.00,FY2026,USD
+4300,Investment Income - Interest and Dividends,0.00,0.00,28400.00,-28400.00,FY2026,USD
+5000,Cost of Sales - Raw Material Purchases,0.00,1310700.00,0.00,1310700.00,FY2026,USD
+5010,Cost of Sales - Direct Labour,0.00,450000.00,0.00,450000.00,FY2026,USD
+5020,Cost of Sales - Inbound Freight and Duties,0.00,102060.00,0.00,102060.00,FY2026,USD
+5030,Cost of Sales - Subcontract Machining,0.00,184680.00,0.00,184680.00,FY2026,USD
+5040,Cost of Sales - Inventory Movement Adjustment,0.00,0.00,47500.00,-47500.00,FY2026,USD
+6000,Employee Costs - Administration Salaries,0.00,390000.00,0.00,390000.00,FY2026,USD
+6010,Employee Costs - Warehouse Wages and Overtime,0.00,162000.00,0.00,162000.00,FY2026,USD
+6020,"Employee Costs - Bonuses, Payroll Tax and Benefits",0.00,117800.00,0.00,117800.00,FY2026,USD
+6100,Operating Expenses - Rent and Utilities,0.00,141000.00,0.00,141000.00,FY2026,USD
+6110,Operating Expenses - Commercial Insurance,0.00,37200.00,0.00,37200.00,FY2026,USD
+6120,"Operating Expenses - Audit, Legal and Professional",0.00,86000.00,0.00,86000.00,FY2026,USD
+6130,Operating Expenses - Marketing and Travel,0.00,50400.00,0.00,50400.00,FY2026,USD
+6140,Operating Expenses - Repairs and Maintenance,0.00,45000.00,0.00,45000.00,FY2026,USD
+6150,Operating Expenses - Depreciation (PPE),0.00,97200.00,0.00,97200.00,FY2026,USD
+6160,Operating Expenses - Amortization (Intangibles),0.00,23400.00,0.00,23400.00,FY2026,USD
+6170,"Operating Expenses - Bad Debt, ECL and Bank Charges",0.00,23160.00,0.00,23160.00,FY2026,USD
+6180,"Operating Expenses - IT, Cloud and Office Supplies",0.00,54840.00,0.00,54840.00,FY2026,USD
+6500,Finance Costs - Loan and Lease Interest,0.00,51000.00,0.00,51000.00,FY2026,USD
+6510,Finance Costs - Foreign Exchange Loss (Net),0.00,9700.00,0.00,9700.00,FY2026,USD
+7000,Income Tax Expense - Current,0.00,92400.00,0.00,92400.00,FY2026,USD
+7010,Income Tax Expense - Deferred,0.00,0.00,7800.00,-7800.00,FY2026,USD

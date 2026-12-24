@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    name: ${{ matrix.os }} (Node 22, Python 3.12)
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest
+
+      - name: Run repository hygiene check
+        run: node tools/hygiene-check.mjs
+
+      - name: Syntax-check JavaScript & ESM modules
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' file; do
+            node --check "$file"
+          done < <(find . -maxdepth 3 \( -name '*.js' -o -name '*.mjs' \) \
+            -not -path './.git/*' \
+            -not -path './node_modules/*' \
+            -print0)
+
+      - name: Compile-check Python engine
+        shell: bash
+        run: python -m py_compile engine/*.py
+
+      - name: Build and verify release bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { spawnSync } from "node:child_process";
+          import fs from "node:fs";
+          import os from "node:os";
+          import path from "node:path";
+
+          const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "eaf-release-ci-"));
+          try {
+            const build = spawnSync(process.execPath, ["build.mjs", "--out", outDir], { stdio: "inherit" });
+            if (build.status !== 0) throw new Error(`release build exited with ${build.status}`);
+            const manifest = JSON.parse(fs.readFileSync(path.join(outDir, "manifest.json"), "utf8"));
+            const problems = [];
+            if (manifest.complete !== true) problems.push(`manifest.complete is ${manifest.complete} (missing: ${(manifest.missing || []).join(", ")})`);
+            if (!manifest.scan || manifest.scan.pass !== true) problems.push("manifest scan did not pass");
+            if (!manifest.buildId) problems.push("manifest buildId is missing");
+            const files = new Set((manifest.files || []).map((entry) => entry.path));
+            for (const required of [
+              "package.json",
+              "requirements.txt",
+              "CHANGELOG.md",
+              "docs/agent-setup.md",
+              "docs/assets/home.png",
+              "docs/assets/workpapers.png",
+              "examples/apex-widgets-fy2026/fixture-manifest.json",
+              "examples/apex-widgets-fy2026/trial-balance.csv",
+              "examples/apex-widgets-fy2026/general-ledger.csv",
+            ]) {
+              if (!files.has(required)) problems.push(`missing bundle file: ${required}`);
+            }
+            if (problems.length) throw new Error(`release check failed:\n${problems.join("\n")}`);
+            console.log(`Release bundle verified: ${files.size} files, build ${manifest.buildId}`);
+          } finally {
+            fs.rmSync(outDir, { recursive: true, force: true });
+          }
+          NODE
+
+      - name: Run Node.js test suite
+        run: node --test tests/node/*.test.mjs
+
+      - name: Run Python test suite
+        run: pytest tests/python -v

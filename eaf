@@ -1,0 +1,21 @@
+#!/usr/bin/env sh
+set -eu
+
+# External Auditor Framework CLI shim (POSIX).
+# Same store, same engine, same rules as the web app.
+# Exit codes: 0 ok, 1 usage, 2 validation refused, 3 revision conflict,
+#             4 locked (file/Excel), 5 not found, 6 refused by role, 7 engine failure.
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+
+if [ ! -f "$SCRIPT_DIR/tools/eaf-cli.mjs" ]; then
+  echo "  The CLI is missing: $SCRIPT_DIR/tools/eaf-cli.mjs" >&2
+  exit 2
+fi
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "  Node.js 22 or newer is required, and \"node\" was not found on PATH." >&2
+  exit 2
+fi
+
+exec node "$SCRIPT_DIR/tools/eaf-cli.mjs" "$@"

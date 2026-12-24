@@ -1,0 +1,19 @@
+SYNTHETIC MOCK EVIDENCE — FOR DEMONSTRATION AND TESTING ONLY
+================================================================
+GOODS DELIVERY NOTE
+Delivery Note:  DN-4418
+Date Delivered: 2026-12-07
+Supplier:       Northstar Industrial Packaging Co. (Fictional)
+Recipient:      Apex Widgets Ltd — Main Receiving Bay
+Invoice Ref:    NS-2026-8841
+Purchase Order: PO-2026-312
+GL Reference:   GL-802
+
+Items Received in Good Condition:
+  1. Corrugated shipping cartons (Batch B-44) — Ordered: 4,000 | Received: 4,000
+  2. Protective foam inserts (Batch B-44)     — Ordered: 6,000 | Received: 6,000
+
+Received By:    M. Patel (Warehouse Supervisor — Fictional)
+Signature Date: 2026-12-07
+Discrepancies:  None
+Audit Note:     Agrees to invoice NS-2026-8841 and GL-802 ($11,400.00).

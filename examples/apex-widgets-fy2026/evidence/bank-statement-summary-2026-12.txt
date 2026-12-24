@@ -1,0 +1,19 @@
+SYNTHETIC MOCK EVIDENCE — FOR DEMONSTRATION AND TESTING ONLY
+================================================================
+BANK STATEMENT SUMMARY — DECEMBER 2026
+Institution:    Summit Commercial Bank (Fictional)
+Account Holder: Apex Widgets Ltd
+Account Type:   Operating Checking Account (USD)
+Statement Period: 2026-12-01 to 2026-12-31
+
+Opening Balance (2026-12-01):      $118,400.00
+Total Deposits / Credits:          $142,800.00
+Total Withdrawals / Debits:        ($116,200.00)
+Closing Balance (2026-12-31):      $145,000.00
+
+Reconciliation Check:
+  Per Bank Statement (2026-12-31): $145,000.00
+  Outstanding Deposits:                  $0.00
+  Unpresented Payments:                  $0.00
+  Per General Ledger (Account 1000):$145,000.00
+  Difference:                            $0.00

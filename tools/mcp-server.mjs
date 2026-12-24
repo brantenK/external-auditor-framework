@@ -1,0 +1,1802 @@
+#!/usr/bin/env node
+/**
+ * tools/mcp-server.mjs - Zero-dependency MCP (JSON-RPC 2.0) server for External Auditor Framework.
+ *
+ * Supports:
+ *   - stdio transport: node tools/mcp-server.mjs [--root <dir>]
+ *   - HTTP transport:  export handleHttpMcp(req, res, ctx) mounted at POST /mcp
+ *
+ * Security / Audit Guardrails:
+ *   - STRICTLY enforces the "preparer" role on all agent mutations.
+ *   - Refuses reviewer/partner sign-off, checkpoint decision, seal, and unseal.
+ *   - Logs tool activity to tools/agent-hub.mjs and surfaces pauseRequested: true
+ *     whenever a human clicks Pause in the live UI.
+ *
+ * Node 22, zero npm dependencies.
+ */
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import readline from "node:readline";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+import {
+  CHECKPOINT_TYPES,
+  completeAgentRun,
+  getAgentRun,
+  isPauseRequested,
+  listCheckpoints,
+  logAgentEvent,
+  requestCheckpoint,
+  startAgentRun,
+} from "./agent-hub.mjs";
+import {
+  appendAudit,
+  excelLocks,
+  findEngagement,
+  fullEngagement,
+  handleCommand,
+  parseEngineJson,
+  readJsonSafe,
+  readLive,
+  resolveWorkspace,
+  runEngine,
+  summaries,
+  syncAll,
+  withFileLock,
+} from "./command.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const RELEASE_DIR = path.resolve(HERE, "..");
+const SERVER_INFO = { name: "external-auditor-mcp", version: "1.0.0" };
+const PROTOCOL_VERSION = "2024-11-05";
+
+async function loadAreaBridge() {
+  try {
+    return await import("./area-bridge.mjs");
+  } catch (err) {
+    return {
+      __error: `area-bridge.mjs is unavailable: ${err && err.message ? err.message : String(err)}`,
+    };
+  }
+}
+
+function safeEngagement(paths, idOrFolder) {
+  const model = readLive(paths.liveFile);
+  const meta = findEngagement(model, idOrFolder);
+  if (!meta) {
+    throw new Error(`Engagement "${idOrFolder}" not found in workspace.`);
+  }
+  return { model, meta };
+}
+
+function rejectNonPreparerRole(args) {
+  if (args && args.role && String(args.role).trim().toLowerCase() !== "preparer") {
+    throw new Error(
+      `MCP strictly enforces the "preparer" role. Agents cannot execute actions as "${args.role}".`,
+    );
+  }
+}
+
+async function computeWorkflow(paths, meta) {
+  const result = await runEngine(paths, ["--error-format", "json", "workflow-status", "--folder", meta.folderName]);
+  if (result.code === 0) {
+    const parsed = parseEngineJson(result.stdout);
+    if (parsed) return parsed;
+  }
+  const checkpoints = await listCheckpoints(paths, meta);
+  const pendingCheckpoints = checkpoints.filter((c) => c.status === "pending");
+  return {
+    engagementId: meta.id,
+    referenceScheme: meta.referenceScheme || "international",
+    currentPhase: "00_setup",
+    overallProgressPct: 0,
+    phases: [],
+    mustPauseForHuman: pendingCheckpoints.length > 0,
+    pendingCheckpoints,
+    nextActions: [],
+    guardrails: [
+      "Never fabricate audit evidence.",
+      "Never self-approve reviewer or partner gates.",
+      "Pause cleanly when pauseRequested is true or a checkpoint is pending.",
+    ],
+    fallback: true,
+    note: String(result.stderr || "").trim().split(/\r?\n/)[0] || "workflow-status engine subcommand unavailable",
+  };
+}
+
+async function computeReadiness(paths, meta) {
+  const result = await runEngine(paths, ["--error-format", "json", "closeout-readiness", "--folder", meta.folderName]);
+  if (result.code === 0) {
+    const parsed = parseEngineJson(result.stdout);
+    if (parsed) return parsed;
+  }
+  const model = readLive(paths.liveFile);
+  const eng = fullEngagement(model, meta.id) || meta;
+  const openExceptions = (eng.exceptions || []).filter((e) => e.status === "Open").length;
+  return {
+    engagementId: meta.id,
+    ready: false,
+    openExceptions,
+    fallback: true,
+    blockers: [String(result.stderr || "").trim().split(/\r?\n/)[0] || "closeout-readiness unavailable"],
+  };
+}
+
+function inside(base, target) {
+  const nb = path.resolve(base) + path.sep;
+  const nt = path.resolve(target);
+  return nt === path.resolve(base) || nt.startsWith(nb);
+}
+
+/* ---------------------------------------------------------- 28 MCP Tools */
+
+export const MCP_TOOLS = [
+  // ---- Harness & Coordination (7) ----
+  {
+    name: "start_agent_run",
+    description: "Register a new autonomous audit agent run in the live telemetry stream.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        agentName: { type: "string", description: "Agent identifier (e.g., Claude Code, Codex, Gemini CLI)." },
+        model: { type: "string", description: "Optional model identifier." },
+        engagementId: { type: "string", description: "Target engagement ID or folder name." },
+        phase: { type: "string", description: "Starting workflow phase (e.g., 00_setup)." },
+        summary: { type: "string", description: "Brief description of the planned run." },
+        runId: { type: "string", description: "Optional caller-provided run ID." },
+      },
+      required: ["agentName"],
+    },
+  },
+  {
+    name: "log_agent_step",
+    description: "Log a live progress step, diff summary, and evidence links to the Agent Live activity stream.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        agentRunId: { type: "string" },
+        phase: { type: "string" },
+        tool: { type: "string" },
+        summary: { type: "string" },
+        targetRef: { type: "string" },
+        beforeSummary: { type: "string" },
+        afterSummary: { type: "string" },
+        evidenceRefs: { type: "array", items: { type: "string" } },
+        durationMs: { type: "number" },
+      },
+      required: ["agentRunId", "summary"],
+    },
+  },
+  {
+    name: "complete_agent_run",
+    description: "Mark an active agent run as completed, paused, or failed.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        agentRunId: { type: "string" },
+        status: { type: "string", enum: ["completed", "paused", "failed", "stopped"] },
+        phase: { type: "string" },
+        summary: { type: "string" },
+      },
+      required: ["agentRunId"],
+    },
+  },
+  {
+    name: "get_workflow_status",
+    description: "Return the deterministic 10-phase ISA audit workflow state machine (00_setup..09_review_seal).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        engagementId: { type: "string" },
+        agentRunId: { type: "string" },
+      },
+      required: ["engagementId"],
+    },
+  },
+  {
+    name: "get_next_actions",
+    description: "Return prioritized next actions, pending HITL checkpoints, and active guardrails for an engagement.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        engagementId: { type: "string" },
+        agentRunId: { type: "string" },
+      },
+      required: ["engagementId"],
+    },
+  },
+  {
+    name: "request_human_approval",
+    description: "Submit a human-in-the-loop (HITL) checkpoint proposal to the Approval Inbox and pause for reviewer/partner decision.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        engagementId: { type: "string" },
+        type: { type: "string", enum: [...CHECKPOINT_TYPES] },
+        phase: { type: "string" },
+        title: { type: "string" },
+        summary: { type: "string" },
+        proposal: { type: "object" },
+        evidenceRefs: { type: "array", items: { type: "string" } },
+        targetRef: { type: "string" },
+        calculatorBadge: { type: "string" },
+        agentRunId: { type: "string" },
+        actor: { type: "string" },
+      },
+      required: ["engagementId", "type", "title", "summary"],
+    },
+  },
+  {
+    name: "get_checkpoint_status",
+    description: "Inspect HITL checkpoint approval statuses for an engagement.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        engagementId: { type: "string" },
+        checkpointId: { type: "string" },
+        status: { type: "string", enum: ["pending", "approved", "approved_with_edits", "rejected"] },
+        agentRunId: { type: "string" },
+      },
+      required: ["engagementId"],
+    },
+  },
+
+  // ---- Workspace & Data (6) ----
+  {
+    name: "list_engagements",
+    description: "List all audit engagements in the active data root.",
+    inputSchema: {
+      type: "object",
+      properties: { agentRunId: { type: "string" } },
+    },
+  },
+  {
+    name: "create_engagement",
+    description: "Create a new audit engagement folder with dual reference scheme and jurisdiction profile.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        clientName: { type: "string" },
+        shortName: { type: "string" },
+        fy: { type: "string" },
+        yearEnd: { type: "string" },
+        framework: { type: "string" },
+        referenceScheme: { type: "string", enum: ["caseware", "international"] },
+        jurisdictionProfile: { type: "string" },
+        reviewer: { type: "string" },
+        om: { type: ["number", "string"] },
+        pm: { type: ["number", "string"] },
+        ct: { type: ["number", "string"] },
+        agentRunId: { type: "string" },
+        actor: { type: "string" },
+      },
+      required: ["clientName", "shortName", "fy"],
+    },
+  },
+  {
+    name: "get_engagement",
+    description: "Read the full authoritative engagement record including revision, sections, planning, completion, samples, and exceptions.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        engagementId: { type: "string" },
+        agentRunId: { type: "string" },
+      },
+      required: ["engagementId"],
+    },
+  },
+  {
+    name: "import_dataset",
+    description: "Stage, validate, and optionally commit a TB, GL, PY, or subledger dataset file into an engagement.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        engagementId: { type: "string" },
+        kind: { type: "string", enum: ["tb", "gl", "py", "subledger"] },
+        filePath: { type: "string" },
+        period: { type: "string" },
+        currency: { type: "string" },
+        mappingVersion: { type: "string" },
+        commit: { type: "boolean" },
+        agentRunId: { type: "string" },
+      },
+      required: ["engagementId", "kind", "filePath"],
+    },
+  },
+  {
+    name: "upload_and_index_evidence",
+    description: "Copy/write an evidence file into 05_Evidence safely (locked, non-destructive) and auto-index it.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        engagementId: { type: "string" },
+        ref: { type: "string", description: "Relative file name inside 05_Evidence." },
+        sourcePath: { type: "string", description: "Optional local file path to copy." },
+        contentBase64: { type: "string", description: "Optional base64 file content." },
+        contentText: { type: "string", description: "Optional UTF-8 text content." },
+        section: { type: "string" },
+        type: { type: "string" },
+        note: { type: "string" },
+        agentRunId: { type: "string" },
+        actor: { type: "string" },
+      },
+      required: ["engagementId", "ref"],
+    },
+  },
+  {
+    name: "list_evidence",
+    description: "List indexed evidence files and SHA-256 hashes for an engagement.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        engagementId: { type: "string" },
+        agentRunId: { type: "string" },
+      },
+      required: ["engagementId"],
+    },
+  },
+
+  // ---- Planning, Risk & Recon (4) ----
+  {
+    name: "update_planning",
+    description: "Update engagement planning fields (engagementProfile, riskAssessment, walkthroughs, strategy, etc.) as preparer.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        engagementId: { type: "string" },
+        expectedRev: { type: "string" },
+        planning: { type: "object" },
+        actor: { type: "string" },
+        agentRunId: { type: "string" },
+      },
+      required: ["engagementId", "planning"],
+    },
+  },
+  {
+    name: "propose_materiality",
+    description: "Save draft materiality figures and submit a materiality_proposal HITL checkpoint for human confirmation.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        engagementId: { type: "string" },
+        om: { type: ["number", "string"] },
+        pm: { type: ["number", "string"] },
+        ct: { type: ["number", "string"] },
+        benchmark: { type: "string", description: "Materiality benchmark label, e.g. Profit before tax or Revenue." },
+        basis: { type: "string", description: "Alias for benchmark." },
+        benchmarkAmount: { type: ["number", "string"] },
+        pct: { type: ["number", "string"] },
+        preliminary: { type: "boolean" },
+        rationale: { type: "string" },
+        expectedRev: { type: "string" },
+        createCheckpoint: { type: "boolean" },
+        actor: { type: "string" },
+        agentRunId: { type: "string" },
+      },
+      required: ["engagementId", "om", "pm", "ct"],
+    },
+  },
+  {
+    name: "reconcile_tb_gl",
+    description: "Run TB-to-GL account reconciliation and optionally persist results.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        engagementId: { type: "string" },
+        tbRows: { type: "array", items: { type: "object" } },
+        glRows: { type: "array", items: { type: "object" } },
+        coverageType: { type: "string" },
+        coverageNote: { type: "string" },
+        save: { type: "boolean" },
+        actor: { type: "string" },
+        agentRunId: { type: "string" },
+      },
+      required: ["engagementId"],
+    },
+  },
+  {
+    name: "manage_allocation",
+    description: "Show, preview, or export engagement section/budget allocation.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        engagementId: { type: "string" },
+        action: { type: "string", enum: ["show", "preview", "export"] },
+        filePath: { type: "string" },
+        actor: { type: "string" },
+        agentRunId: { type: "string" },
+      },
+      required: ["engagementId", "action"],
+    },
+  },
+
+  // ---- Sampling & Fieldwork (6) ----
+  {
+    name: "select_sample",
+    description: "Run deterministic audit sampling (systematic, MUS, key_plus_residual, stratified, full_population).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        engagementId: { type: "string" },
+        population: { type: "array", items: { type: "object" } },
+        size: { type: "number" },
+        section: { type: "string" },
+        paper: { type: "string" },
+        docType: { type: "string" },
+        stratum: { type: "string" },
+        method: { type: "string" },
+        seed: { type: "string" },
+        start: { type: "number" },
+        interval: { type: "number" },
+        prefix: { type: "string" },
+        save: { type: "boolean" },
+        sourceRef: { type: "string" },
+        actor: { type: "string" },
+        agentRunId: { type: "string" },
+      },
+      required: ["engagementId", "population"],
+    },
+  },
+  {
+    name: "reperform_sample",
+    description: "Independently reperform a saved sample design against a population to verify determinism.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        engagementId: { type: "string" },
+        designId: { type: "string" },
+        population: { type: "array", items: { type: "object" } },
+        agentRunId: { type: "string" },
+      },
+      required: ["engagementId", "designId", "population"],
+    },
+  },
+  {
+    name: "list_audit_areas",
+    description: "List canonical audit areas (A01-A27) and schedules using the active reference scheme (international or caseware).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        scheme: { type: "string", enum: ["international", "caseware"] },
+        includeDormant: { type: "boolean" },
+        agentRunId: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "get_schedule_schema",
+    description: "Retrieve columns, prompts, required documents, ISA refs, and negative-test rules for a specific schedule.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        scheduleRef: { type: "string" },
+        scheme: { type: "string", enum: ["international", "caseware"] },
+        agentRunId: { type: "string" },
+      },
+      required: ["scheduleRef"],
+    },
+  },
+  {
+    name: "update_schedule",
+    description: "Save working-paper schedule rows/notes into an engagement section and evaluate its calculator.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        engagementId: { type: "string" },
+        areaId: { type: "string" },
+        scheduleRef: { type: "string" },
+        payload: { type: "object" },
+        status: { type: "string" },
+        conclusion: { type: "string" },
+        expectedRev: { type: "string" },
+        actor: { type: "string" },
+        agentRunId: { type: "string" },
+      },
+      required: ["engagementId", "areaId", "scheduleRef", "payload"],
+    },
+  },
+  {
+    name: "evaluate_area_calculator",
+    description: "Run an area schedule calculator in Node with zero DOM dependencies to check blockers, warnings, and variances.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        scheduleRef: { type: "string" },
+        payload: { type: "object" },
+        context: { type: "object" },
+        agentRunId: { type: "string" },
+      },
+      required: ["scheduleRef", "payload"],
+    },
+  },
+
+  // ---- Findings, Completion & Exports (5) ----
+  {
+    name: "manage_exception",
+    description: "List, raise, or clear an audit exception (with mandatory evidence reference when clearing).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        engagementId: { type: "string" },
+        action: { type: "string", enum: ["list", "raise", "clear"] },
+        id: { type: "string" },
+        section: { type: "string" },
+        assertion: { type: "string" },
+        sourceRef: { type: "string" },
+        expected: { type: ["string", "number"] },
+        actual: { type: ["string", "number"] },
+        variance: { type: ["string", "number"] },
+        disposition: { type: "string" },
+        evidence: { type: "string" },
+        note: { type: "string" },
+        expectedRev: { type: "string" },
+        actor: { type: "string" },
+        agentRunId: { type: "string" },
+      },
+      required: ["engagementId", "action"],
+    },
+  },
+  {
+    name: "propose_journal",
+    description: "Propose an OVR, RCL, or AUD adjusting journal entry (never posts/approves as partner).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        engagementId: { type: "string" },
+        type: { type: "string", enum: ["OVR", "RCL", "AUD"] },
+        drAccount: { type: "string" },
+        drStmt: { type: "string" },
+        crAccount: { type: "string" },
+        crStmt: { type: "string" },
+        amount: { type: ["number", "string"] },
+        description: { type: "string" },
+        expectedRev: { type: "string" },
+        actor: { type: "string" },
+        agentRunId: { type: "string" },
+      },
+      required: ["engagementId", "drAccount", "crAccount", "amount", "description"],
+    },
+  },
+  {
+    name: "update_completion",
+    description: "Update completion section records (finalAnalytics, estimates, subsequentEvents, goingConcern, representations) as preparer.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        engagementId: { type: "string" },
+        completion: { type: "object" },
+        expectedRev: { type: "string" },
+        actor: { type: "string" },
+        agentRunId: { type: "string" },
+      },
+      required: ["engagementId", "completion"],
+    },
+  },
+  {
+    name: "get_closeout_readiness",
+    description: "Run close-out readiness checks covering open exceptions, calculator blockers, walkthroughs, analytics, and checklist gates.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        engagementId: { type: "string" },
+        agentRunId: { type: "string" },
+      },
+      required: ["engagementId"],
+    },
+  },
+  {
+    name: "export_and_verify_workbook",
+    description: "Export a working paper, allocation, close-out pack, client request, or history file and verify archive integrity.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        engagementId: { type: "string" },
+        kind: { type: "string", enum: ["wp-xlsx", "allocation-xlsx", "closeout-pack", "client-request", "history-md", "history-csv", "verify-archive"] },
+        section: { type: "string" },
+        templateMode: { type: "boolean" },
+        agentRunId: { type: "string" },
+      },
+      required: ["engagementId", "kind"],
+    },
+  },
+];
+
+/* ----------------------------------------------------------- 5 Resources */
+
+export const MCP_RESOURCES = [
+  {
+    uri: "eaf://engagements",
+    name: "Engagements Index",
+    description: "All audit engagements in the active External Auditor Framework workspace.",
+    mimeType: "application/json",
+  },
+  {
+    uri: "eaf://engagement/{id}/brief",
+    name: "Engagement Brief",
+    description: "Summary profile, materiality, section counts, open exceptions, and status.",
+    mimeType: "application/json",
+  },
+  {
+    uri: "eaf://engagement/{id}/workflow",
+    name: "Engagement Workflow",
+    description: "10-phase ISA audit state machine, pending checkpoints, and next actions.",
+    mimeType: "application/json",
+  },
+  {
+    uri: "eaf://engagement/{id}/areas/{areaId}",
+    name: "Engagement Area Detail",
+    description: "Audit area metadata, schedules, ISA refs, and saved working paper data.",
+    mimeType: "application/json",
+  },
+  {
+    uri: "eaf://standards/senior-checklist",
+    name: "Senior Review Checklist",
+    description: "Generic ISA 220 / ISQM 1 14-item senior review checklist definition.",
+    mimeType: "application/json",
+  },
+];
+
+/* ------------------------------------------------------------- 5 Prompts */
+
+export const MCP_PROMPTS = [
+  {
+    name: "run-full-audit",
+    description: "Orchestrate an end-to-end 10-phase ISA audit loop with mandatory HITL checkpoints.",
+    arguments: [{ name: "engagementId", description: "Target engagement ID or folder name", required: true }],
+  },
+  {
+    name: "run-planning-phase",
+    description: "Execute planning, risk assessment, materiality proposal, and walkthroughs (02-03).",
+    arguments: [{ name: "engagementId", description: "Target engagement ID or folder name", required: true }],
+  },
+  {
+    name: "run-substantive-area",
+    description: "Perform substantive testing, vouching, and calculator verification for one audit area.",
+    arguments: [
+      { name: "engagementId", description: "Target engagement ID or folder name", required: true },
+      { name: "areaId", description: "Audit area ID or ref (e.g., A05, IS-20, 720)", required: true },
+    ],
+  },
+  {
+    name: "run-completion-phase",
+    description: "Execute final analytical review, estimates review, subsequent events, going concern, and close-out readiness.",
+    arguments: [{ name: "engagementId", description: "Target engagement ID or folder name", required: true }],
+  },
+  {
+    name: "address-review-notes",
+    description: "Inspect open exceptions and reviewer notes, prepare updates, and resubmit for human review.",
+    arguments: [{ name: "engagementId", description: "Target engagement ID or folder name", required: true }],
+  },
+];
+
+/* --------------------------------------------------------- Tool Executor */
+
+function nextId(prefix, rows, field = "id") {
+  const highest = (Array.isArray(rows) ? rows : []).reduce((max, row) => {
+    const match = new RegExp(`^${prefix}-(\\d+)$`).exec(String(row?.[field] || ""));
+    return match ? Math.max(max, Number(match[1])) : max;
+  }, 0);
+  return `${prefix}-${String(highest + 1).padStart(4, "0")}`;
+}
+
+async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
+  const started = Date.now();
+  const args = rawArgs && typeof rawArgs === "object" ? rawArgs : {};
+  rejectNonPreparerRole(args);
+
+  const actor = String(args.actor || "External Auditor MCP Agent");
+  const agentRunId = args.agentRunId ? String(args.agentRunId) : null;
+  let targetRef = args.scheduleRef || args.areaId || args.ref || args.checkpointId || null;
+  let engagementId = args.engagementId || null;
+  let summary = `Executed ${toolName}`;
+  let payload;
+
+  switch (toolName) {
+    case "start_agent_run": {
+      const startedRun = startAgentRun(
+        paths,
+        {
+          runId: args.runId,
+          agentName: args.agentName || "MCP Agent",
+          model: args.model || "",
+          engagementId: args.engagementId || null,
+          phase: args.phase || "00_setup",
+          summary: args.summary || `Started ${args.agentName || "MCP Agent"} run`,
+        },
+        hub,
+      );
+      return {
+        ...startedRun,
+        pauseRequested: false,
+      };
+    }
+
+    case "log_agent_step": {
+      const logged = logAgentEvent(
+        paths,
+        args.agentRunId,
+        {
+          phase: args.phase,
+          tool: args.tool || "log_agent_step",
+          summary: args.summary || "",
+          targetRef: args.targetRef,
+          beforeSummary: args.beforeSummary,
+          afterSummary: args.afterSummary,
+          evidenceRefs: args.evidenceRefs || [],
+          durationMs: args.durationMs,
+        },
+        hub,
+      );
+      return logged;
+    }
+
+    case "complete_agent_run": {
+      const completed = completeAgentRun(
+        paths,
+        args.agentRunId,
+        {
+          status: args.status || "completed",
+          phase: args.phase,
+          summary: args.summary || `Completed run (${args.status || "completed"})`,
+        },
+        hub,
+      );
+      return { ...completed, pauseRequested: false };
+    }
+
+    case "get_workflow_status": {
+      const { meta } = safeEngagement(paths, args.engagementId);
+      engagementId = meta.id;
+      payload = await computeWorkflow(paths, meta);
+      summary = `Workflow status: ${payload.currentPhase} (${payload.overallProgressPct || 0}%)`;
+      break;
+    }
+
+    case "get_next_actions": {
+      const { meta } = safeEngagement(paths, args.engagementId);
+      engagementId = meta.id;
+      const wf = await computeWorkflow(paths, meta);
+      payload = {
+        engagementId: meta.id,
+        currentPhase: wf.currentPhase,
+        mustPauseForHuman: Boolean(wf.mustPauseForHuman),
+        pendingCheckpoints: wf.pendingCheckpoints || [],
+        nextActions: wf.nextActions || [],
+        guardrails: wf.guardrails || [],
+      };
+      summary = `Fetched ${(payload.nextActions || []).length} next action(s)`;
+      break;
+    }
+
+    case "request_human_approval": {
+      const { meta } = safeEngagement(paths, args.engagementId);
+      engagementId = meta.id;
+      const cp = await requestCheckpoint(
+        paths,
+        meta,
+        {
+          type: args.type,
+          phase: args.phase,
+          title: args.title,
+          summary: args.summary,
+          proposal: args.proposal,
+          evidenceRefs: args.evidenceRefs,
+          targetRef: args.targetRef,
+          calculatorBadge: args.calculatorBadge,
+          requestedBy: actor,
+          agentRunId,
+          source: "mcp",
+        },
+        hub,
+      );
+      payload = { checkpoint: cp, mustPauseForHuman: true };
+      targetRef = cp.id;
+      summary = `Requested human approval (${args.type}): ${cp.id}`;
+      break;
+    }
+
+    case "get_checkpoint_status": {
+      const { meta } = safeEngagement(paths, args.engagementId);
+      engagementId = meta.id;
+      let checkpoints = await listCheckpoints(paths, meta, { status: args.status || null });
+      if (args.checkpointId) {
+        checkpoints = checkpoints.filter((c) => c.id === args.checkpointId);
+      }
+      payload = { engagementId: meta.id, count: checkpoints.length, checkpoints };
+      summary = `Retrieved ${checkpoints.length} checkpoint(s)`;
+      break;
+    }
+
+    case "list_engagements": {
+      const model = readLive(paths.liveFile);
+      const list = summaries(model).map((e) => ({
+        id: e.id,
+        folderName: e.folderName,
+        clientName: e.clientName,
+        fy: e.fy,
+        yearEnd: e.yearEnd,
+        status: e.status,
+        referenceScheme: e.referenceScheme || "international",
+        revision: e.revision,
+        sealed: Boolean(e.sealed),
+      }));
+      payload = { count: list.length, engagements: list };
+      summary = `Listed ${list.length} engagement(s)`;
+      break;
+    }
+
+    case "create_engagement": {
+      const argv = [
+        "--error-format", "json", "init-engagement",
+        "--client-name", String(args.clientName),
+        "--short-name", String(args.shortName),
+        "--fy", String(args.fy),
+        "--year-end", String(args.yearEnd || ""),
+        "--framework", String(args.framework || "IFRS for SMEs"),
+        "--reviewer", String(args.reviewer || ""),
+        "--om", String(args.om ?? ""),
+        "--pm", String(args.pm ?? ""),
+        "--ct", String(args.ct ?? ""),
+      ];
+      if (args.referenceScheme) argv.push("--reference-scheme", String(args.referenceScheme));
+      if (args.jurisdictionProfile) argv.push("--jurisdiction-profile", String(args.jurisdictionProfile));
+      const res = await runEngine(paths, argv);
+      if (res.code !== 0) {
+        throw new Error(String(res.stderr || res.stdout || "init-engagement failed").trim().split(/\r?\n/)[0]);
+      }
+      const created = parseEngineJson(res.stdout) || {};
+      await syncAll(paths);
+      engagementId = created.id || null;
+      appendAudit(paths, {
+        actor,
+        role: "preparer",
+        source: "mcp",
+        agentRunId,
+        engagementId: created.id || null,
+        folder: created.folderName || null,
+        action: "engagement.create",
+        fields: ["clientName", "shortName", "fy", "referenceScheme"],
+        revAfter: created.revision || null,
+        outcome: "applied",
+      });
+      hub?.emit("engagement_updated", { engagementId: created.id, folderName: created.folderName });
+      payload = created;
+      summary = `Created engagement ${created.folderName || args.shortName}`;
+      break;
+    }
+
+    case "get_engagement": {
+      const { model, meta } = safeEngagement(paths, args.engagementId);
+      engagementId = meta.id;
+      payload = fullEngagement(model, meta.id);
+      summary = `Read engagement ${meta.folderName} (rev ${String(meta.revision || "").slice(0, 8)})`;
+      break;
+    }
+
+    case "import_dataset": {
+      const { meta } = safeEngagement(paths, args.engagementId);
+      engagementId = meta.id;
+      const input = {
+        folder: meta.folderName,
+        source: path.resolve(String(args.filePath)),
+        kind: String(args.kind),
+        period: String(args.period || ""),
+        currency: String(args.currency || meta.currency || "USD"),
+        mappingVersion: String(args.mappingVersion || "v1"),
+        commit: Boolean(args.commit),
+      };
+      const res = await runEngine(paths, ["--error-format", "json", "stage-import"], { input: JSON.stringify(input) });
+      if (res.code !== 0) {
+        throw new Error(String(res.stderr || res.stdout || "stage-import failed").trim().split(/\r?\n/)[0]);
+      }
+      payload = parseEngineJson(res.stdout) || {};
+      if (input.commit && payload.committed) {
+        await syncAll(paths);
+        appendAudit(paths, {
+          actor,
+          role: "preparer",
+          source: "mcp",
+          agentRunId,
+          engagementId: meta.id,
+          folder: meta.folderName,
+          action: `import.${input.kind}`,
+          revBefore: meta.revision,
+          revAfter: payload.revision || null,
+          outcome: "applied",
+        });
+        hub?.emit("engagement_updated", { engagementId: meta.id, folderName: meta.folderName });
+      }
+      summary = `${input.commit ? "Committed" : "Validated"} ${input.kind.toUpperCase()} import`;
+      break;
+    }
+
+    case "upload_and_index_evidence": {
+      const { meta } = safeEngagement(paths, args.engagementId);
+      engagementId = meta.id;
+      const locks = excelLocks(paths, meta.folderName);
+      if (locks.length) throw new Error(`Close open Excel workbooks before uploading evidence: ${locks.join(", ")}`);
+      if (meta.sealed) throw new Error("Engagement is sealed; unseal before adding evidence.");
+
+      const safeRef = String(args.ref || "").replace(/[\\/]+/g, "/").replace(/^\/+/, "");
+      if (!safeRef || safeRef.includes("..") || safeRef.includes("\0")) {
+        throw new Error("Invalid evidence ref.");
+      }
+
+      const evRoot = path.join(paths.dataRoot, meta.folderName, "05_Evidence");
+      const target = await withFileLock(paths.writeLockFile, async () => {
+        fs.mkdirSync(evRoot, { recursive: true });
+        let dest = path.join(evRoot, ...safeRef.split("/"));
+        if (!inside(evRoot, dest)) throw new Error("Evidence ref leaves 05_Evidence.");
+        let n = 2;
+        while (fs.existsSync(dest)) {
+          const parsed = path.parse(path.join(evRoot, ...safeRef.split("/")));
+          dest = path.join(parsed.dir, `${parsed.name}-${n}${parsed.ext}`);
+          n += 1;
+        }
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        if (args.sourcePath) {
+          fs.copyFileSync(path.resolve(String(args.sourcePath)), dest);
+        } else if (args.contentBase64) {
+          fs.writeFileSync(dest, Buffer.from(String(args.contentBase64), "base64"));
+        } else if (args.contentText !== undefined) {
+          fs.writeFileSync(dest, String(args.contentText), "utf8");
+        } else {
+          throw new Error("Provide sourcePath, contentBase64, or contentText.");
+        }
+        return dest;
+      });
+
+      const relFile = path.relative(path.join(paths.dataRoot, meta.folderName), target).split(path.sep).join("/");
+      const idxRes = await runEngine(paths, ["--error-format", "json", "index-evidence"], {
+        input: JSON.stringify({
+          folder: meta.folderName,
+          actor,
+          scan: false,
+          entries: [{
+            ref: path.basename(safeRef, path.extname(safeRef)),
+            file: relFile,
+            section: String(args.section || ""),
+            type: String(args.type || ""),
+            note: String(args.note || ""),
+          }],
+        }),
+      });
+      await syncAll(paths);
+      const indexed = parseEngineJson(idxRes.stdout) || {};
+      appendAudit(paths, {
+        actor,
+        role: "preparer",
+        source: "mcp",
+        agentRunId,
+        engagementId: meta.id,
+        folder: meta.folderName,
+        action: "evidence.upload_and_index",
+        fields: [relFile],
+        outcome: idxRes.code === 0 ? "applied" : "refused",
+      });
+      hub?.emit("engagement_updated", { engagementId: meta.id, folderName: meta.folderName });
+      payload = { ok: idxRes.code === 0, file: relFile, indexed };
+      summary = `Uploaded and indexed evidence ${relFile}`;
+      break;
+    }
+
+    case "list_evidence": {
+      const { model, meta } = safeEngagement(paths, args.engagementId);
+      engagementId = meta.id;
+      const eng = fullEngagement(model, meta.id);
+      const entries = Array.isArray(eng?.evidence) ? eng.evidence : [];
+      payload = { engagementId: meta.id, count: entries.length, entries };
+      summary = `Listed ${entries.length} evidence item(s)`;
+      break;
+    }
+
+    case "update_planning": {
+      const { model, meta } = safeEngagement(paths, args.engagementId);
+      engagementId = meta.id;
+      const eng = fullEngagement(model, meta.id);
+      const merged = { ...(eng?.planning || {}), ...(args.planning || {}) };
+      const outcome = await handleCommand(
+        paths,
+        meta.id,
+        {
+          role: "preparer",
+          by: actor,
+          agentRunId,
+          expectedRev: args.expectedRev || meta.revision,
+          command: { id: `CMD-${randomUUID()}`, action: "sync", actor, changes: { planning: merged }, history: [] },
+        },
+        { source: "mcp", enforcePreparerOnly: true, agentRunId },
+      );
+      if (outcome.error) throw new Error(outcome.error.message);
+      payload = outcome.body;
+      summary = `Updated planning (${Object.keys(args.planning || {}).join(", ")})`;
+      break;
+    }
+
+    case "propose_materiality": {
+      const blankMateriality = (value) => value === undefined || value === null || String(value).trim() === "";
+      if (blankMateriality(args.om) || blankMateriality(args.pm) || blankMateriality(args.ct)) {
+        throw new Error("Enter overall materiality, performance materiality and clearly trivial together.");
+      }
+      if (args.pct !== undefined && args.pct !== null && String(args.pct).trim() !== "") {
+        const pctValue = Number(args.pct);
+        if (!Number.isFinite(pctValue) || pctValue < 0 || pctValue > 100) {
+          throw new Error("pct must be a number between 0 and 100.");
+        }
+      }
+      const { meta } = safeEngagement(paths, args.engagementId);
+      engagementId = meta.id;
+      const materiality = {
+        om: args.om,
+        pm: args.pm,
+        ct: args.ct,
+      };
+      const benchmark = (args.benchmark !== undefined && args.benchmark !== null && String(args.benchmark).trim())
+        ? args.benchmark
+        : args.basis;
+      if (benchmark !== undefined && benchmark !== null && String(benchmark).trim()) {
+        materiality.benchmark = String(benchmark).trim();
+      }
+      if (args.benchmarkAmount !== undefined && args.benchmarkAmount !== null && String(args.benchmarkAmount).trim()) {
+        materiality.benchmarkAmount = typeof args.benchmarkAmount === "number" ? args.benchmarkAmount : String(args.benchmarkAmount);
+      }
+      if (args.pct !== undefined && args.pct !== null && String(args.pct).trim()) {
+        materiality.pct = Number(args.pct);
+      }
+      if (typeof args.preliminary === "boolean") materiality.preliminary = args.preliminary;
+      if (args.rationale) materiality.rationale = String(args.rationale);
+      const outcome = await handleCommand(
+        paths,
+        meta.id,
+        {
+          role: "preparer",
+          by: actor,
+          agentRunId,
+          expectedRev: args.expectedRev || meta.revision,
+          command: { id: `CMD-${randomUUID()}`, action: "sync", actor, changes: { materiality }, history: [] },
+        },
+        { source: "mcp", enforcePreparerOnly: true, agentRunId },
+      );
+      if (outcome.error) throw new Error(outcome.error.message);
+      let checkpoint = null;
+      if (args.createCheckpoint !== false) {
+        checkpoint = await requestCheckpoint(
+          paths,
+          meta,
+          {
+            type: "materiality_proposal",
+            phase: "02_planning_materiality",
+            title: "Confirm Materiality (OM / PM / CT)",
+            summary: args.rationale || `Proposed OM ${args.om}, PM ${args.pm}, CT ${args.ct}.`,
+            proposal: materiality,
+            requestedBy: actor,
+            agentRunId,
+            source: "mcp",
+          },
+          hub,
+        );
+      }
+      payload = { ...outcome.body, materiality, checkpoint, mustPauseForHuman: Boolean(checkpoint) };
+      summary = `Proposed materiality OM ${args.om} / PM ${args.pm} / CT ${args.ct}`;
+      break;
+    }
+
+    case "reconcile_tb_gl": {
+      const { meta } = safeEngagement(paths, args.engagementId);
+      engagementId = meta.id;
+      const input = {
+        folder: meta.folderName,
+        actor,
+        save: Boolean(args.save),
+        coverageType: args.coverageType || "Full GL",
+        coverageNote: args.coverageNote || "",
+        ...(args.tbRows ? { tbRows: args.tbRows } : {}),
+        ...(args.glRows ? { glRows: args.glRows } : {}),
+      };
+      const res = await runEngine(paths, ["--error-format", "json", "reconcile-accounts"], { input: JSON.stringify(input) });
+      if (res.code !== 0) {
+        throw new Error(String(res.stderr || res.stdout || "reconcile-accounts failed").trim().split(/\r?\n/)[0]);
+      }
+      payload = parseEngineJson(res.stdout) || {};
+      if (input.save) {
+        await syncAll(paths);
+        hub?.emit("engagement_updated", { engagementId: meta.id, folderName: meta.folderName });
+      }
+      summary = `Reconciled TB/GL (balanced: ${payload.balanced}, variance: ${payload.variance})`;
+      break;
+    }
+
+    case "manage_allocation": {
+      const { meta } = safeEngagement(paths, args.engagementId);
+      engagementId = meta.id;
+      if (args.action === "show") {
+        payload = { engagementId: meta.id, allocation: meta.allocation || null };
+      } else if (args.action === "preview") {
+        const res = await runEngine(paths, ["--error-format", "json", "preview-allocation"], {
+          input: JSON.stringify({
+            folder: meta.folderName,
+            engagementId: meta.id,
+            revision: meta.revision,
+            file: path.resolve(String(args.filePath || "")),
+          }),
+        });
+        if (res.code !== 0) throw new Error(String(res.stderr || "preview-allocation failed").trim());
+        payload = parseEngineJson(res.stdout) || {};
+      } else {
+        const res = await runEngine(paths, ["--error-format", "json", "export-allocation", "--folder", meta.folderName]);
+        if (res.code !== 0) throw new Error(String(res.stderr || "export-allocation failed").trim());
+        await syncAll(paths);
+        payload = parseEngineJson(res.stdout) || {};
+      }
+      summary = `Allocation ${args.action} completed`;
+      break;
+    }
+
+    case "select_sample": {
+      const { meta } = safeEngagement(paths, args.engagementId);
+      engagementId = meta.id;
+      const input = {
+        folder: meta.folderName,
+        actor,
+        population: args.population,
+        ...(args.size !== undefined ? { size: args.size } : {}),
+        section: args.section || "",
+        paper: args.paper || "",
+        docType: args.docType || "",
+        stratum: args.stratum || "",
+        ...(args.method ? { approvedMethod: args.method } : {}),
+        ...(args.seed !== undefined ? { seed: args.seed } : {}),
+        ...(args.start !== undefined ? { start: args.start } : {}),
+        ...(args.interval !== undefined ? { interval: args.interval } : {}),
+        prefix: args.prefix || "S",
+        save: Boolean(args.save),
+        sourceRef: args.sourceRef || "mcp",
+      };
+      const res = await runEngine(paths, ["--error-format", "json", "select-sample"], { input: JSON.stringify(input) });
+      if (res.code !== 0) {
+        throw new Error(String(res.stderr || res.stdout || "select-sample failed").trim().split(/\r?\n/)[0]);
+      }
+      payload = parseEngineJson(res.stdout) || {};
+      if (input.save) {
+        await syncAll(paths);
+        hub?.emit("engagement_updated", { engagementId: meta.id, folderName: meta.folderName });
+      }
+      summary = `Selected ${payload.size} of ${payload.population} items`;
+      break;
+    }
+
+    case "reperform_sample": {
+      const { meta } = safeEngagement(paths, args.engagementId);
+      engagementId = meta.id;
+      const res = await runEngine(paths, ["--error-format", "json", "reperform-sample"], {
+        input: JSON.stringify({ folder: meta.folderName, designId: args.designId, population: args.population }),
+      });
+      if (res.code !== 0) throw new Error(String(res.stderr || "reperform-sample failed").trim());
+      payload = parseEngineJson(res.stdout) || {};
+      summary = `Reperformed sample ${args.designId}: matches=${payload.matches}`;
+      break;
+    }
+
+    case "list_audit_areas": {
+      const bridge = await loadAreaBridge();
+      if (bridge.__error) throw new Error(bridge.__error);
+      const areas = bridge.listAuditAreas({
+        scheme: args.scheme || "international",
+        includeDormant: args.includeDormant !== false,
+      });
+      payload = { scheme: args.scheme || "international", count: areas.length, areas };
+      summary = `Listed ${areas.length} audit areas`;
+      break;
+    }
+
+    case "get_schedule_schema": {
+      const bridge = await loadAreaBridge();
+      if (bridge.__error) throw new Error(bridge.__error);
+      const schema = bridge.getScheduleSchema(args.scheduleRef, { scheme: args.scheme || "international" });
+      if (!schema) throw new Error(`Schedule "${args.scheduleRef}" not found.`);
+      payload = schema;
+      summary = `Loaded schema for ${args.scheduleRef}`;
+      break;
+    }
+
+    case "update_schedule": {
+      const { model, meta } = safeEngagement(paths, args.engagementId);
+      engagementId = meta.id;
+      const eng = fullEngagement(model, meta.id);
+      const bridge = await loadAreaBridge();
+      let calcResult = null;
+      if (!bridge.__error && typeof bridge.evaluateAreaSchedule === "function") {
+        try {
+          calcResult = bridge.evaluateAreaSchedule(args.scheduleRef, args.payload, {
+            engagement: eng,
+            materiality: eng.materiality,
+            currencySymbol: eng.currencySymbol || "$",
+          });
+        } catch (err) {
+          calcResult = { status: "error", blockers: [String(err.message || err)], warnings: [] };
+        }
+      }
+      const sections = Array.isArray(eng.sections) ? eng.sections.map((s) => ({ ...s })) : [];
+      let idx = sections.findIndex(
+        (s) => String(s.areaId || s.code || s.id).toLowerCase() === String(args.areaId).toLowerCase(),
+      );
+      if (idx === -1) {
+        sections.push({
+          id: `sec-${args.areaId}-${randomUUID().slice(0, 6)}`,
+          code: String(args.areaId),
+          areaId: String(args.areaId),
+          name: String(args.areaId),
+          status: args.status || "IN PROGRESS",
+          schedules: {},
+          procedures: [],
+        });
+        idx = sections.length - 1;
+      }
+      const existingSchedules = sections[idx].schedules && typeof sections[idx].schedules === "object"
+        ? { ...sections[idx].schedules }
+        : {};
+      existingSchedules[args.scheduleRef] = {
+        ...args.payload,
+        updatedAt: new Date().toISOString(),
+        updatedBy: actor,
+        ...(args.status ? { status: args.status } : {}),
+        ...(args.conclusion ? { conclusion: args.conclusion } : {}),
+        ...(calcResult ? { calculatorResult: calcResult } : {}),
+      };
+      sections[idx] = {
+        ...sections[idx],
+        schedules: existingSchedules,
+        ...(args.status ? { status: args.status } : {}),
+        updatedAt: new Date().toISOString(),
+      };
+      const outcome = await handleCommand(
+        paths,
+        meta.id,
+        {
+          role: "preparer",
+          by: actor,
+          agentRunId,
+          expectedRev: args.expectedRev || meta.revision,
+          command: { id: `CMD-${randomUUID()}`, action: "sync", actor, changes: { sections }, history: [] },
+        },
+        { source: "mcp", enforcePreparerOnly: true, agentRunId },
+      );
+      if (outcome.error) throw new Error(outcome.error.message);
+      payload = { ...outcome.body, areaId: args.areaId, scheduleRef: args.scheduleRef, calculatorResult: calcResult };
+      summary = `Updated schedule ${args.areaId}/${args.scheduleRef}`;
+      break;
+    }
+
+    case "evaluate_area_calculator": {
+      const bridge = await loadAreaBridge();
+      if (bridge.__error) throw new Error(bridge.__error);
+      payload = bridge.evaluateAreaSchedule(args.scheduleRef, args.payload, args.context || {});
+      summary = `Evaluated calculator for ${args.scheduleRef}: ${payload?.status || "ok"}`;
+      break;
+    }
+
+    case "manage_exception": {
+      const { model, meta } = safeEngagement(paths, args.engagementId);
+      engagementId = meta.id;
+      const eng = fullEngagement(model, meta.id);
+      const exceptions = Array.isArray(eng.exceptions) ? eng.exceptions.map((e) => ({ ...e })) : [];
+      if (args.action === "list") {
+        payload = { engagementId: meta.id, count: exceptions.length, exceptions };
+        summary = `Listed ${exceptions.length} exception(s)`;
+        break;
+      }
+      if (args.action === "raise") {
+        const row = {
+          id: nextId("EXC", exceptions),
+          section: String(args.section || "General"),
+          assertion: String(args.assertion || "General"),
+          sourceRef: String(args.sourceRef || ""),
+          expected: String(args.expected ?? ""),
+          actual: String(args.actual ?? ""),
+          variance: String(args.variance ?? "0"),
+          disposition: String(args.disposition || "Not yet concluded"),
+          status: "Open",
+          createdAt: new Date().toISOString(),
+        };
+        const outcome = await handleCommand(
+          paths,
+          meta.id,
+          {
+            role: "preparer",
+            by: actor,
+            agentRunId,
+            expectedRev: args.expectedRev || meta.revision,
+            command: { id: `CMD-${randomUUID()}`, action: "sync", actor, changes: { exceptions: [row, ...exceptions] }, history: [] },
+          },
+          { source: "mcp", enforcePreparerOnly: true, agentRunId },
+        );
+        if (outcome.error) throw new Error(outcome.error.message);
+        payload = { ...outcome.body, exception: row };
+        summary = `Raised exception ${row.id}`;
+        break;
+      }
+      if (args.action === "clear") {
+        if (!args.id || !args.evidence) throw new Error("Clearing an exception requires id and evidence.");
+        const idx = exceptions.findIndex((e) => String(e.id).toLowerCase() === String(args.id).toLowerCase());
+        if (idx === -1) throw new Error(`Exception "${args.id}" not found.`);
+        exceptions[idx] = {
+          ...exceptions[idx],
+          status: "Cleared",
+          clearedEvidence: String(args.evidence),
+          clearedAt: new Date().toISOString(),
+          clearedBy: actor,
+          clearedNote: String(args.note || ""),
+        };
+        const outcome = await handleCommand(
+          paths,
+          meta.id,
+          {
+            role: "preparer",
+            by: actor,
+            agentRunId,
+            expectedRev: args.expectedRev || meta.revision,
+            command: { id: `CMD-${randomUUID()}`, action: "sync", actor, changes: { exceptions }, history: [] },
+          },
+          { source: "mcp", enforcePreparerOnly: true, agentRunId },
+        );
+        if (outcome.error) throw new Error(outcome.error.message);
+        payload = { ...outcome.body, exception: exceptions[idx] };
+        summary = `Cleared exception ${args.id}`;
+        break;
+      }
+      throw new Error(`Unsupported exception action "${args.action}".`);
+    }
+
+    case "propose_journal": {
+      const { model, meta } = safeEngagement(paths, args.engagementId);
+      engagementId = meta.id;
+      const eng = fullEngagement(model, meta.id);
+      const journals = Array.isArray(eng.journals) ? eng.journals.map((j) => ({ ...j })) : [];
+      const row = {
+        id: nextId("JNL", journals),
+        type: String(args.type || "AUD").toUpperCase(),
+        drAccount: String(args.drAccount),
+        drStmt: String(args.drStmt || ""),
+        crAccount: String(args.crAccount),
+        crStmt: String(args.crStmt || ""),
+        amount: args.amount,
+        description: String(args.description),
+        status: "Proposed",
+      };
+      const outcome = await handleCommand(
+        paths,
+        meta.id,
+        {
+          role: "preparer",
+          by: actor,
+          agentRunId,
+          expectedRev: args.expectedRev || meta.revision,
+          command: { id: `CMD-${randomUUID()}`, action: "sync", actor, changes: { journals: [row, ...journals] }, history: [] },
+        },
+        { source: "mcp", enforcePreparerOnly: true, agentRunId },
+      );
+      if (outcome.error) throw new Error(outcome.error.message);
+      payload = { ...outcome.body, journal: row };
+      summary = `Proposed ${row.type} journal ${row.id}`;
+      break;
+    }
+
+    case "update_completion": {
+      const { model, meta } = safeEngagement(paths, args.engagementId);
+      engagementId = meta.id;
+      const eng = fullEngagement(model, meta.id);
+      const merged = { ...(eng?.completion || {}), ...(args.completion || {}) };
+      const outcome = await handleCommand(
+        paths,
+        meta.id,
+        {
+          role: "preparer",
+          by: actor,
+          agentRunId,
+          expectedRev: args.expectedRev || meta.revision,
+          command: { id: `CMD-${randomUUID()}`, action: "sync", actor, changes: { completion: merged }, history: [] },
+        },
+        { source: "mcp", enforcePreparerOnly: true, agentRunId },
+      );
+      if (outcome.error) throw new Error(outcome.error.message);
+      payload = outcome.body;
+      summary = `Updated completion (${Object.keys(args.completion || {}).join(", ")})`;
+      break;
+    }
+
+    case "get_closeout_readiness": {
+      const { meta } = safeEngagement(paths, args.engagementId);
+      engagementId = meta.id;
+      payload = await computeReadiness(paths, meta);
+      summary = `Close-out readiness: ready=${Boolean(payload.ready)}`;
+      break;
+    }
+
+    case "export_and_verify_workbook": {
+      const { meta } = safeEngagement(paths, args.engagementId);
+      engagementId = meta.id;
+      const kind = String(args.kind);
+      let engArgs = [];
+      if (kind === "wp-xlsx") {
+        if (!args.section) throw new Error("section is required for wp-xlsx export.");
+        engArgs = ["export-wp", "--folder", meta.folderName, "--section", String(args.section)];
+        if (args.templateMode) engArgs.push("--template");
+      } else if (kind === "allocation-xlsx") {
+        engArgs = ["export-allocation", "--folder", meta.folderName];
+      } else if (kind === "closeout-pack") {
+        engArgs = ["export-closeout", "--folder", meta.folderName];
+      } else if (kind === "client-request") {
+        engArgs = ["export-client-request", "--folder", meta.folderName];
+      } else if (kind === "history-md" || kind === "history-csv") {
+        engArgs = ["export-history", "--folder", meta.folderName];
+      } else if (kind === "verify-archive") {
+        engArgs = ["verify-archive", "--folder", meta.folderName];
+      } else {
+        throw new Error(`Unsupported export kind "${kind}".`);
+      }
+      const res = await runEngine(paths, ["--error-format", "json", ...engArgs]);
+      if (res.code !== 0) throw new Error(String(res.stderr || res.stdout || `${kind} failed`).trim().split(/\r?\n/)[0]);
+      if (kind !== "verify-archive") await syncAll(paths);
+      payload = parseEngineJson(res.stdout) || {};
+      summary = `Completed ${kind}`;
+      break;
+    }
+
+    default:
+      throw new Error(`Unknown MCP tool: "${toolName}"`);
+  }
+
+  const durationMs = Date.now() - started;
+  const pauseRequested = agentRunId ? isPauseRequested(paths, agentRunId) : false;
+  if (agentRunId || toolName.startsWith("update_") || toolName.startsWith("propose_") || toolName === "upload_and_index_evidence") {
+    logAgentEvent(
+      paths,
+      agentRunId || `RUN-MCP-${randomUUID().slice(0, 8)}`,
+      {
+        agentName: actor,
+        engagementId,
+        tool: toolName,
+        summary,
+        targetRef,
+        durationMs,
+        status: pauseRequested ? "paused" : "running",
+      },
+      hub,
+    );
+  }
+  return {
+    ...payload,
+    ...(pauseRequested ? { pauseRequested: true } : {}),
+  };
+}
+
+/* --------------------------------------------------------- Resource Reader */
+
+async function readResource(paths, uri) {
+  const cleanUri = String(uri || "").trim();
+  if (cleanUri === "eaf://engagements") {
+    const model = readLive(paths.liveFile);
+    return { uri: cleanUri, mimeType: "application/json", text: JSON.stringify(summaries(model), null, 2) };
+  }
+  if (cleanUri === "eaf://standards/senior-checklist") {
+    const file = path.join(paths.engineDir, "senior-checklist.json");
+    const checklist = readJsonSafe(file, []);
+    return { uri: cleanUri, mimeType: "application/json", text: JSON.stringify(checklist, null, 2) };
+  }
+  const briefMatch = cleanUri.match(/^eaf:\/\/engagement\/([^/]+)\/brief$/);
+  if (briefMatch) {
+    const { model, meta } = safeEngagement(paths, decodeURIComponent(briefMatch[1]));
+    const eng = fullEngagement(model, meta.id);
+    const brief = {
+      id: eng.id,
+      folderName: eng.folderName,
+      clientName: eng.clientName,
+      fy: eng.fy,
+      yearEnd: eng.yearEnd,
+      framework: eng.framework,
+      referenceScheme: eng.referenceScheme || "international",
+      status: eng.status,
+      sealed: Boolean(eng.sealed),
+      revision: eng.revision,
+      materiality: eng.materiality,
+      counts: {
+        sections: (eng.sections || []).length,
+        exceptions: (eng.exceptions || []).length,
+        openExceptions: (eng.exceptions || []).filter((e) => e.status === "Open").length,
+        journals: (eng.journals || []).length,
+        samples: (eng.samples || []).length,
+        evidence: (eng.evidence || []).length,
+      },
+    };
+    return { uri: cleanUri, mimeType: "application/json", text: JSON.stringify(brief, null, 2) };
+  }
+  const wfMatch = cleanUri.match(/^eaf:\/\/engagement\/([^/]+)\/workflow$/);
+  if (wfMatch) {
+    const { meta } = safeEngagement(paths, decodeURIComponent(wfMatch[1]));
+    const wf = await computeWorkflow(paths, meta);
+    return { uri: cleanUri, mimeType: "application/json", text: JSON.stringify(wf, null, 2) };
+  }
+  const areaMatch = cleanUri.match(/^eaf:\/\/engagement\/([^/]+)\/areas\/([^/]+)$/);
+  if (areaMatch) {
+    const { model, meta } = safeEngagement(paths, decodeURIComponent(areaMatch[1]));
+    const areaId = decodeURIComponent(areaMatch[2]);
+    const bridge = await loadAreaBridge();
+    const detail = !bridge.__error && bridge.getAreaDetail
+      ? bridge.getAreaDetail(areaId, { scheme: meta.referenceScheme || "international" })
+      : null;
+    const eng = fullEngagement(model, meta.id);
+    const saved = (eng.sections || []).find(
+      (s) => String(s.areaId || s.code || s.id).toLowerCase() === areaId.toLowerCase(),
+    ) || null;
+    return {
+      uri: cleanUri,
+      mimeType: "application/json",
+      text: JSON.stringify({ areaId, catalog: detail, saved }, null, 2),
+    };
+  }
+  throw new Error(`Unknown resource URI: ${cleanUri}`);
+}
+
+/* ---------------------------------------------------------- Prompt Builder */
+
+function getPrompt(name, args = {}) {
+  const engId = args.engagementId || "<engagementId>";
+  const areaId = args.areaId || "<areaId>";
+  const prompts = {
+    "run-full-audit": {
+      description: "Orchestrate an end-to-end 10-phase ISA audit loop with mandatory HITL checkpoints.",
+      messages: [{
+        role: "user",
+        content: {
+          type: "text",
+          text:
+            `Start an agent run for engagement ${engId} via start_agent_run. ` +
+            `Repeatedly call get_workflow_status and get_next_actions across phases 00_setup..09_review_seal. ` +
+            `Log each step with log_agent_step. Never fabricate evidence, never self-approve reviewer/partner gates, ` +
+            `and pause cleanly via request_human_approval or whenever pauseRequested is true.`,
+        },
+      }],
+    },
+    "run-planning-phase": {
+      description: "Execute planning, materiality proposal, risk assessment, and walkthroughs.",
+      messages: [{
+        role: "user",
+        content: {
+          type: "text",
+          text:
+            `For engagement ${engId}, read eaf://engagement/${engId}/brief, update planning via update_planning ` +
+            `(continuanceOrAcceptance, risks, walkthroughs using designImplemented/relianceDecision), ` +
+            `propose materiality via propose_materiality (which opens a HITL checkpoint), and pause for confirmation.`,
+        },
+      }],
+    },
+    "run-substantive-area": {
+      description: "Perform substantive testing and calculator validation for one audit area.",
+      messages: [{
+        role: "user",
+        content: {
+          type: "text",
+          text:
+            `For engagement ${engId} and area ${areaId}, read eaf://engagement/${engId}/areas/${areaId} and ` +
+            `get_schedule_schema. Perform sampling/vouching, verify evidence via list_evidence, save schedules via ` +
+            `update_schedule, verify zero blockers with evaluate_area_calculator, and raise exceptions for variances.`,
+        },
+      }],
+    },
+    "run-completion-phase": {
+      description: "Complete final analytics, estimates, going concern, and close-out readiness checks.",
+      messages: [{
+        role: "user",
+        content: {
+          type: "text",
+          text:
+            `For engagement ${engId}, update finalAnalytics, estimates, subsequentEvents, and goingConcern via ` +
+            `update_completion. Run get_closeout_readiness and fix or escalate every blocker. When ready, call ` +
+            `request_human_approval with type "senior_review_submission".`,
+        },
+      }],
+    },
+    "address-review-notes": {
+      description: "Resolve open exceptions and review notes, then resubmit for human review.",
+      messages: [{
+        role: "user",
+        content: {
+          type: "text",
+          text:
+            `For engagement ${engId}, inspect open exceptions via manage_exception(action="list") and review status ` +
+            `via get_engagement. Gather supporting evidence, clear resolved exceptions with evidence references, ` +
+            `log each update with log_agent_step, and submit a working_paper_review checkpoint when complete.`,
+        },
+      }],
+    },
+  };
+  const prompt = prompts[name];
+  if (!prompt) throw new Error(`Unknown prompt: "${name}"`);
+  return prompt;
+}
+
+/* ----------------------------------------------------- JSON-RPC Dispatcher */
+
+export async function dispatchMcpMessage(msg, { paths, hub = null }) {
+  if (!msg || typeof msg !== "object") {
+    return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid JSON-RPC request." } };
+  }
+  const { id, method, params } = msg;
+
+  // Notifications require no response.
+  if (method === "notifications/initialized" || method === "notifications/cancelled") {
+    return null;
+  }
+
+  try {
+    if (method === "initialize") {
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          protocolVersion: params?.protocolVersion || PROTOCOL_VERSION,
+          capabilities: {
+            tools: { listChanged: false },
+            resources: { subscribe: false, listChanged: false },
+            prompts: { listChanged: false },
+          },
+          serverInfo: SERVER_INFO,
+        },
+      };
+    }
+    if (method === "ping") {
+      return { jsonrpc: "2.0", id, result: {} };
+    }
+    if (method === "tools/list") {
+      return { jsonrpc: "2.0", id, result: { tools: MCP_TOOLS } };
+    }
+    if (method === "tools/call") {
+      const toolName = String(params?.name || "");
+      const toolArgs = params?.arguments || {};
+      const result = await executeTool(paths, toolName, toolArgs, hub);
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+          structuredContent: result,
+          isError: false,
+        },
+      };
+    }
+    if (method === "resources/list") {
+      return { jsonrpc: "2.0", id, result: { resources: MCP_RESOURCES } };
+    }
+    if (method === "resources/read") {
+      const resource = await readResource(paths, params?.uri);
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: { contents: [resource] },
+      };
+    }
+    if (method === "prompts/list") {
+      return { jsonrpc: "2.0", id, result: { prompts: MCP_PROMPTS } };
+    }
+    if (method === "prompts/get") {
+      const prompt = getPrompt(String(params?.name || ""), params?.arguments || {});
+      return { jsonrpc: "2.0", id, result: prompt };
+    }
+    return {
+      jsonrpc: "2.0",
+      id: id ?? null,
+      error: { code: -32601, message: `Method not found: ${method}` },
+    };
+  } catch (err) {
+    const message = err && err.message ? err.message : String(err);
+    if (method === "tools/call") {
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          content: [{ type: "text", text: JSON.stringify({ error: message }) }],
+          isError: true,
+        },
+      };
+    }
+    return {
+      jsonrpc: "2.0",
+      id: id ?? null,
+      error: { code: -32000, message },
+    };
+  }
+}
+
+/* ---------------------------------------------------------- HTTP Transport */
+
+export async function handleHttpMcp(req, res, ctx = {}) {
+  const paths = ctx.paths || resolveWorkspace(RELEASE_DIR);
+  const hub = ctx.hub || null;
+  let body = ctx.body;
+  if (body === undefined) {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const raw = Buffer.concat(chunks).toString("utf8");
+    try {
+      body = raw.trim() ? JSON.parse(raw) : {};
+    } catch {
+      res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }));
+      return;
+    }
+  }
+
+  if (Array.isArray(body)) {
+    const responses = [];
+    for (const msg of body) {
+      const resp = await dispatchMcpMessage(msg, { paths, hub });
+      if (resp !== null) responses.push(resp);
+    }
+    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+    res.end(JSON.stringify(responses));
+    return;
+  }
+
+  const resp = await dispatchMcpMessage(body, { paths, hub });
+  if (resp === null) {
+    res.writeHead(202, { "Cache-Control": "no-store" });
+    res.end();
+    return;
+  }
+  res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+  res.end(JSON.stringify(resp));
+}
+
+/* --------------------------------------------------------- Stdio Transport */
+
+export function startStdioMcpServer({ root = null, installDir = RELEASE_DIR } = {}) {
+  const env = { ...process.env };
+  if (root) {
+    env.EAF_DATA = root;
+    env.EAF_ROOT = root;
+  }
+  const paths = resolveWorkspace(installDir, env);
+  const rl = readline.createInterface({ input: process.stdin, terminal: false });
+
+  rl.on("line", async (line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    let msg;
+    try {
+      msg = JSON.parse(trimmed);
+    } catch {
+      process.stdout.write(
+        `${JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } })}\n`,
+      );
+      return;
+    }
+    const resp = await dispatchMcpMessage(msg, { paths, hub: null });
+    if (resp !== null) {
+      process.stdout.write(`${JSON.stringify(resp)}\n`);
+    }
+  });
+
+  rl.on("close", () => {
+    process.exit(0);
+  });
+}
+
+const invokedDirectly = process.argv[1] !== undefined
+  && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
+
+if (invokedDirectly) {
+  const argv = process.argv.slice(2);
+  let root = null;
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === "--root" || argv[i] === "--data") {
+      root = argv[i + 1] || null;
+      i += 1;
+    } else if (argv[i].startsWith("--root=")) {
+      root = argv[i].slice("--root=".length);
+    } else if (argv[i].startsWith("--data=")) {
+      root = argv[i].slice("--data=".length);
+    }
+  }
+  startStdioMcpServer({ root });
+}

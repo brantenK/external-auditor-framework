@@ -1,0 +1,22 @@
+SYNTHETIC MOCK EVIDENCE — FOR DEMONSTRATION AND TESTING ONLY
+================================================================
+SUPPLIER TAX INVOICE
+Supplier:       Harborline Safety & Consumables Ltd (Fictional)
+Invoice Number: HS-2026-5590
+Invoice Date:   2026-12-21
+Customer:       Apex Widgets Ltd
+Purchase Order: PO-2026-349
+GL Reference:   GL-806
+
+Line Items:
+  1. Factory PPE gloves and eyewear kits (200 sets @ $17.50)         $3,500.00
+  2. Machine coolant & cleaning consumables (100 litres @ $20.00)    $2,000.00
+----------------------------------------------------------------
+Net Amount (excl. tax):                                              $5,500.00
+Indirect Tax (0% wholesale certificate - synthetic):                    $0.00
+Total Payable:                                                       $5,500.00
+
+Related Goods-Received Note (GRN): MISSING FROM FILE
+Audit Note:     Invoice amount agrees to GL-806 ($5,500.00), but signed goods-
+                received note was not attached at testing time. Log as an open
+                audit exception pending warehouse confirmation.

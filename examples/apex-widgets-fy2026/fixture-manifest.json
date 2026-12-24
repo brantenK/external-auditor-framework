@@ -1,0 +1,72 @@
+{
+  "fixtureId": "apex-widgets-fy2026",
+  "synthetic": true,
+  "entityName": "Apex Widgets Ltd",
+  "engagementName": "Apex Widgets Ltd FY2026",
+  "yearEnd": "2026-12-31",
+  "period": "FY2026",
+  "priorPeriod": "FY2025",
+  "currency": "USD",
+  "currencySymbol": "$",
+  "referenceScheme": "international",
+  "reportingFramework": "IFRS for SMEs",
+  "files": {
+    "trialBalance": "trial-balance.csv",
+    "priorTrialBalance": "prior-trial-balance.csv",
+    "generalLedger": "general-ledger.csv",
+    "fixedAssetRegister": "fixed-asset-register.csv",
+    "evidence": [
+      "evidence/GL-802-invoice.txt",
+      "evidence/GL-802-delivery-note.txt",
+      "evidence/GL-806-invoice.txt",
+      "evidence/bank-statement-summary-2026-12.txt",
+      "evidence/INV-2026-1042-sales-invoice.txt"
+    ]
+  },
+  "expectedTotals": {
+    "fy2026TrialBalanceNet": "0.00",
+    "fy2026TotalDebits": "1698700.00",
+    "fy2026TotalCredits": "1698700.00",
+    "fy2025TrialBalanceNet": "0.00",
+    "fy2025TotalDebits": "1444000.00",
+    "fy2025TotalCredits": "1444000.00",
+    "revenue": "980000.00",
+    "costOfSales": "540000.00",
+    "grossProfit": "440000.00",
+    "salariesAndWages": "195000.00",
+    "operatingExpenses": "63200.00",
+    "depreciationExpense": "32000.00",
+    "incomeTaxExpense": "27000.00",
+    "profitAfterTax": "122800.00",
+    "totalAssets": "723500.00",
+    "cashAndCashEquivalents": "145000.00",
+    "tradeReceivables": "182500.00",
+    "inventory": "94000.00",
+    "ppeCost": "420000.00",
+    "ppeAccumulatedDepreciation": "-118000.00",
+    "ppeNetBookValue": "302000.00",
+    "ppeAdditionsFY2026": "60000.00",
+    "tbGlVarianceTotal": "0.00",
+    "retainedEarningsRollforwardTie": true
+  },
+  "samplingVerification": {
+    "accountCode": "6200",
+    "populationDescription": "December FY2026 Operating Expenses (8 entries)",
+    "populationCount": 8,
+    "populationTotal": "63200.00",
+    "method": "systematic_count",
+    "sampleSize": 2,
+    "interval": 4,
+    "start": 2,
+    "expectedSelectedRefs": ["GL-802", "GL-806"],
+    "expectedSelectedAmounts": {
+      "GL-802": "11400.00",
+      "GL-806": "5500.00"
+    },
+    "expectedSelectedTotal": "16900.00",
+    "expectedAuditFindings": {
+      "GL-802": "Pass - Supplier invoice agrees to signed delivery note (DN-4418) and GL amount $11,400.00.",
+      "GL-806": "Exception - Supplier invoice ($5,500.00) on file; signed goods-received note missing pending warehouse confirmation."
+    }
+  }
+}

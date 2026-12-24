@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>External Auditor Framework — External Audit Workspace &amp; AI Work History</title>
+  <link rel="icon" type="image/png" href="eaf-logo.png">
+  <link rel="apple-touch-icon" href="eaf-logo.png">
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <div class="brand-copy">
+          <img class="brand-logo" src="eaf-logo.png" width="30" height="30" alt="External Auditor Framework">
+          <div class="brand-text">
+            <div class="brand-title">External Auditor Framework</div>
+            <div class="brand-sub" id="sidebarEngagement"></div>
+          </div>
+        </div>
+        <button type="button" class="btn btn-sm mobile-nav-toggle" id="toggleNavigation" aria-controls="auditNavigation" aria-expanded="false">
+          Menu
+        </button>
+      </div>
+
+      <div class="sidebar-engagement">
+        <label class="sidebar-field" title="Active engagement focus — all work is isolated to this folder">
+          <span class="sidebar-field-label">Engagement</span>
+          <select id="engagementSwitcher" class="select-input switcher-select" aria-label="Active engagement"></select>
+        </label>
+        <button type="button" id="btnNewCompany" class="btn btn-primary btn-sm sidebar-new-btn">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          New Engagement
+        </button>
+      </div>
+
+      <nav class="nav-tabs" id="auditNavigation" aria-label="Audit workspace">
+        <p class="nav-group-label">Workspace</p>
+        <button type="button" class="nav-tab active" data-group="home" aria-current="page">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg>
+          <span class="nav-tab-label">Home</span>
+          <span class="tab-counts">
+            <span class="tab-count is-zero" id="countInbox" title="Pending inbox items">0</span>
+            <span class="tab-count tab-count-secondary" id="countHistory" title="AI work history entries">0</span>
+          </span>
+        </button>
+        <button type="button" class="nav-tab" data-group="workpapers">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 11h18"/></svg>
+          <span class="nav-tab-label">Workpapers</span>
+          <span class="tab-counts">
+            <span class="tab-count tab-count-secondary" id="countPlanning" title="Open planning items">0</span>
+            <span class="tab-count tab-count-secondary" id="countAllocation" title="Allocation line items">0</span>
+            <span class="tab-count is-zero" id="countSections" title="Scoped audit sections">0</span>
+          </span>
+        </button>
+        <button type="button" class="nav-tab" data-group="review">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+          <span class="nav-tab-label">Review</span>
+          <span class="tab-counts">
+            <span class="tab-count tab-count-secondary" id="countExceptions" title="Exceptions and journals">0</span>
+            <span class="tab-count tab-count-secondary" id="countCompletion" title="Open completion items">0</span>
+            <span class="tab-count is-zero" id="countReview" title="Blocking review items">0</span>
+          </span>
+        </button>
+        <button type="button" class="nav-tab" data-group="data">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+          <span class="nav-tab-label">Data</span>
+          <span class="tab-counts">
+            <span class="tab-count is-zero" id="countData" title="Reconciliations and samples">0</span>
+          </span>
+        </button>
+        <button type="button" class="nav-tab" data-group="settings">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h6M14 18h6"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="12" cy="18" r="2"/></svg>
+          <span class="nav-tab-label">Settings</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button type="button" class="nav-tab nav-footer-link" data-tab="standards" title="Standards library">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M8 7h8M8 11h6"/></svg>
+          <span class="nav-tab-label">Standards library</span>
+        </button>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="workspace-status">
+          <span class="badge badge-draft" id="engStatusBadge">DRAFT</span>
+          <span class="sync-pill sync-warn" id="syncPill" title="Live connection to engagement workspace">
+            <span class="sync-dot"></span><span id="syncText">Connecting…</span>
+          </span>
+          <button type="button" class="agent-pill" id="agentPill" title="View live AI agent telemetry &amp; activity stream">
+            <span class="agent-dot" id="agentDot"></span>
+            <span id="agentPillText">No active agent</span>
+          </button>
+          <button type="button" class="btn btn-sm" id="btnAgentPauseResume" hidden>Pause Agent</button>
+          <button type="button" class="inbox-badge-btn" id="btnInboxBadge" title="Open HITL Approval Inbox">
+            <span>Inbox</span>
+            <span class="inbox-count" id="inboxBadgeCount">0</span>
+          </button>
+        </div>
+        <div class="topbar-right">
+          <div class="scheme-toggle" role="group" aria-label="Reference numbering scheme" title="Switch displayed lead-sheet and working-paper reference scheme">
+            <button type="button" class="scheme-btn" data-scheme="caseware" aria-pressed="false">CaseWare</button>
+            <button type="button" class="scheme-btn active" data-scheme="international" aria-pressed="true">International</button>
+          </div>
+          <button type="button" class="btn btn-sm role-pill role-preparer" id="btnRoleSwitcher" title="Switch active audit role for review, sign-off and checkpoint decisions">
+            <span class="role-label-prefix">Role:</span>
+            <strong id="roleSwitcherText">Preparer</strong>
+          </button>
+          <button type="button" id="btnSendChanges" class="btn btn-sm" hidden>Save changes</button>
+          <button type="button" id="btnRefreshSync" class="btn btn-sm" title="Refresh engagement data">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+            Refresh
+          </button>
+        </div>
+      </header>
+      <section class="context-strip" id="contextStrip" aria-label="Engagement details"></section>
+      <div class="mode-banner-wrap" id="modeBannerWrap" hidden>
+        <div class="banner banner-warn" id="modeBanner" role="status"></div>
+      </div>
+      <div class="mode-banner-wrap" id="agentRevBannerWrap" hidden>
+        <div class="banner banner-info rev-banner" id="agentRevBanner" role="status"></div>
+      </div>
+      <nav class="hub-bar" id="hubBar" aria-label="Section navigation" hidden></nav>
+      <main class="main-content" id="mainContent" tabindex="-1"></main>
+    </div>
+
+    <!-- Status Toast -->
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <!-- Modal Container -->
+    <div id="modalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-card" id="modalCard"></div>
+    </div>
+  </div>
+
+  <script src="catalog.js"></script>
+  <script src="boot.js"></script>
+  <script src="catalog-sections.js"></script>
+  <script src="wp-templates.js"></script>
+  <script src="area-calculators.js"></script>
+  <script src="ui-routes.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

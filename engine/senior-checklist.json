@@ -1,0 +1,107 @@
+[
+  {
+    "id": "SR-01",
+    "code": "BLK-01",
+    "severity": "Blocking",
+    "title": "Engagement materiality confirmed (never hardcoded)",
+    "detail": "OM, PM and Clearly Trivial confirmed for this specific engagement in ENGAGEMENT.md and not copied from prior year or another client."
+  },
+  {
+    "id": "SR-02",
+    "code": "BLK-02",
+    "severity": "Blocking",
+    "title": "Account-by-account TB-to-GL tie-out reconciled",
+    "detail": "Every GL account reconciled to TB individually with zero hidden offsetting variances; missing accounts and sign conventions explained."
+  },
+  {
+    "id": "SR-03",
+    "code": "BLK-03",
+    "severity": "Blocking",
+    "title": "Deterministic Cast & Cross-Cast Check passed",
+    "detail": "Built-in verify_workbook_casts verified on all schedules; Excel formulas link to source ranges rather than hardcoded totals.",
+    "requiresCheck": "cast"
+  },
+  {
+    "id": "SR-04",
+    "code": "BLK-04",
+    "severity": "Blocking",
+    "title": "Deterministic Stale-Name Scan passed",
+    "detail": "Built-in scan_workbook_stale_names verified zero carried-over prior client names, dates, figures, or sign-off initials.",
+    "requiresCheck": "stale_name"
+  },
+  {
+    "id": "SR-05",
+    "code": "BLK-05",
+    "severity": "Blocking",
+    "title": "CaseWare formula safety verified",
+    "detail": "Verify CaseWare formula safety (=CWDoc(), =CWLINK(), =CWEval()) for linked engagements. Record N/A and a reason for standalone engagements.",
+    "allowNA": true
+  },
+  {
+    "id": "SR-06",
+    "code": "BLK-06",
+    "severity": "Blocking",
+    "title": "Procedures match tested assertions (no false completions)",
+    "detail": "Procedures fit the tested assertion (including reverse-direction completeness where required); no unperformed boilerplate marked Tested."
+  },
+  {
+    "id": "SR-07",
+    "code": "BLK-07",
+    "severity": "Blocking",
+    "title": "Sampling eligibility, denominators & client request verified",
+    "detail": "N, n, key items, credits/reversals, eligible-pool % vs full-section % reperformed; Client Request workbook stripped of internal PM/notes."
+  },
+  {
+    "id": "SR-08",
+    "code": "BLK-08",
+    "severity": "Blocking",
+    "title": "No false corroboration on evidence (ISA 500)",
+    "detail": "Counterparty-side fields left blank until invoice/source document inspected; GL descriptions never copied into evidence columns; unresolved items marked Open."
+  },
+  {
+    "id": "SR-09",
+    "code": "BLK-09",
+    "severity": "Blocking",
+    "title": "Exceptions documented with source ref & disposition",
+    "detail": "Every exception records source sheet/row/doc, expected vs actual, quantified variance, owner, status, and OVR/RCL/AUD disposition."
+  },
+  {
+    "id": "SR-10",
+    "code": "BLK-10",
+    "severity": "Blocking",
+    "title": "Standard OVR / RCL / AUD journal rules verified",
+    "detail": "RCL is strictly same-statement (never P&L to BS); OVR strictly below CT; descriptions include basis or configured preparer initials prefix."
+  },
+  {
+    "id": "SR-11",
+    "code": "ADV-01",
+    "severity": "Advisory",
+    "title": "Reviewer closeout reperformance spot-check (ISA 220)",
+    "detail": "Reviewer reperformed 1 debit, 1 reversal, 1 high-value item, and 1 missing account / boundary item from raw source and inspected saved Excel presentation.",
+    "allowNA": true
+  },
+  {
+    "id": "SR-12",
+    "code": "ADV-02",
+    "severity": "Advisory",
+    "title": "Working paper presentation, cross-referencing & tickmark standards",
+    "detail": "Header block, preparer/reviewer dates, objective, risk, sample grid, procedures, testing table, conclusion, Legends sheet, and standard bold green superscript ticks.",
+    "allowNA": true
+  },
+  {
+    "id": "SR-13",
+    "code": "ADV-03",
+    "severity": "Advisory",
+    "title": "Assertion-specific conclusions supported by work done (ISA 230)",
+    "detail": "Concise conclusion reflects actual tested work and surfaces any unresolved material matters (never settled by math alone).",
+    "allowNA": true
+  },
+  {
+    "id": "SR-14",
+    "code": "ADV-04",
+    "severity": "Advisory",
+    "title": "Audit trail & AI Work History complete & archived (ISQM 1)",
+    "detail": "Append-only AI Work History reflects all prompts, decisions, sources, checks, and exports cleanly to 07_Review_Closeout/.",
+    "allowNA": true
+  }
+]

@@ -1,0 +1,168 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Publish GitHub Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest
+
+      - name: Run repository hygiene check
+        run: node tools/hygiene-check.mjs
+
+      - name: Run Node.js test suite
+        run: node --test tests/node/*.test.mjs
+
+      - name: Run Python test suite
+        run: pytest tests/python -v
+
+      - name: Build release bundle
+        run: node build.mjs --out release/stage/external-auditor-framework
+
+      - name: Verify release manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import path from "node:path";
+
+          const folder = "release/stage/external-auditor-framework";
+          if (!fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) {
+            throw new Error(`built release folder is missing: ${folder}`);
+          }
+          const manifestPath = path.join(folder, "manifest.json");
+          if (!fs.existsSync(manifestPath)) {
+            throw new Error(`release manifest is missing: ${manifestPath}`);
+          }
+          const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+          if (manifest.complete !== true) {
+            throw new Error(`release manifest is incomplete (missing: ${(manifest.missing || []).join(", ") || "unknown"})`);
+          }
+          if (!manifest.scan || manifest.scan.pass !== true) {
+            throw new Error(`release manifest scan did not pass: ${JSON.stringify(manifest.scan || null)}`);
+          }
+          if (!manifest.buildId) {
+            throw new Error("release manifest buildId is missing");
+          }
+          console.log(`Release manifest verified: ${(manifest.files || []).length} files, build ${manifest.buildId}`);
+          NODE
+
+      - name: Package release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d release/stage/external-auditor-framework
+          (cd release/stage && zip -q -r ../external-auditor-framework.zip external-auditor-framework)
+          entries="$(unzip -Z1 release/external-auditor-framework.zip)"
+          if printf '%s\n' "$entries" | grep -v '^external-auditor-framework/' >/dev/null; then
+            echo "release zip contains entries outside the external-auditor-framework/ folder" >&2
+            exit 1
+          fi
+          (cd release && sha256sum external-auditor-framework.zip > SHA256SUMS.txt)
+          test -f release/external-auditor-framework.zip
+          test -f release/SHA256SUMS.txt
+          cat release/SHA256SUMS.txt
+
+      - name: Extract release notes from CHANGELOG.md
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+
+          const tag = String(process.env.RELEASE_TAG || "").trim();
+          if (!tag) throw new Error("RELEASE_TAG is not set; cannot determine the release version");
+          const version = tag.replace(/^v/, "");
+          if (!version) throw new Error(`tag "${tag}" does not contain a version after the leading v`);
+
+          const changelogLines = fs.readFileSync("CHANGELOG.md", "utf8").split(/\r?\n/);
+          const heading = `## [${version}]`;
+          const start = changelogLines.findIndex((line) => line.trim().startsWith(heading));
+          if (start === -1) {
+            throw new Error(`CHANGELOG.md is missing a "## [${version}]" section for tag ${tag}`);
+          }
+
+          let end = changelogLines.length;
+          for (let i = start + 1; i < changelogLines.length; i += 1) {
+            if (changelogLines[i].trim().startsWith("## [")) {
+              end = i;
+              break;
+            }
+          }
+
+          const linkReferenceDefinition = /^\[[^\]]+\]:\s*\S+/;
+          const sectionLines = changelogLines.slice(start, end);
+          while (sectionLines.length > 0) {
+            const lastLine = sectionLines[sectionLines.length - 1].trim();
+            if (!lastLine || linkReferenceDefinition.test(lastLine)) {
+              sectionLines.pop();
+              continue;
+            }
+            break;
+          }
+
+          const section = sectionLines.join("\n").trim();
+          const body = sectionLines.slice(1).join("\n").trim();
+          if (!body) {
+            throw new Error(`CHANGELOG.md section "## [${version}]" has no release notes`);
+          }
+
+          fs.mkdirSync("release", { recursive: true });
+          fs.writeFileSync("release/release-notes.md", `${section}\n`, "utf8");
+          console.log(`Extracted release notes for ${version} (${section.split("\n").length} lines)`);
+          NODE
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="${RELEASE_TAG}"
+          title="External Auditor Framework ${tag}"
+          assets=(release/external-auditor-framework.zip release/SHA256SUMS.txt)
+          for asset in "${assets[@]}"; do
+            if [ ! -f "$asset" ]; then
+              echo "missing release asset: $asset" >&2
+              exit 1
+            fi
+          done
+          if [ ! -s release/release-notes.md ]; then
+            echo "release notes file is missing or empty: release/release-notes.md" >&2
+            exit 1
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "${assets[@]}" --clobber
+            gh release edit "$tag" --title "$title" --notes-file release/release-notes.md
+          else
+            gh release create "$tag" "${assets[@]}" --title "$title" --notes-file release/release-notes.md
+          fi
