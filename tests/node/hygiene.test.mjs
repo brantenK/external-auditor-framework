@@ -135,3 +135,44 @@ test("hygiene-check catches ifrs-for-smes.pdf anywhere but allows docs mention",
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("hygiene-check allows official Branten Solutions company and contact strings only", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "eaf-hygiene-company-"));
+  try {
+    const first = ["bran", "ten"].join("");
+    const cap = first[0].toUpperCase() + first.slice(1);
+    fs.writeFileSync(
+      path.join(tmp, "COMMERCIAL-LICENSE.md"),
+      [
+        `Licensor: ${cap} Solutions (Pty) Ltd`,
+        `Contact ${cap} Solutions at info@${first}solutions.co.za`,
+        `Website: https://${first}solutions.co.za`,
+        `Domain: ${first}solutions.co.za.`,
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    const okRes = runHygiene(tmp, ["--json"]);
+    assert.equal(okRes.status, 0, `official company/contact strings should be allowed: ${okRes.stdout}\n${okRes.stderr}`);
+    assert.equal(JSON.parse(okRes.stdout).violations.length, 0);
+
+    const leaks = [
+      `Owner: ${cap}`,
+      `${cap} Solutionsperson`,
+      `mail: ${first}@${first}solutions.co.za`,
+      `site: not${first}solutions.co.za`,
+      `site: ${first}solutions.co.za.example.com`,
+    ];
+    leaks.forEach((text, idx) => {
+      const file = path.join(tmp, `leak${idx}.txt`);
+      fs.writeFileSync(file, text + "\n", "utf8");
+      const res = runHygiene(tmp, ["--json"]);
+      assert.equal(res.status, 1, `personal reference must still fail: ${text}`);
+      const hit = JSON.parse(res.stdout).violations.some((v) => v.file === `leak${idx}.txt` && v.rule === "person-" + first);
+      assert.ok(hit, `missed personal reference: ${text}`);
+      fs.rmSync(file);
+    });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

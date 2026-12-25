@@ -4,7 +4,7 @@ Thank you for helping improve External Auditor Framework!
 
 ## Before You Start
 
-1. Read the [Code of Conduct](CODE_OF_CONDUCT.md) and [LICENSE](LICENSE) (PolyForm Shield License 1.0.0).
+1. Read the [Code of Conduct](CODE_OF_CONDUCT.md) and [LICENSE](LICENSE) (GNU AGPLv3). For commercial licensing from Branten Solutions, see [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md).
 2. Open an issue before large architectural changes so design, audit-methodology safety, and cross-platform impact can be discussed first.
 
 ## Local Development Setup
@@ -48,6 +48,14 @@ Use fictional synthetic fixtures (following `examples/apex-widgets-fy2026/`) for
 3. **Zero runtime npm dependencies** — keep Node.js modules built solely on Node 22 standard library APIs.
 4. **Cross-platform parity** — code must work cleanly on Windows, macOS, and Linux.
 5. **Local-first privacy** — never add telemetry, outbound network calls, or cloud dependencies to core audit workflows.
+
+## Contributor License Agreement (Dual Licensing)
+
+Contributions submitted via pull request, patch, or any other means are welcome.
+
+By submitting a contribution, you confirm that you have the right to submit it, and you grant **Branten Solutions (Pty) Ltd** a perpetual, worldwide, non-exclusive, royalty-free, irrevocable license to use, modify, distribute, and sublicense your contribution under both the **GNU Affero General Public License v3.0 (AGPLv3)** ([LICENSE](LICENSE)) and the **Branten Solutions Commercial License** ([COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)). You retain copyright in your own contribution.
+
+Questions about contributor licensing can be sent to [info@brantensolutions.co.za](mailto:info@brantensolutions.co.za).
 
 ## Pull Request Style
 

@@ -1,9 +1,9 @@
 {
   "name": "external-auditor-framework",
   "version": "1.0.0",
-  "description": "External Auditor Framework: local-first, source-available ISA audit working-paper workbench with deterministic Python engine, dual CaseWare/International referencing, and built-in MCP server for AI audit agents.",
+  "description": "External Auditor Framework: local-first, open-source ISA audit working-paper workbench with deterministic Python engine, dual CaseWare/International referencing, and built-in MCP server for AI audit agents.",
   "type": "module",
-  "license": "LicenseRef-PolyForm-Shield-1.0.0",
+  "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/brantenK/external-auditor-framework.git"

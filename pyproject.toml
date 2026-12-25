@@ -8,7 +8,7 @@ version = "1.0.0"
 description = "Deterministic Python audit engine for External Auditor Framework (imports, reconciliations, sampling, Excel working papers, workflow gates)."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "PolyForm Shield License 1.0.0" }
+license = { text = "AGPL-3.0-only" }
 dependencies = [
     "openpyxl>=3.1.5",
 ]

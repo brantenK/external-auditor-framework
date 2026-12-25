@@ -27,10 +27,27 @@ function samePath(a, b) {
 
 const SKIP_DIRS = new Set([".git", "node_modules", "__pycache__", ".superpowers"]);
 
-// The public GitHub handle is the only permitted identity reference. Replace
+// The public GitHub handle is a permitted identity reference. Replace
 // the exact case-sensitive handle token before rules run so repository URLs
 // pass, while a personal email using the handle (handle@domain) still fails.
 const PUBLIC_HANDLE_TOKEN = /\bbrantenK\b(?!@)/g;
+
+// The official company and commercial-licensing contact strings are also
+// permitted. Only these exact phrases/domains are neutralised (the company
+// name optionally followed by "(Pty) Ltd", and the company domain, optionally
+// prefixed with "info@"), so any other personal reference still fails.
+const PUBLIC_COMPANY_TOKENS = [
+  /\bBranten Solutions(?: \(Pty\) Ltd)?(?![\w-])/gi,
+  /(?<![\w.-])(?:info@)?brantensolutions\.co\.za(?![\w-]|\.\w)/gi,
+];
+
+function neutralizePublicIdentity(line) {
+  let scanLine = line.replace(PUBLIC_HANDLE_TOKEN, "public-handle");
+  for (const token of PUBLIC_COMPANY_TOKENS) {
+    scanLine = scanLine.replace(token, "public-company");
+  }
+  return scanLine;
+}
 
 const BINARY_EXTS = new Set([
   ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".svgz",
@@ -167,7 +184,7 @@ function scanDirectory(rootDir) {
 
     for (let i = 0; i < lines.length; i += 1) {
       const line = lines[i];
-      const scanLine = line.replace(PUBLIC_HANDLE_TOKEN, "public-handle");
+      const scanLine = neutralizePublicIdentity(line);
       for (const rule of TEXT_RULES) {
         if (rule.regex.test(scanLine)) {
           violations.push({

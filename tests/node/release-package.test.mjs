@@ -60,6 +60,7 @@ test("release build is self-contained and its bundled doctor and demo work", () 
       "CLAUDE.md",
       "README.md",
       "LICENSE",
+      "COMMERCIAL-LICENSE.md",
       "Start-External-Auditor-Framework.cmd",
       "eaf.cmd",
       "start.sh",

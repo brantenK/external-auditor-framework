@@ -4,6 +4,13 @@ All notable changes to External Auditor Framework are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- **License** switched from the PolyForm Shield License 1.0.0 to dual licensing under the **GNU Affero General Public License v3.0 (AGPLv3)** plus a **Branten Solutions** commercial license (see [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)). Forks and modifications that are distributed or network-hosted must stay open source under AGPLv3; audit firms wanting commercial terms can contact Branten Solutions at `info@brantensolutions.co.za`.
+- **Release bundle** now includes `COMMERCIAL-LICENSE.md` alongside `LICENSE`.
+- **Hygiene scanner** allows the official Branten Solutions company name and contact details (`brantensolutions.co.za`, `info@brantensolutions.co.za`) while continuing to flag other personal references.
+
 ## [1.0.0] - 2026-12-24
 
 ### Added
