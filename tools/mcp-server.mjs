@@ -28,6 +28,7 @@ import {
   getAgentRun,
   isPauseRequested,
   listCheckpoints,
+  listPendingCheckpoints,
   logAgentEvent,
   requestCheckpoint,
   startAgentRun,
@@ -74,10 +75,103 @@ function safeEngagement(paths, idOrFolder) {
 
 function rejectNonPreparerRole(args) {
   if (args && args.role && String(args.role).trim().toLowerCase() !== "preparer") {
-    throw new Error(
-      `MCP strictly enforces the "preparer" role. Agents cannot execute actions as "${args.role}".`,
+    throw Object.assign(
+      new Error(`MCP strictly enforces the "preparer" role. Agents cannot execute actions as "${args.role}".`),
+      { code: "EROLE" },
     );
   }
+}
+
+function isMutatingToolCall(toolName, args = {}) {
+  switch (toolName) {
+    case "create_engagement":
+    case "import_dataset":
+    case "upload_and_index_evidence":
+    case "update_planning":
+    case "propose_materiality":
+    case "update_schedule":
+    case "propose_journal":
+    case "update_completion":
+      return true;
+    case "reconcile_tb_gl":
+    case "select_sample":
+      return Boolean(args && args.save);
+    case "manage_allocation":
+      return String(args?.action || "") === "export";
+    case "manage_exception":
+      return String(args?.action || "") !== "list";
+    case "export_and_verify_workbook":
+      return String(args?.kind || "") !== "verify-archive";
+    default:
+      return false;
+  }
+}
+
+function enforcePauseAndCheckpointGuardrails(paths, toolName, args, agentRunId) {
+  if (!isMutatingToolCall(toolName, args)) return;
+
+  if (agentRunId && isPauseRequested(paths, agentRunId)) {
+    throw Object.assign(
+      new Error(
+        `Agent run "${agentRunId}" is paused by a human reviewer. Refusing mutating tool "${toolName}" until resumed.`,
+      ),
+      {
+        code: "EPAUSED",
+        details: { pauseRequested: true, agentRunId, tool: toolName },
+      },
+    );
+  }
+
+  if (args && args.engagementId) {
+    const model = readLive(paths.liveFile);
+    const meta = findEngagement(model, args.engagementId);
+    if (meta) {
+      const pending = listPendingCheckpoints(paths, meta.folderName);
+      if (pending.length > 0) {
+        const ids = pending.map((c) => c.id).join(", ");
+        throw Object.assign(
+          new Error(
+            `Engagement "${meta.id}" has ${pending.length} pending human checkpoint(s) (${ids}). Refusing mutating tool "${toolName}" until a human reviewer or partner decides.`,
+          ),
+          {
+            code: "ECHECKPOINT_PENDING",
+            details: {
+              mustPauseForHuman: true,
+              engagementId: meta.id,
+              tool: toolName,
+              pendingCheckpoints: pending.map((c) => ({
+                id: c.id,
+                type: c.type,
+                title: c.title,
+                phase: c.phase,
+              })),
+            },
+          },
+        );
+      }
+    }
+  }
+}
+
+function throwCommandError(outcome) {
+  const err = outcome?.error || {};
+  const details = {};
+  if (err.rev !== undefined) details.rev = err.rev;
+  if (err.syncedAt !== undefined) details.syncedAt = err.syncedAt;
+  throw Object.assign(new Error(err.message || "Command refused."), {
+    code: err.code || "ECOMMAND",
+    ...(Object.keys(details).length ? { details } : {}),
+  });
+}
+
+function throwEngineError(res, fallbackMsg, meta = null) {
+  const parsedErr = parseEngineJson(res.stderr) || parseEngineJson(res.stdout);
+  const msg = parsedErr?.message || String(res.stderr || res.stdout || fallbackMsg).trim().split(/\r?\n/)[0];
+  const isRevConflict = res.code === 3 || parsedErr?.code === "revision" || /engagement changed|revision/i.test(msg);
+  throw Object.assign(new Error(msg), {
+    code: isRevConflict ? "EREV" : (parsedErr?.code || "EENGINE"),
+    ...(isRevConflict && meta ? { details: { rev: meta.revision } } : {}),
+  });
 }
 
 async function computeWorkflow(paths, meta) {
@@ -352,7 +446,7 @@ export const MCP_TOOLS = [
         actor: { type: "string" },
         agentRunId: { type: "string" },
       },
-      required: ["engagementId", "planning"],
+      required: ["engagementId", "expectedRev", "planning"],
     },
   },
   {
@@ -376,7 +470,7 @@ export const MCP_TOOLS = [
         actor: { type: "string" },
         agentRunId: { type: "string" },
       },
-      required: ["engagementId", "om", "pm", "ct"],
+      required: ["engagementId", "expectedRev", "om", "pm", "ct"],
     },
   },
   {
@@ -391,6 +485,7 @@ export const MCP_TOOLS = [
         coverageType: { type: "string" },
         coverageNote: { type: "string" },
         save: { type: "boolean" },
+        expectedRev: { type: "string", description: "Required when save is true: current engagement revision." },
         actor: { type: "string" },
         agentRunId: { type: "string" },
       },
@@ -433,6 +528,7 @@ export const MCP_TOOLS = [
         interval: { type: "number" },
         prefix: { type: "string" },
         save: { type: "boolean" },
+        expectedRev: { type: "string", description: "Required when save is true: current engagement revision." },
         sourceRef: { type: "string" },
         actor: { type: "string" },
         agentRunId: { type: "string" },
@@ -495,7 +591,7 @@ export const MCP_TOOLS = [
         actor: { type: "string" },
         agentRunId: { type: "string" },
       },
-      required: ["engagementId", "areaId", "scheduleRef", "payload"],
+      required: ["engagementId", "areaId", "scheduleRef", "payload", "expectedRev"],
     },
   },
   {
@@ -557,7 +653,7 @@ export const MCP_TOOLS = [
         actor: { type: "string" },
         agentRunId: { type: "string" },
       },
-      required: ["engagementId", "drAccount", "crAccount", "amount", "description"],
+      required: ["engagementId", "drAccount", "crAccount", "amount", "description", "expectedRev"],
     },
   },
   {
@@ -572,7 +668,7 @@ export const MCP_TOOLS = [
         actor: { type: "string" },
         agentRunId: { type: "string" },
       },
-      required: ["engagementId", "completion"],
+      required: ["engagementId", "expectedRev", "completion"],
     },
   },
   {
@@ -689,6 +785,7 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
 
   const actor = String(args.actor || "External Auditor MCP Agent");
   const agentRunId = args.agentRunId ? String(args.agentRunId) : null;
+  enforcePauseAndCheckpointGuardrails(paths, toolName, args, agentRunId);
   let targetRef = args.scheduleRef || args.areaId || args.ref || args.checkpointId || null;
   let engagementId = args.engagementId || null;
   let summary = `Executed ${toolName}`;
@@ -1005,12 +1102,12 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
           role: "preparer",
           by: actor,
           agentRunId,
-          expectedRev: args.expectedRev || meta.revision,
+          expectedRev: args.expectedRev,
           command: { id: `CMD-${randomUUID()}`, action: "sync", actor, changes: { planning: merged }, history: [] },
         },
         { source: "mcp", enforcePreparerOnly: true, agentRunId },
       );
-      if (outcome.error) throw new Error(outcome.error.message);
+      if (outcome.error) throwCommandError(outcome);
       payload = outcome.body;
       summary = `Updated planning (${Object.keys(args.planning || {}).join(", ")})`;
       break;
@@ -1055,12 +1152,12 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
           role: "preparer",
           by: actor,
           agentRunId,
-          expectedRev: args.expectedRev || meta.revision,
+          expectedRev: args.expectedRev,
           command: { id: `CMD-${randomUUID()}`, action: "sync", actor, changes: { materiality }, history: [] },
         },
         { source: "mcp", enforcePreparerOnly: true, agentRunId },
       );
-      if (outcome.error) throw new Error(outcome.error.message);
+      if (outcome.error) throwCommandError(outcome);
       let checkpoint = null;
       if (args.createCheckpoint !== false) {
         checkpoint = await requestCheckpoint(
@@ -1087,10 +1184,18 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
     case "reconcile_tb_gl": {
       const { meta } = safeEngagement(paths, args.engagementId);
       engagementId = meta.id;
+      const expectedRev = args.expectedRev !== undefined && args.expectedRev !== null ? String(args.expectedRev).trim() : "";
+      if (Boolean(args.save) && !expectedRev) {
+        throw Object.assign(
+          new Error("expectedRev is required when save is true. Call get_engagement to read the current revision."),
+          { code: "EREVREQUIRED" },
+        );
+      }
       const input = {
         folder: meta.folderName,
         actor,
         save: Boolean(args.save),
+        ...(expectedRev ? { revision: expectedRev } : {}),
         coverageType: args.coverageType || "Full GL",
         coverageNote: args.coverageNote || "",
         ...(args.tbRows ? { tbRows: args.tbRows } : {}),
@@ -1098,7 +1203,7 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
       };
       const res = await runEngine(paths, ["--error-format", "json", "reconcile-accounts"], { input: JSON.stringify(input) });
       if (res.code !== 0) {
-        throw new Error(String(res.stderr || res.stdout || "reconcile-accounts failed").trim().split(/\r?\n/)[0]);
+        throwEngineError(res, "reconcile-accounts failed", meta);
       }
       payload = parseEngineJson(res.stdout) || {};
       if (input.save) {
@@ -1138,6 +1243,13 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
     case "select_sample": {
       const { meta } = safeEngagement(paths, args.engagementId);
       engagementId = meta.id;
+      const expectedRev = args.expectedRev !== undefined && args.expectedRev !== null ? String(args.expectedRev).trim() : "";
+      if (Boolean(args.save) && !expectedRev) {
+        throw Object.assign(
+          new Error("expectedRev is required when save is true. Call get_engagement to read the current revision."),
+          { code: "EREVREQUIRED" },
+        );
+      }
       const input = {
         folder: meta.folderName,
         actor,
@@ -1153,11 +1265,12 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
         ...(args.interval !== undefined ? { interval: args.interval } : {}),
         prefix: args.prefix || "S",
         save: Boolean(args.save),
+        ...(expectedRev ? { revision: expectedRev } : {}),
         sourceRef: args.sourceRef || "mcp",
       };
       const res = await runEngine(paths, ["--error-format", "json", "select-sample"], { input: JSON.stringify(input) });
       if (res.code !== 0) {
-        throw new Error(String(res.stderr || res.stdout || "select-sample failed").trim().split(/\r?\n/)[0]);
+        throwEngineError(res, "select-sample failed", meta);
       }
       payload = parseEngineJson(res.stdout) || {};
       if (input.save) {
@@ -1259,12 +1372,12 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
           role: "preparer",
           by: actor,
           agentRunId,
-          expectedRev: args.expectedRev || meta.revision,
+          expectedRev: args.expectedRev,
           command: { id: `CMD-${randomUUID()}`, action: "sync", actor, changes: { sections }, history: [] },
         },
         { source: "mcp", enforcePreparerOnly: true, agentRunId },
       );
-      if (outcome.error) throw new Error(outcome.error.message);
+      if (outcome.error) throwCommandError(outcome);
       payload = { ...outcome.body, areaId: args.areaId, scheduleRef: args.scheduleRef, calculatorResult: calcResult };
       summary = `Updated schedule ${args.areaId}/${args.scheduleRef}`;
       break;
@@ -1308,12 +1421,12 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
             role: "preparer",
             by: actor,
             agentRunId,
-            expectedRev: args.expectedRev || meta.revision,
+            expectedRev: args.expectedRev,
             command: { id: `CMD-${randomUUID()}`, action: "sync", actor, changes: { exceptions: [row, ...exceptions] }, history: [] },
           },
           { source: "mcp", enforcePreparerOnly: true, agentRunId },
         );
-        if (outcome.error) throw new Error(outcome.error.message);
+        if (outcome.error) throwCommandError(outcome);
         payload = { ...outcome.body, exception: row };
         summary = `Raised exception ${row.id}`;
         break;
@@ -1337,12 +1450,12 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
             role: "preparer",
             by: actor,
             agentRunId,
-            expectedRev: args.expectedRev || meta.revision,
+            expectedRev: args.expectedRev,
             command: { id: `CMD-${randomUUID()}`, action: "sync", actor, changes: { exceptions }, history: [] },
           },
           { source: "mcp", enforcePreparerOnly: true, agentRunId },
         );
-        if (outcome.error) throw new Error(outcome.error.message);
+        if (outcome.error) throwCommandError(outcome);
         payload = { ...outcome.body, exception: exceptions[idx] };
         summary = `Cleared exception ${args.id}`;
         break;
@@ -1373,12 +1486,12 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
           role: "preparer",
           by: actor,
           agentRunId,
-          expectedRev: args.expectedRev || meta.revision,
+          expectedRev: args.expectedRev,
           command: { id: `CMD-${randomUUID()}`, action: "sync", actor, changes: { journals: [row, ...journals] }, history: [] },
         },
         { source: "mcp", enforcePreparerOnly: true, agentRunId },
       );
-      if (outcome.error) throw new Error(outcome.error.message);
+      if (outcome.error) throwCommandError(outcome);
       payload = { ...outcome.body, journal: row };
       summary = `Proposed ${row.type} journal ${row.id}`;
       break;
@@ -1396,12 +1509,12 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
           role: "preparer",
           by: actor,
           agentRunId,
-          expectedRev: args.expectedRev || meta.revision,
+          expectedRev: args.expectedRev,
           command: { id: `CMD-${randomUUID()}`, action: "sync", actor, changes: { completion: merged }, history: [] },
         },
         { source: "mcp", enforcePreparerOnly: true, agentRunId },
       );
-      if (outcome.error) throw new Error(outcome.error.message);
+      if (outcome.error) throwCommandError(outcome);
       payload = outcome.body;
       summary = `Updated completion (${Object.keys(args.completion || {}).join(", ")})`;
       break;
@@ -1693,11 +1806,17 @@ export async function dispatchMcpMessage(msg, { paths, hub = null }) {
   } catch (err) {
     const message = err && err.message ? err.message : String(err);
     if (method === "tools/call") {
+      const structuredError = {
+        error: message,
+        ...(err && err.code ? { code: err.code } : {}),
+        ...(err && err.details && typeof err.details === "object" ? err.details : {}),
+      };
       return {
         jsonrpc: "2.0",
         id,
         result: {
-          content: [{ type: "text", text: JSON.stringify({ error: message }) }],
+          content: [{ type: "text", text: JSON.stringify(structuredError) }],
+          structuredContent: structuredError,
           isError: true,
         },
       };

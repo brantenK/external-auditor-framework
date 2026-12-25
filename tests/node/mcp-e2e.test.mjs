@@ -221,18 +221,27 @@ test("full E2E autonomous AI agent simulation via MCP stdio + human HTTP HITL ap
     });
     assert.equal(up.isError, false, `evidence upload failed: ${JSON.stringify(up.parsed)}`);
 
+    async function currentRev() {
+      const engRes = await mcp.callTool("get_engagement", { engagementId: engId, agentRunId: runId });
+      assert.equal(engRes.isError, false, `get_engagement failed: ${JSON.stringify(engRes.parsed)}`);
+      return (engRes.parsed.engagement || engRes.parsed).revision;
+    }
+
     // 7. Reconcile TB-GL
     const rec = await mcp.callTool("reconcile_tb_gl", {
       agentRunId: runId,
       engagementId: engId,
+      expectedRev: await currentRev(),
       save: true,
     });
     assert.equal(rec.isError, false, `reconcile_tb_gl failed: ${JSON.stringify(rec.parsed)}`);
 
     // 7b. Materiality proposal rejects blank thresholds and non-numeric pct before creating a checkpoint
+    const revBeforeMat = await currentRev();
     const blankMat = await mcp.callTool("propose_materiality", {
       agentRunId: runId,
       engagementId: engId,
+      expectedRev: revBeforeMat,
       om: "",
       pm: "",
       ct: "",
@@ -242,6 +251,7 @@ test("full E2E autonomous AI agent simulation via MCP stdio + human HTTP HITL ap
     const pctMat = await mcp.callTool("propose_materiality", {
       agentRunId: runId,
       engagementId: engId,
+      expectedRev: revBeforeMat,
       om: 15000,
       pm: 11250,
       ct: 750,
@@ -254,6 +264,7 @@ test("full E2E autonomous AI agent simulation via MCP stdio + human HTTP HITL ap
     const matProp = await mcp.callTool("propose_materiality", {
       agentRunId: runId,
       engagementId: engId,
+      expectedRev: await currentRev(),
       om: 15000,
       pm: 11250,
       ct: 750,
@@ -315,6 +326,7 @@ test("full E2E autonomous AI agent simulation via MCP stdio + human HTTP HITL ap
     const sampleRes = await mcp.callTool("select_sample", {
       agentRunId: runId,
       engagementId: engId,
+      expectedRev: await currentRev(),
       section: "OPEX",
       approvedMethod: "systematic_count",
       population: opexPop,
@@ -369,6 +381,255 @@ test("full E2E autonomous AI agent simulation via MCP stdio + human HTTP HITL ap
     const readiness = await mcp.callTool("get_closeout_readiness", { engagementId: engId, agentRunId: runId });
     assert.equal(readiness.isError, false);
     assert.equal(readiness.parsed.ready, false);
+  } finally {
+    mcp.close();
+    serverProc.kill("SIGTERM");
+    await new Promise((r) => serverProc.once("exit", r));
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+
+test("MCP guardrails enforce expectedRev optimistic concurrency, pauseRequested, and pending human checkpoints", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "eaf-mcp-guardrails-"));
+  const port = await getFreePort();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const serverProc = spawn(process.execPath, [SERVER], {
+    cwd: REPO_ROOT,
+    env: {
+      ...process.env,
+      EAF_DATA: tmp,
+      EAF_PORT: String(port),
+      EAF_HOST: "127.0.0.1",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const mcp = new McpClient(tmp);
+
+  try {
+    await waitForHealth(baseUrl);
+    await mcp.request("initialize", {
+      protocolVersion: "2024-11-05",
+      capabilities: {},
+      clientInfo: { name: "eaf-guardrail-test", version: "1.0.0" },
+    });
+    mcp.proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+
+    const startRun = await mcp.callTool("start_agent_run", {
+      agentName: "Guardrail-Test-Agent",
+      phase: "00_setup",
+    });
+    assert.equal(startRun.isError, false);
+    const runId = startRun.parsed.run?.runId || startRun.parsed.runId;
+
+    const created = await mcp.callTool("create_engagement", {
+      agentRunId: runId,
+      clientName: "Guardrail Corp",
+      shortName: "Guardrail",
+      fy: "2026",
+      yearEnd: "2026-12-31",
+      currency: "USD",
+    });
+    assert.equal(created.isError, false);
+    const engId = created.parsed.engagement?.id || created.parsed.id;
+
+    for (const [kind, file] of [
+      ["tb", "trial-balance.csv"],
+      ["gl", "general-ledger.csv"],
+    ]) {
+      const imp = await mcp.callTool("import_dataset", {
+        agentRunId: runId,
+        engagementId: engId,
+        kind,
+        filePath: path.join(FIXTURE_DIR, file),
+        period: "FY2026",
+        currency: "USD",
+        commit: true,
+      });
+      assert.equal(imp.isError, false, `import ${kind} failed: ${JSON.stringify(imp.parsed)}`);
+    }
+
+    async function currentRev() {
+      const res = await mcp.callTool("get_engagement", { engagementId: engId, agentRunId: runId });
+      assert.equal(res.isError, false);
+      return (res.parsed.engagement || res.parsed).revision;
+    }
+
+    const glRows = parseCsvRows(path.join(FIXTURE_DIR, "general-ledger.csv"));
+    const opexPop = glRows
+      .filter((r) => r.accountCode === "6200")
+      .map((r) => ({ reference: r.reference, date: r.date, description: r.description, amount: Number(r.debit) }));
+
+    // ---- A. Optimistic concurrency: missing expectedRev rejected ----
+    const noRevPlan = await mcp.callTool("update_planning", {
+      agentRunId: runId,
+      engagementId: engId,
+      planning: { strategy: "Missing rev" },
+    });
+    assert.equal(noRevPlan.isError, true);
+    assert.equal(noRevPlan.parsed.code, "EREVREQUIRED");
+
+    const noRevRecon = await mcp.callTool("reconcile_tb_gl", {
+      agentRunId: runId,
+      engagementId: engId,
+      save: true,
+    });
+    assert.equal(noRevRecon.isError, true);
+    assert.equal(noRevRecon.parsed.code, "EREVREQUIRED");
+
+    const noRevSample = await mcp.callTool("select_sample", {
+      agentRunId: runId,
+      engagementId: engId,
+      section: "OPEX",
+      population: opexPop,
+      size: 2,
+      start: 2,
+      save: true,
+    });
+    assert.equal(noRevSample.isError, true);
+    assert.equal(noRevSample.parsed.code, "EREVREQUIRED");
+
+    // Read-only previews (save: false) work without expectedRev
+    const previewRecon = await mcp.callTool("reconcile_tb_gl", {
+      agentRunId: runId,
+      engagementId: engId,
+      save: false,
+    });
+    assert.equal(previewRecon.isError, false, `preview reconcile failed: ${JSON.stringify(previewRecon.parsed)}`);
+
+    // ---- A. Optimistic concurrency: stale expectedRev rejected with EREV ----
+    const staleRev = "rev-stale-000000";
+    for (const [tool, args] of [
+      ["update_planning", { agentRunId: runId, engagementId: engId, expectedRev: staleRev, planning: { strategy: "Stale" } }],
+      ["reconcile_tb_gl", { agentRunId: runId, engagementId: engId, expectedRev: staleRev, save: true }],
+      ["select_sample", { agentRunId: runId, engagementId: engId, expectedRev: staleRev, section: "OPEX", population: opexPop, size: 2, start: 2, save: true }],
+      ["propose_journal", { agentRunId: runId, engagementId: engId, expectedRev: staleRev, type: "AUD", drAccount: "6200", crAccount: "2100", amount: 100, description: "Stale journal" }],
+      ["manage_exception", { agentRunId: runId, engagementId: engId, expectedRev: staleRev, action: "raise", section: "OPEX", expected: "100", actual: "0", variance: "100" }],
+    ]) {
+      const res = await mcp.callTool(tool, args);
+      assert.equal(res.isError, true, `${tool} must reject stale expectedRev`);
+      assert.equal(res.parsed.code, "EREV", `${tool} should return EREV, got: ${JSON.stringify(res.parsed)}`);
+    }
+
+    // Valid expectedRev succeeds
+    const okPlan = await mcp.callTool("update_planning", {
+      agentRunId: runId,
+      engagementId: engId,
+      expectedRev: await currentRev(),
+      planning: { strategy: "Fresh revision strategy" },
+    });
+    assert.equal(okPlan.isError, false, `update_planning with fresh rev failed: ${JSON.stringify(okPlan.parsed)}`);
+
+    // ---- B1. Pause enforcement (pauseRequested: true) ----
+    const pauseHttp = await fetch(`${baseUrl}/api/agent/runs/${encodeURIComponent(runId)}/pause`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ by: "Reviewer", reason: "Hold for review" }),
+    });
+    assert.equal(pauseHttp.status, 200);
+
+    const blockedWhilePaused = await mcp.callTool("update_planning", {
+      agentRunId: runId,
+      engagementId: engId,
+      expectedRev: await currentRev(),
+      planning: { strategy: "Should be blocked while paused" },
+    });
+    assert.equal(blockedWhilePaused.isError, true);
+    assert.equal(blockedWhilePaused.parsed.code, "EPAUSED");
+    assert.equal(blockedWhilePaused.parsed.pauseRequested, true);
+
+    // Read-only & coordination tools remain allowed while paused
+    const wfWhilePaused = await mcp.callTool("get_workflow_status", { engagementId: engId, agentRunId: runId });
+    assert.equal(wfWhilePaused.isError, false);
+    assert.equal(wfWhilePaused.parsed.pauseRequested, true);
+
+    const logWhilePaused = await mcp.callTool("log_agent_step", {
+      agentRunId: runId,
+      engagementId: engId,
+      phase: "02_planning_materiality",
+      summary: "Paused as requested.",
+    });
+    assert.equal(logWhilePaused.isError, false);
+
+    // Resume agent run -> mutations succeed again
+    const resumeHttp = await fetch(`${baseUrl}/api/agent/runs/${encodeURIComponent(runId)}/resume`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ by: "Reviewer", reason: "Continue" }),
+    });
+    assert.equal(resumeHttp.status, 200);
+
+    const afterResume = await mcp.callTool("update_planning", {
+      agentRunId: runId,
+      engagementId: engId,
+      expectedRev: await currentRev(),
+      planning: { strategy: "Resumed strategy" },
+    });
+    assert.equal(afterResume.isError, false, `update_planning after resume failed: ${JSON.stringify(afterResume.parsed)}`);
+
+    // ---- B2. Pending human checkpoint enforcement (mustPauseForHuman: true) ----
+    const cpReq = await mcp.callTool("request_human_approval", {
+      agentRunId: runId,
+      engagementId: engId,
+      type: "materiality_proposal",
+      phase: "02_planning_materiality",
+      title: "Approve Materiality",
+      summary: "Propose OM $15,000",
+      proposal: { om: 15000, pm: 11250, ct: 750, benchmark: "Profit before tax", benchmarkAmount: 149800, pct: 10 },
+    });
+    assert.equal(cpReq.isError, false, `request_human_approval failed: ${JSON.stringify(cpReq.parsed)}`);
+    const cpId = cpReq.parsed.checkpoint?.id;
+    assert.ok(cpId);
+
+    const blockedByCp = await mcp.callTool("update_planning", {
+      agentRunId: runId,
+      engagementId: engId,
+      expectedRev: await currentRev(),
+      planning: { strategy: "Should be blocked by pending checkpoint" },
+    });
+    assert.equal(blockedByCp.isError, true);
+    assert.equal(blockedByCp.parsed.code, "ECHECKPOINT_PENDING");
+    assert.equal(blockedByCp.parsed.mustPauseForHuman, true);
+
+    const blockedReconByCp = await mcp.callTool("reconcile_tb_gl", {
+      agentRunId: runId,
+      engagementId: engId,
+      expectedRev: await currentRev(),
+      save: true,
+    });
+    assert.equal(blockedReconByCp.isError, true);
+    assert.equal(blockedReconByCp.parsed.code, "ECHECKPOINT_PENDING");
+
+    // Read-only & coordination tools remain allowed while checkpoint is pending
+    const cpStatus = await mcp.callTool("get_checkpoint_status", { engagementId: engId, checkpointId: cpId, agentRunId: runId });
+    assert.equal(cpStatus.isError, false);
+    const excList = await mcp.callTool("manage_exception", { engagementId: engId, action: "list", agentRunId: runId });
+    assert.equal(excList.isError, false);
+
+    // Human decides the checkpoint -> mutations succeed again
+    const decideHttp = await fetch(
+      `${baseUrl}/api/engagements/${encodeURIComponent(engId)}/checkpoints/${encodeURIComponent(cpId)}/decide`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-EAF-Confirm-Role": "true" },
+        body: JSON.stringify({
+          decision: "approved",
+          role: "partner",
+          actor: "Human Partner",
+          approvalSource: "Partner inbox approval",
+          confirmed: true,
+        }),
+      },
+    );
+    assert.equal(decideHttp.status, 200, `decide failed: ${await decideHttp.text()}`);
+
+    const afterDecide = await mcp.callTool("update_planning", {
+      agentRunId: runId,
+      engagementId: engId,
+      expectedRev: await currentRev(),
+      planning: { strategy: "Unlocked after human sign-off" },
+    });
+    assert.equal(afterDecide.isError, false, `update_planning after decide failed: ${JSON.stringify(afterDecide.parsed)}`);
   } finally {
     mcp.close();
     serverProc.kill("SIGTERM");

@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Security & Hardening
+- **MCP optimistic concurrency (`tools/mcp-server.mjs`, `engine/audit_engine.py`):** Removed silent `expectedRev || meta.revision` fallbacks across MCP write tools and required explicit `expectedRev` on state-mutating calls (including `reconcile_tb_gl` and `select_sample` when `save: true`), returning structured `EREVREQUIRED` / `EREV` errors on missing or stale revisions.
+- **MCP pause & HITL checkpoint enforcement (`tools/mcp-server.mjs`, `tools/agent-hub.mjs`):** Mutating MCP engagement tools are now refused with structured `EPAUSED` or `ECHECKPOINT_PENDING` errors while `pauseRequested` is active or a human checkpoint is pending, while read-only and harness coordination tools remain available.
+- **Signed Ed25519 checkpoint approvals (`engine/audit_engine.py`, `tools/agent-hub.mjs`, `tools/eaf-cli.mjs`, `server.mjs`):** Plumbed `approvalReceipt` / `--approval-receipt` and deterministic checkpoint `commandId` through HTTP, CLI, and `decide_checkpoint` into `apply_app_command` so partner materiality confirmations work cleanly when signed approvals are enabled.
+- **HTTP CSRF & preferences hardening (`server.mjs`):** Enforced loopback-only `Origin` validation (`403 EORIGIN`) on state-changing HTTP methods, strict `application/json` `Content-Type` validation (`415 ECONTENTTYPE`) on JSON routes (preserving binary evidence uploads), and removed the unvalidated disk-write fallback in `PUT /api/preferences`.
+
 ### Changed
 - **License** switched from the PolyForm Shield License 1.0.0 to dual licensing under the **GNU Affero General Public License v3.0 (AGPLv3)** plus a **Branten Solutions** commercial license (see [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)). Forks and modifications that are distributed or network-hosted must stay open source under AGPLv3; audit firms wanting commercial terms can contact Branten Solutions at `info@brantensolutions.co.za`.
 - **Release bundle** now includes `COMMERCIAL-LICENSE.md` alongside `LICENSE`.

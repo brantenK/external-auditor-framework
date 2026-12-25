@@ -125,13 +125,30 @@ function isLoopbackHost(value) {
   return LOOPBACK_HOSTS.has(String(value || "").trim().toLowerCase());
 }
 
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
 function hostHeaderAllowed(header) {
   const raw = String(header || "").trim();
   if (!raw) return false;
   const name = raw.startsWith("[")
-    ? raw.slice(0, raw.indexOf("]") + 1)
+    ? raw.slice(1, raw.indexOf("]"))
     : raw.split(":")[0];
   return LOOPBACK_HOSTS.has(name.toLowerCase());
+}
+
+function originHeaderAllowed(header) {
+  if (header === undefined || header === null || String(header).trim() === "") {
+    return true;
+  }
+  let parsed;
+  try {
+    parsed = new URL(String(header).trim());
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "http:") return false;
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  return LOOPBACK_HOSTS.has(host);
 }
 
 const CONTENT_TYPES = new Map([
@@ -238,7 +255,18 @@ function readBody(req, limit) {
   });
 }
 
+function assertJsonContentType(req) {
+  const mediaType = String(req.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
+  if (mediaType !== "application/json") {
+    throw Object.assign(new Error("Content-Type must be application/json."), {
+      statusCode: 415,
+      code: "ECONTENTTYPE",
+    });
+  }
+}
+
 async function readJsonBody(req) {
+  assertJsonContentType(req);
   const raw = await readBody(req, JSON_LIMIT);
   if (!raw.length) return {};
   try {
@@ -350,6 +378,10 @@ async function route(req, res) {
 
   if (!hostHeaderAllowed(req.headers.host)) {
     return fail(res, 421, "EHOST", "This app answers only to 127.0.0.1 or localhost.");
+  }
+
+  if (MUTATING_METHODS.has(req.method) && !originHeaderAllowed(req.headers.origin)) {
+    return fail(res, 403, "EORIGIN", "Cross-site Origin header is not allowed.");
   }
 
   if (req.method === "DELETE") {
@@ -499,19 +531,44 @@ async function route(req, res) {
       }
       const actor = String(body.by || body.actor || "App user");
       const role = String(body.role || "preparer");
-      const savedPrefs = await withFileLock(PATHS.writeLockFile, async () => {
-        const resEngine = await runEngine(PATHS, ["--error-format", "json", "set-preferences"], {
-          input: JSON.stringify({ patch: body.preferences, actor }),
-        });
-        if (resEngine.code === 0) {
+      let savedPrefs;
+      try {
+        savedPrefs = await withFileLock(PATHS.writeLockFile, async () => {
+          const resEngine = await runEngine(PATHS, ["--error-format", "json", "set-preferences"], {
+            input: JSON.stringify({ patch: body.preferences, actor }),
+          });
+          if (resEngine.code !== 0) {
+            const parsedErr = parseEngineJson(resEngine.stderr) || parseEngineJson(resEngine.stdout);
+            const msg = parsedErr?.message
+              || String(resEngine.stderr || resEngine.stdout || "Failed to save firm preferences.").trim().split(/\r?\n/)[0];
+            throw Object.assign(new Error(msg), { statusCode: 422, code: "EPREFERENCES" });
+          }
           const parsed = parseEngineJson(resEngine.stdout);
-          if (parsed && parsed.preferences) return parsed.preferences;
-        }
-        const merged = { ...(readJsonSafe(file, {}) || {}), ...body.preferences };
-        writeAtomic(file, `${JSON.stringify(merged, null, 2)}\n`);
-        await syncAll(PATHS);
-        return merged;
-      });
+          if (!parsed || !parsed.preferences) {
+            throw Object.assign(new Error("Engine did not return updated firm preferences."), {
+              statusCode: 500,
+              code: "EPREFERENCES",
+            });
+          }
+          return parsed.preferences;
+        });
+      } catch (err) {
+        appendAudit(PATHS, {
+          actor,
+          role,
+          source: "http",
+          action: "preferences.put",
+          fields: Object.keys(body.preferences),
+          outcome: "refused",
+          message: err?.message || "Failed to save firm preferences.",
+        });
+        return fail(
+          res,
+          err?.statusCode || 422,
+          err?.code || "EPREFERENCES",
+          err?.message || "Failed to save firm preferences.",
+        );
+      }
       appendAudit(PATHS, {
         actor,
         role,
@@ -1172,7 +1229,7 @@ const server = http.createServer((req, res) => {
   route(req, res).catch((error) => {
     const status = error && error.statusCode ? error.statusCode : 500;
     if (!res.headersSent) {
-      fail(res, status, status === 413 ? "ETOOLARGE" : "ESERVER", String(error && error.message) || "Server error.");
+      fail(res, status, status === 413 ? "ETOOLARGE" : (error && error.code) || "ESERVER", String(error && error.message) || "Server error.");
     } else {
       res.end();
     }

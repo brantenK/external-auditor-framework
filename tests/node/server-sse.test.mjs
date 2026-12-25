@@ -302,3 +302,109 @@ test("server accepts --data and --port CLI flags and rejects an invalid port", a
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
+
+
+test("HTTP hardening enforces Origin checks, JSON Content-Type, and rejects invalid PUT /api/preferences", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "eaf-http-hardening-"));
+  const port = await getFreePort();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, [SERVER], {
+    cwd: REPO_ROOT,
+    env: {
+      ...process.env,
+      EAF_DATA: tmp,
+      EAF_PORT: String(port),
+      EAF_HOST: "127.0.0.1",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+
+  try {
+    await waitForHealth(baseUrl);
+
+    for (const badOrigin of ["https://evil.example", "http://evil.example:8080", "null"]) {
+      const res = await fetch(`${baseUrl}/api/engagements`, {
+        method: "POST",
+        headers: {
+          "Origin": badOrigin,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ clientName: "Evil", shortName: "Evil", fy: "2026" }),
+      });
+      assert.equal(res.status, 403, `expected 403 for Origin ${badOrigin}, got ${res.status}`);
+      const body = await res.json();
+      assert.equal(body.error?.code, "EORIGIN");
+    }
+
+    for (const goodOrigin of [`http://127.0.0.1:${port}`, `http://localhost:${port}`, `http://[::1]:${port}`]) {
+      const res = await fetch(`${baseUrl}/api/preferences`, {
+        method: "PUT",
+        headers: {
+          "Origin": goodOrigin,
+          "Content-Type": "application/json; charset=utf-8",
+        },
+        body: JSON.stringify({ preferences: { firmName: "Loopback Audit LLP" } }),
+      });
+      assert.equal(res.status, 200, `expected 200 for loopback Origin ${goodOrigin}, got ${res.status}`);
+    }
+
+    for (const [routePath, ct] of [
+      ["/mcp", "text/plain"],
+      ["/api/engagements", "application/x-www-form-urlencoded"],
+      ["/api/preferences", ""],
+    ]) {
+      const headers = ct ? { "Content-Type": ct } : {};
+      const res = await fetch(`${baseUrl}${routePath}`, {
+        method: routePath === "/api/preferences" ? "PUT" : "POST",
+        headers,
+        body: JSON.stringify({}),
+      });
+      assert.equal(res.status, 415, `expected 415 for ${routePath} with Content-Type=${ct}, got ${res.status}`);
+      const body = await res.json();
+      assert.equal(body.error?.code, "ECONTENTTYPE");
+    }
+
+    const createRes = await jsonReq(baseUrl, "/api/engagements", {
+      method: "POST",
+      body: JSON.stringify({
+        clientName: "Hardening Client",
+        shortName: "Harden",
+        fy: "2026",
+        yearEnd: "2026-12-31",
+        currency: "USD",
+      }),
+    });
+    assert.equal(createRes.status, 201);
+    const engId = createRes.json.engagement.id;
+    const uploadRes = await fetch(
+      `${baseUrl}/api/engagements/${encodeURIComponent(engId)}/files?ref=test-note.txt&section=OPEX`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream", "Origin": `http://127.0.0.1:${port}` },
+        body: Buffer.from("evidence bytes", "utf8"),
+      },
+    );
+    assert.equal(uploadRes.status, 201, `binary upload should still succeed: ${await uploadRes.text()}`);
+
+    const badPrefRes = await jsonReq(baseUrl, "/api/preferences", {
+      method: "PUT",
+      body: JSON.stringify({
+        preferences: {
+          "bad key!": "should-not-write",
+          nested: { invalid: true },
+        },
+      }),
+    });
+    assert.equal(badPrefRes.status, 422, `expected 422 for invalid preferences, got ${badPrefRes.status}`);
+    assert.equal(badPrefRes.json.error?.code, "EPREFERENCES");
+    const prefFile = path.join(tmp, "_preferences", "firm-preferences.json");
+    const storedPrefs = JSON.parse(fs.readFileSync(prefFile, "utf8"));
+    assert.equal(storedPrefs["bad key!"], undefined, "invalid preference key must not be persisted");
+    assert.equal(storedPrefs.nested, undefined, "nested preference object must not be persisted");
+    assert.equal(storedPrefs.firmName, "Loopback Audit LLP");
+  } finally {
+    child.kill("SIGTERM");
+    await new Promise((r) => child.once("exit", r));
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
