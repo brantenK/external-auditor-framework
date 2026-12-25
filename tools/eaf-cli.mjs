@@ -720,7 +720,7 @@ function verbCompletion(ctx) {
 
 async function verbCheckpoint(ctx) {
   const action = text(ctx.positional[1]) || "list";
-  assertKnownFlags(ctx.flags, ["id", "type", "phase", "title", "summary", "proposal", "evidence", "status", "decision", "note", "edits"], `checkpoint ${action}`);
+  assertKnownFlags(ctx.flags, ["id", "type", "phase", "title", "summary", "proposal", "evidence", "status", "decision", "note", "edits", "approval-receipt", "command-id"], `checkpoint ${action}`);
   const entry = target(ctx, ctx.folderFlag);
   const engagement = readEngagement(ctx, entry);
   const hubPaths = pathsForHub(ctx);
@@ -758,6 +758,8 @@ async function verbCheckpoint(ctx) {
   if (action === "decide") {
     const cpId = text(ctx.positional[2]) || requiredFlag(ctx.flags, "id");
     const editsRaw = stringFlag(ctx.flags, "edits");
+    const receiptRaw = stringFlag(ctx.flags, "approval-receipt");
+    const commandId = stringFlag(ctx.flags, "command-id") || undefined;
     if (!ctx.approvalSource) {
       throw new CliError(EXIT.role, "checkpoint decide requires --approval-source.", "role");
     }
@@ -768,6 +770,8 @@ async function verbCheckpoint(ctx) {
       approvalSource: ctx.approvalSource,
       note: stringFlag(ctx.flags, "note") || "",
       edits: editsRaw ? readJsonInput(editsRaw, "--edits") : null,
+      approvalReceipt: receiptRaw ? readJsonInput(receiptRaw, "--approval-receipt") : undefined,
+      commandId,
       source: "cli",
     });
     return {

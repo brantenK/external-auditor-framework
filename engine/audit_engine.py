@@ -2582,9 +2582,9 @@ def apply_app_command(command: dict, *, role=None, approval_source=None, approva
     materiality_confirmation = action == "sync" and isinstance(changes, dict) and changes.get("materialityConfirmedBy")
     principal = None
     if signed_required and (action in APP_ROLES or materiality_confirmation):
-        from approval_receipts import verify_receipt
         if not registry.is_file():
             raise ValueError("Signed approvals are required, but the approval identity registry is unavailable.")
+        from approval_receipts import verify_receipt
         role, approval_source, principal = verify_receipt(load_json(registry, {}), approval_receipt, digest(command))
     if action in APP_ROLES:
         require_role(action, role, approval_source)
@@ -3636,7 +3636,7 @@ def _analyze_variances(rows: list[dict]) -> tuple[list[dict], list[dict], bool, 
 def save_recons(payload: dict, *, source_batches: dict | None = None) -> dict:
     child = engagement_dir(payload.get("folder", ""))
     eng = read_engagement(child)
-    expected = payload.get("revision")
+    expected = payload.get("revision") if payload.get("revision") not in (None, "") else payload.get("expectedRev")
     if expected not in (None, "") and expected != eng["revision"]:
         raise RevisionConflictError("The engagement changed. Refresh before saving the reconciliation.")
     if eng.get("sealed"):
@@ -4009,7 +4009,7 @@ def reconcile_accounts(payload: dict) -> dict:
                 source_batches[kind] = []
         saved = save_recons({
             "folder": folder,
-            "revision": payload.get("revision"),
+            "revision": payload.get("revision") if payload.get("revision") not in (None, "") else payload.get("expectedRev"),
             "actor": payload.get("actor"),
             "sourceRef": payload.get("sourceRef") or "Bidirectional TB/GL reconciliation",
             "coverageType": coverage_type,
@@ -4183,7 +4183,7 @@ def save_samples(payload: dict, *, final: bool = False) -> dict:
             saved_res["revision"] = eng["revision"]
             return saved_res
 
-    expected = payload.get("revision")
+    expected = payload.get("revision") if payload.get("revision") not in (None, "") else payload.get("expectedRev")
     if expected not in (None, "") and expected != eng["revision"]:
         raise RevisionConflictError("The engagement changed. Refresh before saving the sample.")
     if eng.get("sealed"):
@@ -4769,7 +4769,7 @@ def select_sample(payload: dict, *, final: bool = False) -> dict:
     }
     if payload.get("save") is True:
         save_payload = {
-            "folder": payload.get("folder", ""), "revision": payload.get("revision"),
+            "folder": payload.get("folder", ""), "revision": payload.get("revision") if payload.get("revision") not in (None, "") else payload.get("expectedRev"),
             "actor": payload.get("actor"), "rows": selected,
             "scope": payload.get("scope"),
             "section": section, "paper": paper, "stratum": stratum,
@@ -6496,6 +6496,13 @@ def request_checkpoint(payload: dict) -> dict:
     return record
 
 
+def _checkpoint_command_id(cp_id: str, override: str = "") -> str:
+    if override:
+        return override
+    safe = re.sub(r"[^a-zA-Z0-9-]+", "-", str(cp_id or "")).strip("-") or "cp"
+    return f"CMD-CHECKPOINT-{safe}"[:84]
+
+
 def decide_checkpoint(payload: dict) -> dict:
     if not isinstance(payload, dict):
         raise EngineError("Checkpoint decision payload must be a JSON object.")
@@ -6515,6 +6522,8 @@ def decide_checkpoint(payload: dict) -> dict:
     actor = str(payload.get("actor") or ROLE_ACTOR.get(role, role)).strip()
     note = str(payload.get("note") or payload.get("decisionNote") or "").strip()
     edits = payload.get("edits") if isinstance(payload.get("edits"), dict) else {}
+    approval_receipt = payload.get("approvalReceipt") or payload.get("approval_receipt")
+    command_id = str(payload.get("commandId") or "").strip()
 
     child = engagement_dir(folder)
     ensure_writable(child)
@@ -6555,25 +6564,43 @@ def decide_checkpoint(payload: dict) -> dict:
                             "folder": child.name,
                             "engagementId": eng["id"],
                             "revision": eng["revision"],
-                            "id": "CMD-" + uuid.uuid4().hex,
+                            "id": _checkpoint_command_id(cp_id, command_id),
                             "action": "sync",
                             "changes": {
                                 "materiality": mat_keys,
                                 "materialityConfirmedBy": actor,
                             },
                         }
-                        apply_app_command(cmd, role="partner", approval_source=approval_source)
+                        record = apply_app_command(
+                            cmd,
+                            role="partner",
+                            approval_source=approval_source,
+                            approval_receipt=approval_receipt,
+                        )
+                        if isinstance(record, dict):
+                            verified_src = next(
+                                (s[len("Approval: "):] for s in (record.get("sources") or []) if isinstance(s, str) and s.startswith("Approval: ")),
+                                record.get("approvalSource") or "",
+                            )
+                            if verified_src:
+                                approval_source = str(verified_src)
+                                target["approvalSource"] = approval_source
                         applied = {"type": "materiality", "confirmed": True, "materiality": mat_keys}
                     else:
                         cmd = {
                             "folder": child.name,
                             "engagementId": eng["id"],
                             "revision": eng["revision"],
-                            "id": "CMD-" + uuid.uuid4().hex,
+                            "id": _checkpoint_command_id(cp_id, command_id),
                             "action": "sync",
                             "changes": {"materiality": {**mat_keys, "preliminary": True}},
                         }
-                        apply_app_command(cmd, role=role, approval_source=approval_source)
+                        apply_app_command(
+                            cmd,
+                            role=role,
+                            approval_source=approval_source,
+                            approval_receipt=approval_receipt,
+                        )
                         applied = {"type": "materiality", "confirmed": False, "materiality": mat_keys}
         elif cp_type == "sampling_plan":
             if isinstance(proposal.get("rows"), list) and proposal["rows"]:
@@ -6762,6 +6789,8 @@ def main():
     p_dcp.add_argument("--approval-source", default="")
     p_dcp.add_argument("--note", default="")
     p_dcp.add_argument("--edits-json", default="")
+    p_dcp.add_argument("--approval-receipt", type=Path, default=None, help="Detached signed receipt for an enrolled identity")
+    p_dcp.add_argument("--command-id", default="", help="Optional command ID (CMD-...) for deterministic receipt signing")
     sub.add_parser("save-checkpoint", help="Save or decide a checkpoint supplied as JSON on stdin")
     p_rf = sub.add_parser("roll-forward", help="Create a next-year draft engagement from an existing engagement")
     p_rf.add_argument("--folder", default="")
@@ -7037,6 +7066,7 @@ def run(args):
         sync_all(DEFAULT_APP_DIR, DEFAULT_SYNC_DIR)
         print(json.dumps(res, indent=2, ensure_ascii=False))
     elif args.cmd == "decide-checkpoint":
+        receipt = load_json(args.approval_receipt, None) if args.approval_receipt else None
         if args.folder and args.checkpoint_id and args.decision:
             edits = json.loads(args.edits_json) if args.edits_json else {}
             payload = {
@@ -7048,9 +7078,16 @@ def run(args):
                 "approvalSource": args.approval_source,
                 "note": args.note,
                 "edits": edits,
+                "approvalReceipt": receipt,
+                "commandId": args.command_id,
             }
         else:
             payload = json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
+            if isinstance(payload, dict):
+                if receipt is not None and not payload.get("approvalReceipt") and not payload.get("approval_receipt"):
+                    payload["approvalReceipt"] = receipt
+                if args.command_id and not payload.get("commandId"):
+                    payload["commandId"] = args.command_id
         res = decide_checkpoint(payload)
         sync_all(DEFAULT_APP_DIR, DEFAULT_SYNC_DIR)
         print(json.dumps(res, indent=2, ensure_ascii=False))

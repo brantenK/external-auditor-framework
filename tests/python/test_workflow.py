@@ -18,6 +18,14 @@ if str(ENGINE_DIR) not in sys.path:
 import audit_engine as ae  # noqa: E402
 import workflow as wf  # noqa: E402
 
+try:
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+    import approval_receipts as ar  # noqa: E402
+    HAS_CRYPTOGRAPHY = True
+except ImportError:
+    HAS_CRYPTOGRAPHY = False
+
 
 class WorkflowAndCheckpointsTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -194,6 +202,139 @@ class WorkflowAndCheckpointsTests(unittest.TestCase):
         refs = [s.get("ref") or s.get("reference") for s in eng_sampled["samples"]]
         self.assertIn("GL-802", refs)
         self.assertIn("GL-806", refs)
+
+
+    def test_decide_checkpoint_refuses_missing_receipt_when_signed_required(self) -> None:
+        ae.approval_registry_path().with_name("require-signed-approvals").write_text("1\n", encoding="utf-8")
+        cp = ae.request_checkpoint({
+            "folder": self.folder,
+            "type": "materiality_proposal",
+            "summary": "Signed materiality test",
+            "targetRef": "planning.materiality",
+            "requestedBy": "agent-test",
+            "proposal": {"om": 15000, "pm": 11250, "ct": 750, "benchmark": "PBT", "pct": 10},
+        })
+        cp_id = (cp.get("checkpoint") or cp)["id"]
+        with self.assertRaises(ValueError):
+            ae.decide_checkpoint({
+                "folder": self.folder,
+                "checkpointId": cp_id,
+                "decision": "approved",
+                "role": "partner",
+                "actor": "A. Partner",
+                "approvalSource": "Unsigned attempt",
+            })
+        still_pending = next(c for c in ae.load_checkpoints(self.child) if c["id"] == cp_id)
+        self.assertEqual(still_pending["status"], "pending")
+
+    @unittest.skipUnless(HAS_CRYPTOGRAPHY, "cryptography optional dependency not installed")
+    def test_decide_checkpoint_ed25519_signed_receipt_materiality(self) -> None:
+        priv = Ed25519PrivateKey.generate()
+        pub_hex = priv.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw).hex()
+        registry = ar.enroll_principal({}, "partner@firm.example", "partner", pub_hex)
+        ae.save_json(ae.approval_registry_path(), registry)
+
+        cp = ae.request_checkpoint({
+            "folder": self.folder,
+            "type": "materiality_proposal",
+            "summary": "Ed25519 signed materiality proposal",
+            "targetRef": "planning.materiality",
+            "requestedBy": "agent-test",
+            "proposal": {"om": 12000, "pm": 9000, "ct": 600, "benchmark": "Profit before tax", "pct": 8},
+        })
+        cp_id = (cp.get("checkpoint") or cp)["id"]
+
+        with self.assertRaises(ValueError):
+            ae.decide_checkpoint({
+                "folder": self.folder,
+                "checkpointId": cp_id,
+                "decision": "approved",
+                "role": "partner",
+                "actor": "A. Partner",
+                "approvalSource": "Partner memo",
+            })
+        self.assertEqual(next(c for c in ae.load_checkpoints(self.child) if c["id"] == cp_id)["status"], "pending")
+
+        bad_receipt = {
+            "principal": "partner@firm.example",
+            "reference": "Memo-2026-01",
+            "signature": "00" * 64,
+        }
+        with self.assertRaises(ValueError):
+            ae.decide_checkpoint({
+                "folder": self.folder,
+                "checkpointId": cp_id,
+                "decision": "approved",
+                "role": "partner",
+                "actor": "A. Partner",
+                "approvalSource": "Partner memo",
+                "approvalReceipt": bad_receipt,
+            })
+        self.assertEqual(next(c for c in ae.load_checkpoints(self.child) if c["id"] == cp_id)["status"], "pending")
+
+        eng = ae.read_engagement(self.child)
+        cmd_id = ae._checkpoint_command_id(cp_id)
+        cmd = {
+            "folder": self.child.name,
+            "engagementId": eng["id"],
+            "revision": eng["revision"],
+            "id": cmd_id,
+            "action": "sync",
+            "changes": {
+                "materiality": {
+                    "om": 12000,
+                    "pm": 9000,
+                    "ct": 600,
+                    "benchmark": "Profit before tax",
+                    "pct": 8,
+                    "preliminary": False,
+                },
+                "materialityConfirmedBy": "A. Partner",
+            },
+        }
+        msg = ar.approval_message(ae.digest(cmd), "partner@firm.example", "Memo-2026-01")
+        valid_receipt = {
+            "principal": "partner@firm.example",
+            "reference": "Memo-2026-01",
+            "signature": priv.sign(msg).hex(),
+        }
+        decided = ae.decide_checkpoint({
+            "folder": self.folder,
+            "checkpointId": cp_id,
+            "decision": "approved",
+            "role": "partner",
+            "actor": "A. Partner",
+            "approvalSource": "Partner memo",
+            "approvalReceipt": valid_receipt,
+        })
+        self.assertEqual(decided["status"], "approved")
+        self.assertIn("partner@firm.example", decided["approvalSource"])
+        eng_after = ae.read_engagement(self.child)
+        self.assertEqual(eng_after["materiality"]["om"], 12000)
+        self.assertTrue(ae.confirmed_materiality(eng_after))
+
+    def test_reconcile_and_sample_reject_stale_revision(self) -> None:
+        with self.assertRaises(ae.RevisionConflictError):
+            ae.reconcile_accounts({
+                "folder": self.folder,
+                "save": True,
+                "revision": "rev-stale-999",
+                "tbRows": [{"accountCode": "1000", "accountName": "Cash", "tbBalance": "100"}],
+                "glRows": [{"accountCode": "1000", "accountName": "Cash", "glOpening": "0", "glMovement": "100", "glClosing": "100"}],
+            })
+        with self.assertRaises(ae.RevisionConflictError):
+            ae.select_sample({
+                "folder": self.folder,
+                "save": True,
+                "expectedRev": "rev-stale-999",
+                "section": "OPEX",
+                "population": [
+                    {"reference": "INV-1", "date": "2026-01-10", "description": "Item 1", "amount": 100},
+                    {"reference": "INV-2", "date": "2026-01-11", "description": "Item 2", "amount": 200},
+                ],
+                "size": 1,
+                "start": 1,
+            })
 
 
 if __name__ == "__main__":

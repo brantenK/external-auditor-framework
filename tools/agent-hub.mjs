@@ -284,6 +284,10 @@ function readLocalCheckpoints(paths, folderName) {
   return [];
 }
 
+export function listPendingCheckpoints(paths, folderName) {
+  return readLocalCheckpoints(paths, folderName).filter((c) => c && c.status === "pending");
+}
+
 function writeLocalCheckpoints(paths, folderName, checkpoints) {
   const file = checkpointsPath(paths, folderName);
   writeAtomic(
@@ -438,6 +442,8 @@ export async function decideCheckpoint(paths, meta, cpId, payload = {}, hub = nu
     approvalSource,
     note: String(payload.note || payload.decisionNote || ""),
     edits: payload.edits && typeof payload.edits === "object" ? payload.edits : null,
+    ...(payload.approvalReceipt && typeof payload.approvalReceipt === "object" ? { approvalReceipt: payload.approvalReceipt } : {}),
+    ...(payload.commandId ? { commandId: String(payload.commandId) } : {}),
   };
 
   const result = await runEngine(
@@ -453,7 +459,7 @@ export async function decideCheckpoint(paths, meta, cpId, payload = {}, hub = nu
     applied = parsed?.applied || null;
   } else if (!shouldFallback(result)) {
     const msg = String(result.stderr || result.stdout || "Checkpoint decision refused.").trim().split(/\r?\n/)[0];
-    const status = /not found/i.test(msg) ? 404 : /role|approval/i.test(msg) ? 403 : 422;
+    const status = /not found/i.test(msg) ? 404 : /role|approval|receipt|signed/i.test(msg) ? 403 : 422;
     throw Object.assign(new Error(msg), { statusCode: status, code: "ECHECKPOINT" });
   }
 
