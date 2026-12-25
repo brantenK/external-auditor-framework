@@ -2582,9 +2582,9 @@ def apply_app_command(command: dict, *, role=None, approval_source=None, approva
     materiality_confirmation = action == "sync" and isinstance(changes, dict) and changes.get("materialityConfirmedBy")
     principal = None
     if signed_required and (action in APP_ROLES or materiality_confirmation):
-        from approval_receipts import verify_receipt
         if not registry.is_file():
             raise ValueError("Signed approvals are required, but the approval identity registry is unavailable.")
+        from approval_receipts import verify_receipt
         role, approval_source, principal = verify_receipt(load_json(registry, {}), approval_receipt, digest(command))
     if action in APP_ROLES:
         require_role(action, role, approval_source)
