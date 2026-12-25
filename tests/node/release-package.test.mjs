@@ -50,6 +50,7 @@ test("release build is self-contained and its bundled doctor and demo work", () 
     const files = new Set((manifest.files || []).map((entry) => entry.path));
     const required = [
       "package.json",
+      "pyproject.toml",
       "requirements.txt",
       "CHANGELOG.md",
       "SECURITY.md",

@@ -51,7 +51,7 @@ import {
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RELEASE_DIR = path.resolve(HERE, "..");
-const SERVER_INFO = { name: "external-auditor-mcp", version: "1.0.0" };
+const SERVER_INFO = { name: "external-auditor-mcp", version: "1.1.0" };
 const PROTOCOL_VERSION = "2024-11-05";
 
 async function loadAreaBridge() {
