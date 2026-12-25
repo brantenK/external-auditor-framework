@@ -4,7 +4,7 @@ Thank you for helping improve External Auditor Framework!
 
 ## Before You Start
 
-1. Read the [Code of Conduct](CODE_OF_CONDUCT.md) and [LICENSE](LICENSE) (PolyForm Shield License 1.0.0).
+1. Read the [Code of Conduct](CODE_OF_CONDUCT.md) and [LICENSE](LICENSE) (GNU AGPLv3). For commercial licensing from Branten Solutions, see [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md).
 2. Open an issue before large architectural changes so design, audit-methodology safety, and cross-platform impact can be discussed first.
 
 ## Local Development Setup

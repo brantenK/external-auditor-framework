@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://github.com/brantenK/external-auditor-framework/actions/workflows/ci.yml"><img src="https://github.com/brantenK/external-auditor-framework/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status on main"></a>
   <a href="https://github.com/brantenK/external-auditor-framework/releases/latest"><img src="https://img.shields.io/github/v/release/brantenK/external-auditor-framework" alt="Latest GitHub release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-PolyForm%20Shield%201.0.0-2f5d50" alt="License: PolyForm Shield 1.0.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-2f5d50" alt="License: AGPL-3.0"></a>
 </p>
 
 ---
@@ -287,9 +287,10 @@ Canonical live event stream: `<dataRoot>/_engine/live.ndjson`.
 
 ## License & disclaimer
 
-External Auditor Framework is **public and source-available** under the **[PolyForm Shield License 1.0.0](LICENSE)** (`LicenseRef-PolyForm-Shield-1.0.0`), not an OSI-approved open-source license.
+External Auditor Framework is **dual-licensed**.
 
-In plain English: you are free to **use, study, modify, and self-host** External Auditor Framework for auditing, internal firm workflows, learning, and any non-competing purpose. You may **not** use the software to provide a product or service that competes with External Auditor Framework or its licensor. See [LICENSE](LICENSE) for the complete authoritative terms.
+- **Open source — [GNU Affero General Public License v3.0 (AGPLv3)](LICENSE)** (`AGPL-3.0-only`): you are free to **use, study, fork, and modify** External Auditor Framework. Any forks or modifications that you distribute or make available to users over a network must also be released as open source under AGPLv3. See [LICENSE](LICENSE) for the complete authoritative terms.
+- **Commercial licensing — Branten Solutions**: audit firms and organizations that want to use or modify External Auditor Framework commercially without the AGPLv3 copyleft obligations, keep private modifications, or need firm deployment, custom workflows, or support can obtain a commercial license from **Branten Solutions (Pty) Ltd**. See [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md) or contact [info@brantensolutions.co.za](mailto:info@brantensolutions.co.za) (<https://brantensolutions.co.za>).
 
 > [!IMPORTANT]
 > **Professional Audit Responsibility Disclaimer**
