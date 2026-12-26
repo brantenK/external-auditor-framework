@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 
@@ -507,6 +508,94 @@ class EngineCoreTests(unittest.TestCase):
         # Confirm hardcoded legacy initials prefix is NOT required anywhere in audit_engine.py
         src = (ENGINE_DIR / "audit_engine.py").read_text(encoding="utf-8")
         self.assertNotIn("B" + "K - Being entry", src)
+
+
+    def test_normalize_fy_and_init_engagement(self):
+        self.assertEqual(ae.normalize_fy("2026"), "2026")
+        self.assertEqual(ae.normalize_fy("FY2026"), "2026")
+        self.assertEqual(ae.normalize_fy("fy2026"), "2026")
+        self.assertEqual(ae.normalize_fy("FY 2026"), "2026")
+        self.assertEqual(ae.normalize_fy("FY-2026"), "2026")
+        for bad in ("", "26", "FY26", "20267", "FYABCD", "not-a-year"):
+            with self.assertRaises(ValueError, msg=f"expected invalid fy to fail: {bad!r}"):
+                ae.normalize_fy(bad)
+
+        args = types.SimpleNamespace(
+            client_name="FY Normalize Co",
+            short_name="FYNormCo",
+            fy="FY2026",
+            year_end="2026-12-31",
+            framework="IFRS for SMEs",
+            currency="ZAR",
+            reference_scheme="caseware",
+            jurisdiction_profile="",
+            reviewer="",
+            caseware_path="",
+            om="",
+            pm="",
+            ct="",
+            py_notes="",
+        )
+        ae.use_root(self.root)
+        eng = ae.init_engagement(args)
+        self.assertEqual(eng["fy"], "2026")
+        self.assertEqual(eng["folderName"], "FYNormCo FY2026")
+
+    def test_subledger_age_analysis_csv_and_xlsx(self):
+        _, child = _init_apex(self.root, short="AgeTestCo", fy="2026")
+        examples_dir = REPO_ROOT / "examples" / "apex-widgets-full-fy2026"
+        cust_csv = examples_dir / "customer-age-analysis.csv"
+        supp_csv = examples_dir / "supplier-age-analysis.csv"
+
+        # Customer age analysis CSV commits cleanly, skips Total row, captures aging buckets
+        res_cust = ae.stage_import(child.name, str(cust_csv), kind="subledger", period="FY2026", currency="USD", commit=True)
+        self.assertTrue(res_cust["ok"])
+        self.assertTrue(res_cust["committed"])
+        self.assertEqual(res_cust["rowCount"], 18)
+        self.assertTrue(all(r["rowType"] == "age_analysis" for r in res_cust["rows"]))
+        self.assertTrue(all(r["subledgerType"] == "age_analysis_debtors" for r in res_cust["rows"]))
+        self.assertFalse(any(r["accountName"].casefold() == "total" for r in res_cust["rows"]))
+        first_cust = res_cust["rows"][0]
+        self.assertEqual(first_cust["accountName"], "Alder Industrial Systems Ltd")
+        self.assertEqual(first_cust["current"], 32400.0)
+        self.assertEqual(first_cust["days30"], 14200.0)
+        self.assertEqual(first_cust["balance"], 46600.0)
+
+        # Supplier age analysis CSV also commits cleanly in the same period without false overlap conflict
+        res_supp = ae.stage_import(child.name, str(supp_csv), kind="subledger", period="FY2026", currency="USD", commit=True)
+        self.assertTrue(res_supp["ok"])
+        self.assertTrue(res_supp["committed"])
+        self.assertEqual(res_supp["rowCount"], 14)
+        self.assertTrue(all(r["subledgerType"] == "age_analysis_creditors" for r in res_supp["rows"]))
+
+        # XLSX age analysis workbook imports cleanly
+        from openpyxl import Workbook
+        xlsx_path = self.root / "custom-age-analysis.xlsx"
+        wb = Workbook()
+        ws = wb.active
+        ws.append(["Synthetic Co — Age Analysis (as at 31 Dec 2026)"])
+        ws.append(["Counterparty", "Current", "30 days", "60 days", "90 days", "120+ days", "Total", "Recast"])
+        ws.append(["Alpha Buyer", 1000.00, 500.00, 250.00, 0.00, 100.00, 1850.00, 0.00])
+        ws.append(["Beta Buyer", 2000.00, 0.00, 0.00, 0.00, 0.00, 2000.00, 0.00])
+        ws.append(["Total", 3000.00, 500.00, 250.00, 0.00, 100.00, 3850.00, 0.00])
+        wb.save(xlsx_path)
+        res_xlsx = ae.stage_import(child.name, str(xlsx_path), kind="subledger", period="FY2026", currency="USD", commit=True)
+        self.assertTrue(res_xlsx["ok"])
+        self.assertEqual(res_xlsx["rowCount"], 2)
+        self.assertEqual(res_xlsx["rows"][0]["days120"], 100.0)
+        self.assertEqual(res_xlsx["rows"][0]["balance"], 1850.0)
+
+        # GL-style subledger still imports cleanly alongside age analyses
+        gl_sub_csv = self.root / "gl-subledger.csv"
+        gl_sub_csv.write_text(
+            "accountCode,accountName,date,reference,debit,credit\n"
+            "1200,Trade Receivables,2026-06-15,INV-100,1500.00,0.00\n",
+            encoding="utf-8",
+        )
+        res_gl_sub = ae.stage_import(child.name, str(gl_sub_csv), kind="subledger", period="FY2026", currency="USD", commit=True)
+        self.assertTrue(res_gl_sub["ok"])
+        self.assertEqual(res_gl_sub["rowCount"], 1)
+        self.assertEqual(res_gl_sub["rows"][0]["rowType"], "transaction")
 
 
 if __name__ == "__main__":

@@ -637,3 +637,302 @@ test("MCP guardrails enforce expectedRev optimistic concurrency, pauseRequested,
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("MCP v1.1.1 fixes: FY2026 normalization, age-analysis subledger, propose_journal, and pure-MCP closeout to seal", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "eaf-mcp-v111-"));
+  const port = await getFreePort();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const serverProc = spawn(process.execPath, [SERVER], {
+    cwd: REPO_ROOT,
+    env: { ...process.env, EAF_DATA: tmp, EAF_PORT: String(port), EAF_NO_BROWSER: "1" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const mcp = new McpClient(tmp);
+  try {
+    await waitForHealth(baseUrl);
+    await mcp.request("initialize", { protocolVersion: "2024-11-05", clientInfo: { name: "v111-test", version: "1.1.1" } });
+
+    const currentRev = async (engId) => {
+      const r = await mcp.callTool("get_engagement", { engagementId: engId });
+      assert.equal(r.isError, false);
+      return r.parsed.revision;
+    };
+
+    // Fix 4: create_engagement accepts "FY2026" and normalizes to "2026"
+    const created = await mcp.callTool("create_engagement", {
+      clientName: "Seal Ready Corp",
+      shortName: "SealReady",
+      fy: "FY2026",
+      yearEnd: "2026-12-31",
+      framework: "IFRS for SMEs",
+      referenceScheme: "caseware",
+      reviewer: "Jane Reviewer",
+    });
+    assert.equal(created.isError, false, "create_engagement(FY2026) failed: " + JSON.stringify(created.parsed));
+    assert.equal(created.parsed.fy, "2026");
+    const engId = created.parsed.id;
+
+    // Import TB + GL
+    const tbFile = path.join(tmp, "tb.csv");
+    fs.writeFileSync(tbFile, "accountCode,accountName,debit,credit\n1200,Trade Receivables,10000.00,0.00\n4000,Revenue,0.00,10000.00\n");
+    const glFile = path.join(tmp, "gl.csv");
+    fs.writeFileSync(
+      glFile,
+      "accountCode,accountName,date,reference,description,debit,credit\n" +
+      "1200,Trade Receivables,2026-06-30,INV-1,Sale,10000.00,0.00\n" +
+      "4000,Revenue,2026-06-30,INV-1,Sale,0.00,10000.00\n",
+    );
+    const tbImp = await mcp.callTool("import_dataset", {
+      engagementId: engId, kind: "tb", filePath: tbFile, period: "FY2026", currency: "USD", commit: true, expectedRev: await currentRev(engId),
+    });
+    assert.equal(tbImp.isError, false, "tb import failed: " + JSON.stringify(tbImp.parsed));
+    const glImp = await mcp.callTool("import_dataset", {
+      engagementId: engId, kind: "gl", filePath: glFile, period: "FY2026", currency: "USD", commit: true, expectedRev: await currentRev(engId),
+    });
+    assert.equal(glImp.isError, false, "gl import failed: " + JSON.stringify(glImp.parsed));
+
+    // Fix 3: import_dataset(kind="subledger") accepts customer & supplier age-analysis CSVs for same FY2026
+    const custAgeFile = path.join(REPO_ROOT, "examples", "apex-widgets-full-fy2026", "customer-age-analysis.csv");
+    const suppAgeFile = path.join(REPO_ROOT, "examples", "apex-widgets-full-fy2026", "supplier-age-analysis.csv");
+    const custImp = await mcp.callTool("import_dataset", {
+      engagementId: engId, kind: "subledger", filePath: custAgeFile, period: "FY2026", currency: "USD", commit: true, expectedRev: await currentRev(engId),
+    });
+    assert.equal(custImp.isError, false, "customer age analysis failed: " + JSON.stringify(custImp.parsed));
+    assert.equal(custImp.parsed.rowCount, 18);
+
+    const suppImp = await mcp.callTool("import_dataset", {
+      engagementId: engId, kind: "subledger", filePath: suppAgeFile, period: "FY2026", currency: "USD", commit: true, expectedRev: await currentRev(engId),
+    });
+    assert.equal(suppImp.isError, false, "supplier age analysis failed: " + JSON.stringify(suppImp.parsed));
+    assert.equal(suppImp.parsed.rowCount, 14);
+
+    // Upload & index evidence file
+    const evFile = path.join(tmp, "ar-confirm.txt");
+    fs.writeFileSync(evFile, "AR confirmation evidence for Seal Ready Corp FY2026");
+    const evUp = await mcp.callTool("upload_and_index_evidence", {
+      engagementId: engId, ref: "ar-confirm.txt", sourcePath: evFile, section: "430", type: "Confirmation", description: "AR confirmation", expectedRev: await currentRev(engId),
+    });
+    assert.equal(evUp.isError, false, "evidence upload failed: " + JSON.stringify(evUp.parsed));
+    const evRef = "ar-confirm";
+
+    // Propose materiality + human partner approval
+    const matProp = await mcp.callTool("propose_materiality", {
+      engagementId: engId, om: 5000, pm: 3750, ct: 250, basis: "5% of revenue", expectedRev: await currentRev(engId),
+    });
+    assert.equal(matProp.isError, false, "propose_materiality failed: " + JSON.stringify(matProp.parsed));
+    const cpId = matProp.parsed.checkpoint.id;
+    const decideRes = await fetch(
+      baseUrl + "/api/engagements/" + encodeURIComponent(engId) + "/checkpoints/" + encodeURIComponent(cpId) + "/decide",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-EAF-Confirm-Role": "true" },
+        body: JSON.stringify({ decision: "approved", role: "partner", actor: "Human Partner", approvalSource: "Partner review", confirmed: true }),
+      },
+    );
+    assert.equal(decideRes.status, 200, "partner decide failed: " + await decideRes.text());
+
+    // Complete planning via MCP
+    const planUp = await mcp.callTool("update_planning", {
+      engagementId: engId,
+      expectedRev: await currentRev(engId),
+      planning: {
+        acceptance: {
+          "AC-01": { status: "Done", note: "Client integrity checked" },
+          "AC-02": { status: "Done", note: "Competence confirmed" },
+          "AC-03": { status: "Done", note: "Independence confirmed" },
+          "AC-04": { status: "Done", note: "Engagement letter signed" },
+          "AC-05": { status: "Done", note: "Preconditions confirmed" },
+          "AC-06": { status: "Done", note: "Partner acceptance recorded" },
+        },
+        engagementProfile: {
+          engagementType: "External audit",
+          mandate: "Statutory FY2026 audit",
+          continuanceOrAcceptance: "Accepted",
+          teamResponsibilities: "Preparer + Reviewer + Partner",
+          timetable: "FY2026 Q1",
+          approvalEvidence: evRef,
+        },
+        independence: {
+          threats: {},
+          confirmed: "Independent — no threats",
+          safeguards: "Annual independence declarations signed",
+        },
+        risks: [
+          {
+            id: "RSK-1",
+            section: "430",
+            assertion: "Existence",
+            rating: "High",
+            description: "Receivables existence risk",
+            response: "Confirm balances and test subsequent receipts",
+            procedureRef: "PROC-430-1",
+          },
+        ],
+      },
+    });
+    assert.equal(planUp.isError, false, "update_planning failed: " + JSON.stringify(planUp.parsed));
+
+    // Reconcile TB-GL
+    const recon = await mcp.callTool("reconcile_tb_gl", {
+      engagementId: engId, expectedRev: await currentRev(engId), save: true,
+    });
+    assert.equal(recon.isError, false, "reconcile_tb_gl failed: " + JSON.stringify(recon.parsed));
+
+    // Fix 2: Populate full section coverage via update_schedule (assertions, procedures, leadSheet accounts & conclusion)
+    const schedUp = await mcp.callTool("update_schedule", {
+      engagementId: engId,
+      areaId: "A05",
+      code: "430",
+      name: "Trade Receivables",
+      scheduleRef: "A05.01",
+      payload: { rows: [{ debtor: "Customer A", balance: 10000 }] },
+      status: "COMPLETE",
+      conclusion: "Trade receivables existence and valuation verified to confirmation evidence.",
+      assertions: ["Existence"],
+      procedures: [
+        {
+          id: "PROC-430-1",
+          ref: "PROC-430-1",
+          assertionId: "Existence",
+          active: true,
+          status: "Tested",
+          evidenceRef: evRef,
+        },
+      ],
+      accounts: [{ code: "1200", name: "Trade Receivables", balance: 10000 }],
+      leadSheetConclusion: "Trade receivables are fairly stated at R10,000.",
+      expectedRev: await currentRev(engId),
+    });
+    assert.equal(schedUp.isError, false, "update_schedule failed: " + JSON.stringify(schedUp.parsed));
+
+    // Fix 1: propose_journal succeeds both with explicit assertion/owner/basis and with defaults
+    const jnlExplicit = await mcp.callTool("propose_journal", {
+      engagementId: engId,
+      type: "AUD",
+      drAccount: "6100",
+      drStmt: "IS",
+      crAccount: "1200",
+      crStmt: "BS",
+      amount: 500,
+      assertion: "Valuation",
+      owner: "AI Preparer",
+      basis: "WP 430.1 ECL provision assessment",
+      description: "Provision for doubtful receivables",
+      expectedRev: await currentRev(engId),
+    });
+    assert.equal(jnlExplicit.isError, false, "propose_journal explicit failed: " + JSON.stringify(jnlExplicit.parsed));
+    assert.equal(jnlExplicit.parsed.journal.assertion, "Valuation");
+
+    const jnlDefaults = await mcp.callTool("propose_journal", {
+      engagementId: engId,
+      type: "RCL",
+      drAccount: "1200",
+      crAccount: "1210",
+      amount: 100,
+      description: "Reclassify credit balance debtor",
+      expectedRev: await currentRev(engId),
+    });
+    assert.equal(jnlDefaults.isError, false, "propose_journal defaults failed: " + JSON.stringify(jnlDefaults.parsed));
+    assert.ok(jnlDefaults.parsed.journal.assertion);
+    assert.ok(jnlDefaults.parsed.journal.owner);
+    assert.ok(jnlDefaults.parsed.journal.basis);
+
+    // Update completion via MCP
+    const compUp = await mcp.callTool("update_completion", {
+      engagementId: engId,
+      expectedRev: await currentRev(engId),
+      completion: {
+        events: [],
+        related: [],
+        representations: {
+          "RP-01": { status: "Obtained", reference: evRef },
+          "RP-02": { status: "Obtained", reference: evRef },
+          "RP-03": { status: "Obtained", reference: evRef },
+          "RP-04": { status: "Obtained", reference: evRef },
+          "RP-05": { status: "Obtained", reference: evRef },
+          "RP-06": { status: "Obtained", reference: evRef },
+        },
+        afsTieOut: {
+          adjustedTbTotal: 10000,
+          statementTotal: 10000,
+          notesTotal: 10000,
+          variance: 0,
+          comparativesAgreed: true,
+          cashFlowAgreed: true,
+          sourceRef: evRef,
+        },
+        goingConcern: {
+          conclusion: "No material uncertainty",
+          period: "12 months from AFS approval date",
+          evidence: evRef,
+        },
+        reporting: {
+          afsDate: "2026-12-31",
+          checklist: { "0": true, "1": true, "2": true, "3": true, "4": true, "5": true },
+          opinion: "Unmodified",
+          opinionBasis: "Sufficient appropriate audit evidence obtained across all scoped areas.",
+          opinionBy: "Human Partner",
+          opinionDate: "2026-12-31",
+        },
+      },
+    });
+    assert.equal(compUp.isError, false, "update_completion failed: " + JSON.stringify(compUp.parsed));
+
+    // Verify closeout readiness has ZERO blockers
+    const readiness = await mcp.callTool("get_closeout_readiness", { engagementId: engId });
+    assert.equal(readiness.isError, false, "get_closeout_readiness failed: " + JSON.stringify(readiness.parsed));
+    assert.equal(readiness.parsed.ready, true, "not ready: " + JSON.stringify(readiness.parsed));
+    assert.equal(readiness.parsed.planning.length, 0, "planning: " + JSON.stringify(readiness.parsed.planning));
+    assert.equal(readiness.parsed.coverage.length, 0, "coverage: " + JSON.stringify(readiness.parsed.coverage));
+    assert.equal(readiness.parsed.completion.length, 0, "completion: " + JSON.stringify(readiness.parsed.completion));
+
+    // Complete human review & seal (prepared -> checklist -> reviewed -> final -> seal)
+    let cmdSeq = 1;
+    const sendCmd = async (role, by, command, approvalSource = "") => {
+      const cmdId = "CMD-" + String(Date.now()) + "-" + String(cmdSeq++).padStart(4, "0");
+      const res = await fetch(baseUrl + "/api/engagements/" + encodeURIComponent(engId) + "/command", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-EAF-Confirm-Role": "true" },
+        body: JSON.stringify({
+          role,
+          by,
+          expectedRev: await currentRev(engId),
+          ...(approvalSource ? { approvalSource } : {}),
+          command: { id: cmdId, ...command },
+        }),
+      });
+      const body = await res.json();
+      assert.equal(res.status, 200, "cmd " + command.action + " failed (" + res.status + "): " + JSON.stringify(body));
+      return body;
+    };
+
+    await sendCmd("preparer", "AI Preparer", { action: "prepared", actor: "AI Preparer", reference: "WP-430", note: "All workpapers prepared" }, "Preparer sign-off");
+    for (let i = 1; i <= 14; i++) {
+      const itemId = "SR-" + String(i).padStart(2, "0");
+      await sendCmd(
+        "reviewer",
+        "Jane Reviewer",
+        { action: "check", actor: "Jane Reviewer", item: itemId, result: "Passed", note: "Verified", reference: "WP-430", checkRef: "05_Evidence/ar-confirm.txt" },
+        "Senior reviewer checklist pass",
+      );
+    }
+    await sendCmd("reviewer", "Jane Reviewer", { action: "reviewed", actor: "Jane Reviewer", reference: "WP-430", note: "Senior review complete" }, "Senior reviewer sign-off");
+    await sendCmd("partner", "Human Partner", { action: "final", actor: "Human Partner", reference: "WP-430", note: "Partner final sign-off" }, "Partner final sign-off");
+    await sendCmd("partner", "Human Partner", { action: "seal", actor: "Human Partner", reference: "WP-430", note: "Final FY2026 seal" }, "Partner seal");
+
+    // Confirm engagement is sealed and rejects further MCP mutation
+    const sealedEng = await mcp.callTool("get_engagement", { engagementId: engId });
+    assert.equal(sealedEng.parsed.sealed, true);
+    const blockedAfterSeal = await mcp.callTool("update_planning", {
+      engagementId: engId,
+      expectedRev: sealedEng.parsed.revision,
+      planning: { strategy: "Must be rejected after seal" },
+    });
+    assert.equal(blockedAfterSeal.isError, true);
+  } finally {
+    mcp.close();
+    serverProc.kill("SIGTERM");
+    await new Promise((r) => serverProc.once("exit", r));
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

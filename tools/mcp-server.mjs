@@ -51,7 +51,7 @@ import {
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RELEASE_DIR = path.resolve(HERE, "..");
-const SERVER_INFO = { name: "external-auditor-mcp", version: "1.1.0" };
+const SERVER_INFO = { name: "external-auditor-mcp", version: "1.1.1" };
 const PROTOCOL_VERSION = "2024-11-05";
 
 async function loadAreaBridge() {
@@ -355,7 +355,7 @@ export const MCP_TOOLS = [
       properties: {
         clientName: { type: "string" },
         shortName: { type: "string" },
-        fy: { type: "string" },
+        fy: { type: "string", description: "4-digit financial year (e.g. 2026 or FY2026)" },
         yearEnd: { type: "string" },
         framework: { type: "string" },
         referenceScheme: { type: "string", enum: ["caseware", "international"] },
@@ -577,21 +577,37 @@ export const MCP_TOOLS = [
   },
   {
     name: "update_schedule",
-    description: "Save working-paper schedule rows/notes into an engagement section and evaluate its calculator.",
+    description:
+      "Save working-paper schedule rows/notes and/or section coverage (assertions, procedures, leadSheet accounts/conclusion) into an engagement section and evaluate its calculator.",
     inputSchema: {
       type: "object",
       properties: {
         engagementId: { type: "string" },
         areaId: { type: "string" },
+        code: { type: "string", description: "Optional section code (defaults to areaId; e.g. 430 or A03)" },
+        name: { type: "string" },
         scheduleRef: { type: "string" },
         payload: { type: "object" },
         status: { type: "string" },
         conclusion: { type: "string" },
+        mode: { type: "string", enum: ["lead", "linked", "file-wide"] },
+        scoped: { type: "boolean" },
+        linkedTo: { type: "string" },
+        assertions: { type: "array", items: { type: "string" } },
+        procedures: { type: "array", items: { type: "object" } },
+        leadSheet: { type: "object" },
+        accounts: { type: "array", items: { type: "object" } },
+        leadSheetConclusion: { type: "string" },
+        notes: { type: "string" },
+        scopeNote: { type: "string" },
+        rationale: { type: "string" },
+        dormantTemplate: { type: "boolean" },
+        documentedZeroScope: { type: "boolean" },
         expectedRev: { type: "string" },
         actor: { type: "string" },
         agentRunId: { type: "string" },
       },
-      required: ["engagementId", "areaId", "scheduleRef", "payload", "expectedRev"],
+      required: ["engagementId", "areaId", "expectedRev"],
     },
   },
   {
@@ -644,10 +660,15 @@ export const MCP_TOOLS = [
         engagementId: { type: "string" },
         type: { type: "string", enum: ["OVR", "RCL", "AUD"] },
         drAccount: { type: "string" },
-        drStmt: { type: "string" },
+        drStmt: { type: "string", description: "Debit statement (e.g. BS or IS/P&L)" },
         crAccount: { type: "string" },
-        crStmt: { type: "string" },
+        crStmt: { type: "string", description: "Credit statement (e.g. BS or IS/P&L)" },
         amount: { type: ["number", "string"] },
+        drAmount: { type: ["number", "string"] },
+        crAmount: { type: ["number", "string"] },
+        assertion: { type: "string", description: "Audit assertion (e.g. Completeness, Valuation, Accuracy)" },
+        owner: { type: "string", description: "Preparer/owner responsible for the journal proposal" },
+        basis: { type: "string", description: "Audit basis or working-paper reference supporting the entry" },
         description: { type: "string" },
         expectedRev: { type: "string" },
         actor: { type: "string" },
@@ -1319,51 +1340,116 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
       const { model, meta } = safeEngagement(paths, args.engagementId);
       engagementId = meta.id;
       const eng = fullEngagement(model, meta.id);
-      const bridge = await loadAreaBridge();
+      const hasScheduleUpdate = Boolean(args.scheduleRef && String(args.scheduleRef).trim());
+      const hasSectionCoverageUpdate = [
+        "code", "name", "mode", "scoped", "linkedTo", "assertions", "procedures",
+        "leadSheet", "accounts", "leadSheetConclusion", "notes", "scopeNote",
+        "rationale", "dormantTemplate", "documentedZeroScope", "status", "conclusion",
+      ].some((k) => args[k] !== undefined);
+      if (!hasScheduleUpdate && !hasSectionCoverageUpdate) {
+        throw new Error("Provide scheduleRef/payload or section coverage fields (assertions, procedures, leadSheet, etc.).");
+      }
       let calcResult = null;
-      if (!bridge.__error && typeof bridge.evaluateAreaSchedule === "function") {
-        try {
-          calcResult = bridge.evaluateAreaSchedule(args.scheduleRef, args.payload, {
-            engagement: eng,
-            materiality: eng.materiality,
-            currencySymbol: eng.currencySymbol || "$",
-          });
-        } catch (err) {
-          calcResult = { status: "error", blockers: [String(err.message || err)], warnings: [] };
+      if (hasScheduleUpdate) {
+        const bridge = await loadAreaBridge();
+        if (!bridge.__error && typeof bridge.evaluateAreaSchedule === "function") {
+          try {
+            calcResult = bridge.evaluateAreaSchedule(args.scheduleRef, args.payload || {}, {
+              engagement: eng,
+              materiality: eng.materiality,
+              currencySymbol: eng.currencySymbol || "$",
+            });
+          } catch (err) {
+            calcResult = { status: "error", blockers: [String(err.message || err)], warnings: [] };
+          }
         }
       }
       const sections = Array.isArray(eng.sections) ? eng.sections.map((s) => ({ ...s })) : [];
-      let idx = sections.findIndex(
-        (s) => String(s.areaId || s.code || s.id).toLowerCase() === String(args.areaId).toLowerCase(),
+      const targetKeys = new Set(
+        [args.areaId, args.code]
+          .filter((v) => v !== undefined && String(v).trim() !== "")
+          .map((v) => String(v).trim().toLowerCase()),
       );
+      let idx = sections.findIndex((s) =>
+        [s.code, s.areaId, s.id].some((v) => v !== undefined && targetKeys.has(String(v).trim().toLowerCase())),
+      );
+      const resolvedCode = String(args.code || args.areaId).trim();
       if (idx === -1) {
         sections.push({
-          id: `sec-${args.areaId}-${randomUUID().slice(0, 6)}`,
-          code: String(args.areaId),
+          id: `sec-${resolvedCode}-${randomUUID().slice(0, 6)}`,
+          code: resolvedCode,
           areaId: String(args.areaId),
-          name: String(args.areaId),
+          name: String(args.name || args.areaId),
           status: args.status || "IN PROGRESS",
+          assertions: [],
           schedules: {},
           procedures: [],
+          leadSheet: { accounts: [], schedules: {}, conclusion: "" },
         });
         idx = sections.length - 1;
       }
-      const existingSchedules = sections[idx].schedules && typeof sections[idx].schedules === "object"
-        ? { ...sections[idx].schedules }
+      const currentSection = sections[idx];
+      const nowIso = new Date().toISOString();
+      const existingSchedules = currentSection.schedules && typeof currentSection.schedules === "object"
+        ? { ...currentSection.schedules }
         : {};
-      existingSchedules[args.scheduleRef] = {
-        ...args.payload,
-        updatedAt: new Date().toISOString(),
-        updatedBy: actor,
-        ...(args.status ? { status: args.status } : {}),
-        ...(args.conclusion ? { conclusion: args.conclusion } : {}),
-        ...(calcResult ? { calculatorResult: calcResult } : {}),
+      const existingLeadSheet = currentSection.leadSheet && typeof currentSection.leadSheet === "object"
+        ? { ...currentSection.leadSheet }
+        : {};
+      const incomingLeadSheet = args.leadSheet && typeof args.leadSheet === "object" ? args.leadSheet : {};
+      const mergedLeadSchedules = {
+        ...(existingLeadSheet.schedules && typeof existingLeadSheet.schedules === "object" ? existingLeadSheet.schedules : {}),
+        ...(incomingLeadSheet.schedules && typeof incomingLeadSheet.schedules === "object" ? incomingLeadSheet.schedules : {}),
       };
+      if (hasScheduleUpdate) {
+        const scheduleRecord = {
+          ...(args.payload && typeof args.payload === "object" ? args.payload : {}),
+          updatedAt: nowIso,
+          updatedBy: actor,
+          ...(args.status ? { status: args.status } : {}),
+          ...(args.conclusion ? { conclusion: args.conclusion } : {}),
+          ...(calcResult ? { calculatorResult: calcResult } : {}),
+        };
+        existingSchedules[args.scheduleRef] = scheduleRecord;
+        mergedLeadSchedules[args.scheduleRef] = scheduleRecord;
+      }
+      const mergedLeadSheet = {
+        ...existingLeadSheet,
+        ...incomingLeadSheet,
+        schedules: mergedLeadSchedules,
+      };
+      if (Array.isArray(args.accounts)) mergedLeadSheet.accounts = args.accounts;
+      if (typeof args.leadSheetConclusion === "string") {
+        mergedLeadSheet.conclusion = args.leadSheetConclusion;
+      } else if (
+        typeof args.conclusion === "string" &&
+        args.conclusion.trim() &&
+        !String(mergedLeadSheet.conclusion || "").trim()
+      ) {
+        mergedLeadSheet.conclusion = args.conclusion;
+      }
+      if (typeof args.mode === "string") mergedLeadSheet.mode = args.mode;
+      if (typeof args.linkedTo === "string") mergedLeadSheet.linkedTo = args.linkedTo;
+      if (typeof args.scopeNote === "string") mergedLeadSheet.scopeNote = args.scopeNote;
+
       sections[idx] = {
-        ...sections[idx],
+        ...currentSection,
+        ...(args.code !== undefined ? { code: String(args.code) } : {}),
+        ...(args.name !== undefined ? { name: String(args.name) } : {}),
+        ...(args.mode !== undefined ? { mode: String(args.mode) } : {}),
+        ...(typeof args.scoped === "boolean" ? { scoped: args.scoped } : {}),
+        ...(args.linkedTo !== undefined ? { linkedTo: String(args.linkedTo) } : {}),
+        ...(Array.isArray(args.assertions) ? { assertions: args.assertions } : {}),
+        ...(Array.isArray(args.procedures) ? { procedures: args.procedures } : {}),
+        ...(typeof args.notes === "string" ? { notes: args.notes } : {}),
+        ...(typeof args.scopeNote === "string" ? { scopeNote: args.scopeNote } : {}),
+        ...(typeof args.rationale === "string" ? { rationale: args.rationale } : {}),
+        ...(typeof args.dormantTemplate === "boolean" ? { dormantTemplate: args.dormantTemplate } : {}),
+        ...(typeof args.documentedZeroScope === "boolean" ? { documentedZeroScope: args.documentedZeroScope } : {}),
         schedules: existingSchedules,
+        leadSheet: mergedLeadSheet,
         ...(args.status ? { status: args.status } : {}),
-        updatedAt: new Date().toISOString(),
+        updatedAt: nowIso,
       };
       const outcome = await handleCommand(
         paths,
@@ -1378,8 +1464,16 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
         { source: "mcp", enforcePreparerOnly: true, agentRunId },
       );
       if (outcome.error) throwCommandError(outcome);
-      payload = { ...outcome.body, areaId: args.areaId, scheduleRef: args.scheduleRef, calculatorResult: calcResult };
-      summary = `Updated schedule ${args.areaId}/${args.scheduleRef}`;
+      payload = {
+        ...outcome.body,
+        areaId: args.areaId,
+        code: sections[idx].code,
+        scheduleRef: args.scheduleRef || null,
+        calculatorResult: calcResult,
+      };
+      summary = hasScheduleUpdate
+        ? `Updated schedule ${args.areaId}/${args.scheduleRef}`
+        : `Updated section ${sections[idx].code}`;
       break;
     }
 
@@ -1468,15 +1562,21 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
       engagementId = meta.id;
       const eng = fullEngagement(model, meta.id);
       const journals = Array.isArray(eng.journals) ? eng.journals.map((j) => ({ ...j })) : [];
+      const description = String(args.description || "").trim();
       const row = {
         id: nextId("JNL", journals),
         type: String(args.type || "AUD").toUpperCase(),
         drAccount: String(args.drAccount),
-        drStmt: String(args.drStmt || ""),
+        drStmt: String(args.drStmt || "BS").trim() || "BS",
         crAccount: String(args.crAccount),
-        crStmt: String(args.crStmt || ""),
+        crStmt: String(args.crStmt || "BS").trim() || "BS",
         amount: args.amount,
-        description: String(args.description),
+        ...(args.drAmount !== undefined ? { drAmount: args.drAmount } : {}),
+        ...(args.crAmount !== undefined ? { crAmount: args.crAmount } : {}),
+        assertion: String(args.assertion || "Accuracy").trim() || "Accuracy",
+        owner: String(args.owner || actor || "Preparer").trim() || "Preparer",
+        basis: String(args.basis || description || "Proposed via MCP").trim(),
+        description,
         status: "Proposed",
       };
       const outcome = await handleCommand(
