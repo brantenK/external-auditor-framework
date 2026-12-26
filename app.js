@@ -2216,47 +2216,106 @@ let groupActorName = '';
     });
   }
 
+  function wpNormalizeAccountKey(value) {
+    const raw = String(value == null ? "" : value).trim();
+    if (!raw) return "";
+    if (/^\d+$/.test(raw)) return raw.replace(/^0+(?=\d)/, "");
+    return raw.toLowerCase();
+  }
+
+  function wpReconSectionLabel(sec) {
+    const ref = schemeRefForArea(sec.areaId || sec.code) || schemeRefForArea(sec);
+    const label = sec.name || sec.code || "";
+    return ref ? (label && ref !== label ? ref + " · " + label : ref) : label;
+  }
+
   function inferReconSection(r, eng) {
+    const sections = eng && Array.isArray(eng.sections) ? eng.sections.filter((s) => s && typeof s === "object" && s.scoped !== false) : [];
     const raw = String((r && (r.section || r.area)) || "").trim();
     if (raw) {
+      const owner = sections.find((sec) => wpSectionMatchesKey(sec, raw));
+      if (owner) return wpReconSectionLabel(owner);
       const mapped = schemeRefForArea(raw);
       return mapped && mapped !== raw ? mapped + " · " + raw : raw;
     }
-    const code = String((r && (r.accountCode || r.code)) || "").trim();
+    const codeRaw = (r && (r.accountCode != null && r.accountCode !== "" ? r.accountCode : r.code));
+    const code = String(codeRaw == null ? "" : codeRaw).trim();
+    const codeKey = wpNormalizeAccountKey(code);
     const name = String((r && (r.accountName || r.name)) || "").trim().toLowerCase();
-    if (eng && Array.isArray(eng.sections) && code) {
-      for (const sec of eng.sections) {
+    // 1) The engagement's own lead sheet account mapping wins.
+    if (sections.length && codeKey) {
+      for (const sec of sections) {
+        const ls = sec.leadSheet && typeof sec.leadSheet === "object" ? sec.leadSheet : {};
         const rows = [
+          ...(Array.isArray(ls.accounts) ? ls.accounts : []),
           ...(Array.isArray(sec.leadSheetRows) ? sec.leadSheetRows : []),
           ...(Array.isArray(sec.tbRows) ? sec.tbRows : []),
           ...(Array.isArray(sec.accounts) ? sec.accounts : []),
         ];
-        const hit = rows.some((row) => String(row?.accountCode || row?.code || row?.account || "").trim() === code);
-        if (hit) {
-          const ref = schemeRefForArea(sec.areaId || sec.code);
-          return ref ? ref + " · " + (sec.name || sec.code) : (sec.name || sec.code);
-        }
+        const hit = rows.some((row) => {
+          if (row == null) return false;
+          if (typeof row !== "object") return wpNormalizeAccountKey(row) === codeKey;
+          const rc = row.accountCode != null && row.accountCode !== "" ? row.accountCode
+            : row.code != null && row.code !== "" ? row.code
+            : row.account != null && row.account !== "" ? row.account : row.acct;
+          return wpNormalizeAccountKey(rc) === codeKey;
+        });
+        if (hit) return wpReconSectionLabel(sec);
       }
     }
+    // 2) Fallback chart-of-accounts ranges, expressed in this app's CaseWare section codes.
     const numCode = parseInt(code.replace(/[^0-9]/g, ""), 10);
+    const inRange = (lo, hi) => Number.isFinite(numCode) && numCode >= lo && numCode < hi;
     let guessArea = "";
-    if (/cash|bank|petty cash|call deposit|money market/.test(name) || (numCode >= 1000 && numCode < 1100)) guessArea = "BS-10";
-    else if (/receivable|debtor|allowance for credit|doubtful/.test(name) || (numCode >= 1100 && numCode < 1200)) guessArea = "BS-20";
-    else if (/inventory|stock|work in progress|finished goods|raw material/.test(name) || (numCode >= 1200 && numCode < 1300)) guessArea = "BS-30";
-    else if (/prepay|deposit|other receivable|vat input|vat receivable/.test(name) || (numCode >= 1300 && numCode < 1500)) guessArea = "BS-40";
-    else if (/property|plant|equipment|vehicle|machinery|furniture|computer|depreciation|accum.*dep|right-of-use|intangible/.test(name) || (numCode >= 1500 && numCode < 2000)) guessArea = "BS-50";
-    else if (/payable|creditor|trade creditor/.test(name) || (numCode >= 2000 && numCode < 2100)) guessArea = "BS-60";
-    else if (/accrual|provision|leave pay|bonus|payroll|paye|uif|sdl|vat output|vat control|tax payable|income tax/.test(name) || (numCode >= 2100 && numCode < 2500)) guessArea = "BS-70";
-    else if (/loan|borrowing|lease liabilit|instalment sale|debenture|mortgage|overdraft/.test(name) || (numCode >= 2500 && numCode < 3000)) guessArea = "BS-80";
-    else if (/share capital|retained|equity|reserve|dividend/.test(name) || (numCode >= 3000 && numCode < 4000)) guessArea = "BS-90";
-    else if (/revenue|sales|turnover|fee income/.test(name) || (numCode >= 4000 && numCode < 5000)) guessArea = "IS-10";
-    else if (/cost of sales|cost of goods|purchases|direct cost|freight in/.test(name) || (numCode >= 5000 && numCode < 6000)) guessArea = "IS-20";
-    else if (/other income|interest received|interest income|finance income/.test(name) || (numCode >= 7500 && numCode < 8000)) guessArea = "IS-30";
-    else if (/taxation|income tax expense|deferred tax/.test(name) || (numCode >= 8500 && numCode < 9000)) guessArea = "TX-30";
-    else if (/interest paid|finance cost|operating|salary|wage|rent|utility|insurance|repair|admin|expense|audit fee|legal|marketing/.test(name) || (numCode >= 6000 && numCode < 8500)) guessArea = "IS-40";
+    if (/intangible|goodwill|amorti[sz]/.test(name) && !/expense/.test(name)) guessArea = "INT";
+    else if (/inventory|stock|work in progress|finished goods|raw material|obsolescence/.test(name)) guessArea = "INV";
+    else if (/\bvat\b|vat control|vat input|vat output|value added tax/.test(name)) guessArea = "VAT";
+    else if (/cash|\bbank\b|petty cash|call deposit|money market/.test(name) && !/borrow|loan|interest|financ/.test(name)) guessArea = "420";
+    else if (/other income|interest received|interest income|finance income/.test(name)) guessArea = "OI";
+    else if (/finance cost|interest paid|interest expense/.test(name)) guessArea = "FC";
+    else if (/cost of sales|cost of goods|purchases|direct cost|freight in/.test(name)) guessArea = "720";
+    else if (/loan|borrowing|lease liabilit|instalment sale|debenture|mortgage/.test(name)) guessArea = "550";
+    else if (/prepay|deposit|other receivable|receivable|debtor|allowance for credit|doubtful/.test(name)) guessArea = "430";
+    else if (/property|plant|equipment|vehicle|machinery|furniture|computer|accum.*dep|right-of-use/.test(name)) guessArea = "305";
+    else if (/share capital|stated capital/.test(name)) guessArea = "805";
+    else if (/retained|reserve|dividend/.test(name)) guessArea = "810";
+    else if (/deferred tax/.test(name)) guessArea = "395";
+    else if (/income tax expense|taxation expense|tax expense/.test(name)) guessArea = "795";
+    else if (/tax payable|income tax|provisional tax|taxation/.test(name)) guessArea = "695";
+    else if (/payable|creditor|accrual|provision|leave pay|payroll liab|paye|uif|sdl/.test(name)) guessArea = "630";
+    else if (/revenue|sales|turnover|fee income/.test(name)) guessArea = "700";
+    else if (/salar|wage|payroll|employee cost|staff cost/.test(name)) guessArea = "65";
+    else if (/operating|rent|utility|insurance|repair|admin|expense|audit fee|legal|marketing|depreciation|freight/.test(name)) guessArea = "750";
+    else if (inRange(1000, 1100)) guessArea = "420";
+    else if (inRange(1100, 1200)) guessArea = "430";
+    else if (inRange(1200, 1300)) guessArea = "INV";
+    else if (inRange(1300, 1500)) guessArea = "430";
+    else if (inRange(1500, 1600)) guessArea = "305";
+    else if (inRange(1600, 1700)) guessArea = "INT";
+    else if (inRange(1700, 2000)) guessArea = "305";
+    else if (inRange(2000, 2100)) guessArea = "630";
+    else if (inRange(2100, 2110)) guessArea = "VAT";
+    else if (inRange(2110, 2200)) guessArea = "630";
+    else if (inRange(2200, 2300)) guessArea = "695";
+    else if (inRange(2300, 2500)) guessArea = "630";
+    else if (inRange(2500, 3000)) guessArea = "550";
+    else if (inRange(3000, 3100)) guessArea = "805";
+    else if (inRange(3100, 4000)) guessArea = "810";
+    else if (inRange(4000, 4100)) guessArea = "700";
+    else if (inRange(4100, 4300)) guessArea = "OI";
+    else if (inRange(4300, 5000)) guessArea = "700";
+    else if (inRange(5000, 5100)) guessArea = "720";
+    else if (inRange(5100, 5200)) guessArea = "65";
+    else if (inRange(5200, 5800)) guessArea = "750";
+    else if (inRange(5800, 5900)) guessArea = "FC";
+    else if (inRange(5900, 6000)) guessArea = "795";
+    else if (inRange(6000, 8500)) guessArea = "750";
+    else if (inRange(8500, 9000)) guessArea = "795";
     if (guessArea) {
+      const owner = sections.find((sec) => wpSectionMatchesKey(sec, guessArea));
+      if (owner) return wpReconSectionLabel(owner);
       const ref = schemeRefForArea(guessArea);
-      const areaDef = (CAT.SECTIONS || []).find((s) => s.areaId === guessArea || s.internationalRef === guessArea || s.code === guessArea);
+      const areaDef = (CAT.SECTIONS || []).find((s) => s.casewareRef === guessArea || s.code === guessArea || s.areaId === guessArea);
       const label = areaDef ? (areaDef.shortName || areaDef.name) : "";
       return label ? ref + " · " + label : ref;
     }
@@ -5387,13 +5446,29 @@ let groupActorName = '';
     return typeof window !== "undefined" && window.EAF_AREA_CALCULATORS ? window.EAF_AREA_CALCULATORS : null;
   }
 
+  // An optional (dormant-by-default) template counts as scoped once it has been worked:
+  // lead sheet accounts, saved schedules, procedures, or a completed status. An explicit
+  // scoped:false always wins.
+  function wpSectionHasRecordedWork(sec) {
+    if (!sec || typeof sec !== "object") return false;
+    const ls = sec.leadSheet && typeof sec.leadSheet === "object" ? sec.leadSheet : {};
+    if (Array.isArray(ls.accounts) && ls.accounts.length) return true;
+    const schedCount = (obj) => (obj && typeof obj === "object" && !Array.isArray(obj) ? Object.keys(obj).length : 0);
+    if (schedCount(sec.schedules) || schedCount(ls.schedules)) return true;
+    if (Array.isArray(sec.procedures) && sec.procedures.length) return true;
+    return /^(completed|complete|reviewed|signed off|signed-off)$/i.test(String(sec.status || "").trim());
+  }
+
   function wpIsDormantSection(sec) {
     if (!sec || typeof sec !== "object") return false;
     const ls = sec.leadSheet;
+    if (sec.scoped === false) return true;
     if (sec.dormantTemplate === true && sec.scoped !== true) return true;
     if (ls && ls.dormantTemplate === true && ls.scoped !== true && sec.scoped !== true) return true;
     const meta = (CAT.SECTIONS || []).find((s) => s.code === sec.code || (sec.areaId && s.areaId === sec.areaId));
-    if (meta && meta.dormantByDefault && sec.scoped !== true && sec.dormantTemplate !== false) return true;
+    if (meta && meta.dormantByDefault && sec.scoped !== true && sec.dormantTemplate !== false) {
+      return !wpSectionHasRecordedWork(sec);
+    }
     return false;
   }
 
@@ -5437,7 +5512,10 @@ let groupActorName = '';
   function wpFindAreaDef(codeOrAreaId) {
     if (!codeOrAreaId) return null;
     const key = String(codeOrAreaId).trim();
-    return wpSectionLibraryAreas().find((a) => a.areaId === key || a.leadRef === key) || null;
+    const areas = wpSectionLibraryAreas();
+    return areas.find((a) => a.areaId === key || a.leadRef === key)
+      || areas.find((a) => a.casewareRef === key || a.internationalRef === key)
+      || null;
   }
 
   function wpLegacyLeadAreaDef(code) {
@@ -5827,18 +5905,110 @@ let groupActorName = '';
   }
 
   function leadSheetDef(code) {
-    return (CAT.LEAD_SHEETS || {})[code] || null;
+    const direct = (CAT.LEAD_SHEETS || {})[code];
+    if (direct) return direct;
+    const area = wpSchemeAreaDef(code);
+    if (!area) return null;
+    return (CAT.LEAD_SHEETS || {})[area.areaId] || (area.leadRef && (CAT.LEAD_SHEETS || {})[area.leadRef]) || null;
+  }
+
+  // Sections may be keyed by their CaseWare code ("OB", "INV"), area id ("A01", "A23"),
+  // lead ref or International ref ("CC-01", "BS-20"). Treat all of them as the same section.
+  function wpSectionKeyAliases(sec) {
+    const out = new Set();
+    if (!sec) return out;
+    [sec.code, sec.areaId, sec.casewareRef, sec.internationalRef, sec.leadRef].forEach((v) => {
+      if (v != null && String(v).trim()) out.add(String(v).trim().toLowerCase());
+    });
+    const meta = (CAT.SECTIONS || []).find((m) =>
+      (sec.code && (m.code === sec.code || m.casewareRef === sec.code || m.areaId === sec.code))
+      || (sec.areaId && m.areaId === sec.areaId));
+    if (meta) {
+      [meta.code, meta.areaId, meta.casewareRef, meta.internationalRef, meta.leadRef].forEach((v) => {
+        if (v != null && String(v).trim()) out.add(String(v).trim().toLowerCase());
+      });
+    }
+    return out;
+  }
+
+  function wpSectionMatchesKey(sec, key) {
+    const k = String(key == null ? "" : key).trim().toLowerCase();
+    if (!k) return false;
+    if (String(sec.code || "").trim().toLowerCase() === k || String(sec.areaId || "").trim().toLowerCase() === k) return true;
+    return wpSectionKeyAliases(sec).has(k);
   }
 
   function leadSheetSection(eng, code) {
-    return wpActiveScopedSections(eng).find((s) => s.code === code || s.areaId === code) || null;
+    const sections = wpActiveScopedSections(eng);
+    return sections.find((s) => s.code === code || s.areaId === code)
+      || sections.find((s) => wpSectionMatchesKey(s, code))
+      || null;
+  }
+
+  function wpAccountField(a, keys) {
+    for (const k of keys) {
+      const v = a[k];
+      if (v !== undefined && v !== null && v !== "") return v;
+    }
+    return undefined;
+  }
+
+  // update_schedule / MCP writes lead sheet accounts as
+  // { accountCode, accountName, priorYear, unadjusted, adjustments, final, variance }
+  // while the lead sheet renderer reads { code, name, cy, py }. Fill the renderer fields
+  // from the engine fields (in place, so edits still persist to the stored account).
+  function normalizeLeadAccount(a) {
+    if (!a || typeof a !== "object") return a;
+    if (a.code === undefined || a.code === null || a.code === "") {
+      const code = wpAccountField(a, ["accountCode", "account", "acct", "accountNumber"]);
+      if (code !== undefined) a.code = String(code);
+    }
+    if (a.name === undefined || a.name === null || a.name === "") {
+      const name = wpAccountField(a, ["accountName", "description", "label"]);
+      if (name !== undefined) a.name = String(name);
+    }
+    if (a.py === undefined || a.py === null || a.py === "") {
+      const py = wpAccountField(a, ["priorYear", "pyBalance", "prior", "priorYearBalance"]);
+      if (py !== undefined) a.py = py;
+    }
+    if (a.cy === undefined || a.cy === null || a.cy === "") {
+      let cy = wpAccountField(a, ["final", "currentYear", "cyBalance", "currentYearBalance"]);
+      if (cy === undefined) {
+        const unadj = wpAccountField(a, ["unadjusted", "balance", "tb", "tbBalance"]);
+        if (unadj !== undefined) cy = wpNum(unadj) + wpNum(a.adjustments);
+      }
+      if (cy !== undefined) a.cy = cy;
+    }
+    return a;
+  }
+
+  function normalizeLeadSheetBlock(block, sec) {
+    if (!block || typeof block !== "object") return block;
+    if (!Array.isArray(block.accounts) && sec && Array.isArray(sec.accounts)) block.accounts = sec.accounts;
+    if (Array.isArray(block.accounts)) block.accounts.forEach(normalizeLeadAccount);
+    if (sec && sec.schedules && typeof sec.schedules === "object" && !Array.isArray(sec.schedules)) {
+      if (!block.schedules || typeof block.schedules !== "object") block.schedules = {};
+      Object.keys(sec.schedules).forEach((k) => {
+        if (!block.schedules[k]) block.schedules[k] = sec.schedules[k];
+      });
+    }
+    return block;
+  }
+
+  function wpLeadHasAdjustmentColumns(block) {
+    return ((block && block.accounts) || []).some((a) => a && typeof a === "object"
+      && ["unadjusted", "adjustments", "final", "variance"].some((k) => a[k] !== undefined && a[k] !== null && a[k] !== ""));
   }
 
   function leadSheetBlock(eng, code) {
     const sec = leadSheetSection(eng, code);
     if (!sec) return null;
-    if (sec.leadSheet) return sec.leadSheet;
-    if (sec.areaId && sec.scoped === true && !wpIsExistingLegacyLead(sec.code)) {
+    if (sec.leadSheet) return normalizeLeadSheetBlock(sec.leadSheet, sec);
+    if (sec.schedules && typeof sec.schedules === "object" && Object.keys(sec.schedules).length) {
+      sec.leadSheet = { accounts: [], schedules: {}, conclusion: "" };
+      return normalizeLeadSheetBlock(sec.leadSheet, sec);
+    }
+    {
       return {
         ref: sec.code,
         areaId: sec.areaId,
@@ -5861,7 +6031,13 @@ let groupActorName = '';
   }
 
   function leadSheetCodes(eng) {
-    return Object.keys(CAT.LEAD_SHEETS || {}).filter((code) => leadSheetBlock(eng, code));
+    // Key by the engagement's own section codes so the Workpapers index selection
+    // (sec.code, e.g. "OB", "JM", "GC", "INV") always resolves to its lead sheet.
+    const codes = [];
+    wpActiveScopedSections(eng).forEach((sec) => {
+      if (sec && sec.code && !codes.includes(sec.code) && leadSheetBlock(eng, sec.code)) codes.push(sec.code);
+    });
+    return codes;
   }
 
   function wpNum(value) {
@@ -6067,7 +6243,8 @@ let groupActorName = '';
 
     let rail = [];
     if (areaDef) {
-      rail = areaDef.mode === "lead"
+      const ownLeadAccounts = Array.isArray(block && block.accounts) && block.accounts.length > 0;
+      rail = areaDef.mode === "lead" || ownLeadAccounts
         ? [{ ref: activeLeadSheet, key: "lead", name: "Lead sheet" }].concat((areaDef.schedules || []).map((s) => ({ ref: s.ref, key: s.ref, name: s.title, schedDef: s })))
         : (areaDef.schedules || []).map((s) => ({ ref: s.ref, key: s.ref, name: s.title, schedDef: s }));
     } else {
@@ -6082,7 +6259,7 @@ let groupActorName = '';
     }
     const totals = wpTotals(block);
     const parentInfo = areaDef && areaDef.mode === "linked" ? wpParentLeadSummary(eng, areaDef.linkedTo) : null;
-    const hasOwnLead = !areaDef || areaDef.mode === "lead";
+    const hasOwnLead = !areaDef || areaDef.mode === "lead" || (Array.isArray(block && block.accounts) && block.accounts.length > 0);
 
     const legacyHeading = embedded ? "" : `
       <div class="page-heading wp750-heading">
@@ -6198,6 +6375,8 @@ let groupActorName = '';
       (renderers[activeLeadSheetSheet] || renderWpLeadSheet)(body, eng, block, def);
       wpBind(body, eng, block);
     }
+    const recordedHtml = wpRecordedWorkHtml(eng, leadSheetSection(eng, activeLeadSheet), block);
+    if (recordedHtml && body) body.insertAdjacentHTML("beforeend", recordedHtml);
 
     if (!embedded) {
       document.getElementById("btnOpenAreaLibFromLead")?.addEventListener("click", () => wpOpenAreaLibraryModal(eng, true));
@@ -6278,24 +6457,147 @@ let groupActorName = '';
       </div>`;
   }
 
+  function wpLeadAdjustmentTotals(block) {
+    const accounts = (block && block.accounts) || [];
+    const sum = (fn) => accounts.reduce((t, a) => t + wpNum(fn(a || {})), 0);
+    return {
+      unadjusted: sum((a) => (a.unadjusted !== undefined && a.unadjusted !== null && a.unadjusted !== "" ? a.unadjusted : wpNum(a.cy) - wpNum(a.adjustments))),
+      adjustments: sum((a) => a.adjustments),
+      final: sum((a) => (a.final !== undefined && a.final !== null && a.final !== "" ? a.final : a.cy)),
+      py: sum((a) => a.py),
+      variance: sum((a) => (a.variance !== undefined && a.variance !== null && a.variance !== "" ? a.variance : wpNum(a.cy) - wpNum(a.py))),
+    };
+  }
+
+  const WP_RECORDED_META_KEYS = new Set([
+    "rows", "testingRows", "calculatorResult", "updatedAt", "updatedBy", "status", "conclusion", "planKey", "ref",
+    "title", "paperType", "fields", "sampleBasis", "notes", "exceptions", "yearEnd", "materiality", "evidenceRef",
+  ]);
+
+  function wpRecordedValue(v, eng) {
+    if (v === null || v === undefined || v === "") return "&ndash;";
+    if (typeof v === "number") return esc(formatMoney2(v, eng));
+    if (typeof v === "boolean") return v ? "Yes" : "No";
+    if (typeof v === "object") return esc(JSON.stringify(v));
+    return esc(String(v));
+  }
+
+  function wpHumanLabel(key) {
+    return String(key || "")
+      .replace(/[_-]+/g, " ")
+      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+      .replace(/^./, (c) => c.toUpperCase());
+  }
+
+  // Shows the schedules, procedures and conclusions recorded on the section (for example by
+  // update_schedule) even when their refs do not match the catalogue schedule refs, so
+  // file-wide sections such as OB, JM and GC show their populated working papers.
+  // The schedule renderer creates empty draft catalogue schedules on view; those are not recorded work.
+  function wpIsEmptyCatalogueSchedule(sch) {
+    if (!sch || typeof sch !== "object") return true;
+    if (sch.updatedAt || sch.updatedBy || sch.conclusion) return false;
+    if (Array.isArray(sch.rows) && sch.rows.length) return false;
+    if (Array.isArray(sch.testingRows) && sch.testingRows.length) return false;
+    const status = String(sch.status || "").trim().toLowerCase();
+    if (status && status !== "draft") return false;
+    const meta = new Set([...WP_RECORDED_META_KEYS, "casewareRef", "internationalRef", "stage", "preparedBy", "preparedAt",
+      "performedBy", "performedAt", "firstReviewBy", "firstReviewAt", "finalReviewBy", "finalReviewAt", "objective",
+      "auditRisk", "assertions", "procedurePrompt", "linkedTo", "mode", "areaId", "dormantTemplate", "scoped",
+      "isaRefs", "accountingRefs", "catalogueCode", "leadRef", "branchAnalytical",
+      "fieldSchema", "sequenceFindings", "cutoffRows", "turnoverReconItems", "totals"]);
+    // sampleBasis defaults are blank strings; treat an all-blank basis as empty.
+    const basis = sch.sampleBasis;
+    if (basis && typeof basis === "object" && Object.values(basis).some((v) => v !== "" && v !== null && v !== undefined && !(Array.isArray(v) && !v.length))) return false;
+    return !Object.keys(sch).some((k) => {
+      if (meta.has(k)) return false;
+      const v = sch[k];
+      if (v === null || v === undefined || v === "") return false;
+      if (Array.isArray(v)) return v.length > 0;
+      if (typeof v === "object") return Object.keys(v).length > 0;
+      return true;
+    });
+  }
+
+  function wpRecordedWorkHtml(eng, sec, block) {
+    if (!sec) return "";
+    const schedules = {};
+    [sec.schedules, block && block.schedules, sec.leadSheet && sec.leadSheet.schedules].forEach((src) => {
+      if (src && typeof src === "object" && !Array.isArray(src)) {
+        Object.keys(src).forEach((k) => {
+          const sch = src[k];
+          if (!sch || typeof sch !== "object" || schedules[k]) return;
+          if (wpIsEmptyCatalogueSchedule(sch)) return;
+          schedules[k] = sch;
+        });
+      }
+    });
+    const refs = Object.keys(schedules);
+    const procedures = Array.isArray(sec.procedures) ? sec.procedures.filter((p) => p && typeof p === "object") : [];
+    const conclusion = String((block && block.conclusion) || (sec.leadSheet && sec.leadSheet.conclusion) || sec.conclusion || "").trim();
+    if (!refs.length && !procedures.length && !conclusion) return "";
+    const areaDef = wpSchemeAreaDef(sec.code) || (sec.areaId ? wpFindAreaDef(sec.areaId) : null);
+    const sectionRef = schemeRefForArea(areaDef || sec.code);
+    const scheduleCards = refs.map((ref) => {
+      const sch = schedules[ref];
+      const scalars = Object.keys(sch).filter((k) => !WP_RECORDED_META_KEYS.has(k) && sch[k] !== null && typeof sch[k] !== "object");
+      const rows = Array.isArray(sch.rows) ? sch.rows.filter((r) => r && typeof r === "object") : [];
+      const cols = [];
+      rows.forEach((r) => Object.keys(r).forEach((c) => { if (!cols.includes(c)) cols.push(c); }));
+      const schDef = areaDef && Array.isArray(areaDef.schedules) ? areaDef.schedules.find((d) => d.ref === ref || d.planKey === ref) : null;
+      const displayRef = formatWpRefForScheme(ref, areaDef) || ref;
+      return `<div class="wp750-recorded-schedule" data-recorded-schedule="${esc(ref)}">
+        <div class="wp750-schedule-title"><div><h3 class="card-title">${esc(displayRef)}${schDef ? ` &middot; ${esc(schDef.title || "")}` : ""}</h3>
+          <div class="card-sub">${sch.status ? `Status: ${esc(sch.status)}` : ""}${sch.updatedBy ? ` &middot; ${esc(sch.updatedBy)}` : ""}${sch.evidenceRef ? ` &middot; Evidence ${esc(sch.evidenceRef)}` : ""}</div></div></div>
+        ${scalars.length ? `<div class="table-scroll"><table class="wp750-table"><tbody>${scalars.map((k) => `<tr><th>${esc(wpHumanLabel(k))}</th><td class="num">${wpRecordedValue(sch[k], eng)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+        ${rows.length ? `<div class="table-scroll"><table class="wp750-table"><thead><tr>${cols.map((c) => `<th${rows.some((r) => typeof r[c] === "number") ? ' class="num"' : ""}>${esc(wpHumanLabel(c))}</th>`).join("")}</tr></thead>
+          <tbody>${rows.map((r) => `<tr>${cols.map((c) => `<td${typeof r[c] === "number" ? ' class="num"' : ""}>${wpRecordedValue(r[c], eng)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : ""}
+        ${sch.conclusion ? `<p class="wp750-note"><strong>Conclusion:</strong> ${esc(sch.conclusion)}</p>` : ""}
+      </div>`;
+    }).join("");
+    const proceduresHtml = procedures.length ? `<div class="table-scroll"><table class="wp750-table"><thead><tr><th>Ref</th><th>Procedure</th><th>Status</th><th>Result</th></tr></thead>
+      <tbody>${procedures.map((p) => `<tr><td class="wp750-mono">${esc(formatWpRefForScheme(p.ref || p.id || "", areaDef))}</td><td>${esc(p.title || p.description || p.name || "")}</td><td>${esc(p.status || "")}</td><td>${esc(p.result || p.conclusion || "")}</td></tr>`).join("")}</tbody></table></div>` : "";
+    return `<div class="card wp750-card wp-recorded-work" id="wpRecordedWork">
+      <h2 class="card-title">${esc(sectionRef)} &middot; Recorded working papers${sec.status ? ` &middot; ${esc(sec.status)}` : ""}</h2>
+      <p class="card-sub">Schedules, procedures and conclusions recorded on this section.</p>
+      ${scheduleCards}
+      ${proceduresHtml ? `<h3 class="card-title">Procedures</h3>${proceduresHtml}` : ""}
+      ${conclusion ? `<p class="wp750-note"><strong>Section conclusion:</strong> ${esc(conclusion)}</p>` : ""}
+    </div>`;
+  }
+
   function renderWpLeadSheet(container, eng, block, def) {
+    normalizeLeadSheetBlock(block);
     const totals = wpTotals(block);
     const branches = wpBranchSummary(block);
     const displayAdj = wpNum(block.displayAdjustment);
     const areaDef = wpFindAreaDef(activeLeadSheet);
     const leadLabel = schemeRefForArea(areaDef || activeLeadSheet);
-    container.innerHTML = `
-      ${wpHeader(eng, block, def, null)}
-      <div class="card wp750-card">
-        <div class="wp750-schedule-title">
-          <div>
-            <h2>${esc(leadLabel)} &middot; Lead sheet &mdash; ${esc((def || {}).name || "")}</h2>
-            <div class="card-sub">Account list, current and prior year, agreed to the trial balance. Branch/class totals remain separate from rounding or display adjustments.</div>
-          </div>
-          <span class="wp750-draft">STRUCTURE</span>
-        </div>
-        <div class="table-scroll"><table class="wp750-table">
-          <thead><tr><th>Account</th><th>Account name</th><th>Branch</th><th class="num">Current year</th><th class="num">Prior year</th><th class="num">Movement</th><th>Trial balance</th></tr></thead>
+    const leadSec = leadSheetSection(eng, activeLeadSheet);
+    const leadName = (def || {}).name || (leadSec && leadSec.name) || "";
+    const adjCols = wpLeadHasAdjustmentColumns(block);
+    const adjTotals = wpLeadAdjustmentTotals(block);
+    const pyTotal = (block.accounts || []).reduce((s, a) => s + wpNum(a.py), 0);
+    const afsPy = block.totalPy === undefined || block.totalPy === null || block.totalPy === "" ? pyTotal : block.totalPy;
+    const accountsHtml = adjCols
+      ? `<thead><tr><th>Account</th><th>Account name</th><th class="num">Unadjusted</th><th class="num">Adjustments</th><th class="num">Final (current year)</th><th class="num">Prior year</th><th class="num">Variance</th><th class="num">Var %</th><th>Trial balance</th></tr></thead>
+          <tbody>
+            ${(block.accounts || [])
+              .map((a) => {
+                const unadj = a.unadjusted !== undefined && a.unadjusted !== null && a.unadjusted !== "" ? a.unadjusted : wpNum(a.cy) - wpNum(a.adjustments);
+                const fin = a.final !== undefined && a.final !== null && a.final !== "" ? a.final : a.cy;
+                const variance = a.variance !== undefined && a.variance !== null && a.variance !== "" ? a.variance : wpNum(a.cy) - wpNum(a.py);
+                const pct = a.variancePct !== undefined && a.variancePct !== null && a.variancePct !== "" ? wpPct(a.variancePct) : (wpNum(a.py) ? wpPct((wpNum(variance) / Math.abs(wpNum(a.py))) * 100) : "&ndash;");
+                return `<tr><td class="wp750-mono">${esc(a.code || a.accountCode || a.account || a.acct || "")}</td><td>${esc(a.name || a.accountName || a.description || a.label || "")}</td><td class="num">${wpMoney(unadj)}</td><td class="num">${wpMoney(a.adjustments == null || a.adjustments === "" ? 0 : a.adjustments)}</td><td class="num">${wpMoney(fin)}</td><td class="num">${wpMoney(a.py)}</td><td class="num">${wpMoney(variance)}</td><td class="num">${pct}</td><td class="num">${wpTick("TB", leadLabel)}</td></tr>`;
+              })
+              .join("")}
+          </tbody>
+          <tfoot>
+            <tr class="wp750-total"><td colspan="2">${(block.accounts || []).length} accounts per the trial balance</td><td class="num">${wpMoney(adjTotals.unadjusted)}</td><td class="num">${wpMoney(adjTotals.adjustments)}</td><td class="num">${wpMoney(adjTotals.final)}</td><td class="num">${wpMoney(adjTotals.py)}</td><td class="num">${wpMoney(adjTotals.variance)}</td><td class="num"></td><td class="num">${wpTick("TB", activeLeadSheet)}</td></tr>
+            <tr><td colspan="4">Rounding to the figure carried to the statements</td><td class="num">${wpMoney(totals.rounding)}</td><td class="num" colspan="4"></td></tr>
+            ${displayAdj ? `<tr><td colspan="4">Display adjustment (separate from branch/class totals)</td><td class="num">${wpMoney(displayAdj)}</td><td class="num" colspan="4"></td></tr>` : ""}
+            <tr class="wp750-total"><td colspan="4">${esc(block.totalLabel || leadName || "Lead sheet")} per the annual financial statements</td><td class="num">${wpMoney(totals.total)}</td><td class="num">${wpMoney(afsPy)}</td><td class="num">${wpMoney(wpNum(totals.total) - wpNum(afsPy))}</td><td class="num"></td><td class="num">${wpTick("AFS", activeLeadSheet)}</td></tr>
+          </tfoot>`
+      : `<thead><tr><th>Account</th><th>Account name</th><th>Branch</th><th class="num">Current year</th><th class="num">Prior year</th><th class="num">Movement</th><th>Trial balance</th></tr></thead>
           <tbody>
             ${(block.accounts || [])
               .map(
@@ -6304,11 +6606,23 @@ let groupActorName = '';
               .join("")}
           </tbody>
           <tfoot>
-            <tr class="wp750-total"><td colspan="3">${(block.accounts || []).length} accounts per the trial balance</td><td class="num">${wpMoney(totals.accountsCy)}</td><td class="num">${wpMoney((block.accounts || []).reduce((s, a) => s + wpNum(a.py), 0))}</td><td class="num"></td><td class="num">${wpTick("TB", activeLeadSheet)}</td></tr>
+            <tr class="wp750-total"><td colspan="3">${(block.accounts || []).length} accounts per the trial balance</td><td class="num">${wpMoney(totals.accountsCy)}</td><td class="num">${wpMoney(pyTotal)}</td><td class="num"></td><td class="num">${wpTick("TB", activeLeadSheet)}</td></tr>
             <tr><td colspan="3">Rounding to the figure carried to the statements</td><td class="num">${wpMoney(totals.rounding)}</td><td class="num"></td><td class="num"></td><td class="num">&reg;</td></tr>
             ${displayAdj ? `<tr><td colspan="3">Display adjustment (separate from branch/class totals)</td><td class="num">${wpMoney(displayAdj)}</td><td class="num"></td><td class="num"></td><td class="num">&reg;</td></tr>` : ""}
-            <tr class="wp750-total"><td colspan="3">${esc(block.totalLabel || (def || {}).name || "Lead sheet")} per the annual financial statements</td><td class="num">${wpMoney(totals.total)}</td><td class="num">${wpMoney(block.totalPy)}</td><td class="num">${wpMoney(wpNum(block.totalCy) - wpNum(block.totalPy))}</td><td class="num">${wpTick("AFS", activeLeadSheet)}</td></tr>
-          </tfoot>
+            <tr class="wp750-total"><td colspan="3">${esc(block.totalLabel || leadName || "Lead sheet")} per the annual financial statements</td><td class="num">${wpMoney(totals.total)}</td><td class="num">${wpMoney(afsPy)}</td><td class="num">${wpMoney(wpNum(totals.total) - wpNum(afsPy))}</td><td class="num">${wpTick("AFS", activeLeadSheet)}</td></tr>
+          </tfoot>`;
+    container.innerHTML = `
+      ${wpHeader(eng, block, def, null)}
+      <div class="card wp750-card">
+        <div class="wp750-schedule-title">
+          <div>
+            <h2>${esc(leadLabel)} &middot; Lead sheet &mdash; ${esc(leadName)}</h2>
+            <div class="card-sub">Account list, current and prior year, agreed to the trial balance. Branch/class totals remain separate from rounding or display adjustments.</div>
+          </div>
+          <span class="wp750-draft">STRUCTURE</span>
+        </div>
+        <div class="table-scroll"><table class="wp750-table">
+          ${accountsHtml}
         </table></div>
         <div class="wp750-notes">
           <div class="wp750-block-label">Lead sheet notes / rounding explanation</div>

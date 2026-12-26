@@ -1711,6 +1711,37 @@ def _sample_coverage(eng: dict, child: Path | None, sections_by_code: dict, exce
     return issues
 
 
+_SECTION_MODE_BY_REF = {
+    # File-wide sections carry working paper schedules rather than a lead sheet of accounts.
+    "OB": "file-wide", "A01": "file-wide",
+    "AR": "file-wide", "A02": "file-wide",
+    "JM": "file-wide", "A20": "file-wide",
+    "RP": "file-wide", "A21": "file-wide",
+    "GC": "file-wide", "A22": "file-wide",
+}
+
+
+def _section_mode(section: dict) -> str:
+    """Resolve a section's catalogue mode, inferring it from the section reference when unset."""
+    lead_sheet = section.get("leadSheet") if isinstance(section.get("leadSheet"), dict) else {}
+    mode = str(section.get("mode") or lead_sheet.get("mode") or "").strip().lower()
+    if mode:
+        return mode
+    for key in (section.get("code"), section.get("areaId"), section.get("casewareRef")):
+        ref = str(key or "").strip().upper()
+        if ref in _SECTION_MODE_BY_REF:
+            return _SECTION_MODE_BY_REF[ref]
+    return "lead"
+
+
+def _calculator_only_unknown_reference(calc_obj: dict) -> bool:
+    """True when a stored calculator result is blocked only because the schedule ref was not recognised."""
+    blockers = [str(b).strip() for b in (calc_obj.get("blockers") or []) if str(b).strip()]
+    if not blockers:
+        return False
+    return all(b.lower().startswith("unknown area/schedule reference") for b in blockers)
+
+
 def closeout_readiness(eng: dict, child: Path | None = None) -> dict:
     resolved_child = child
     if resolved_child is None and eng.get("folderPath"):
@@ -1854,7 +1885,7 @@ def closeout_readiness(eng: dict, child: Path | None = None) -> dict:
             continue
         code = section.get("code") or "Audit section"
         lead_sheet = section.get("leadSheet") or {}
-        mode = section.get("mode") or lead_sheet.get("mode") or "lead"
+        mode = _section_mode(section)
         assertions = section.get("assertions") or []
         if not assertions:
             coverage_open.append(f"{code}: no assertions scoped")
@@ -1921,7 +1952,7 @@ def closeout_readiness(eng: dict, child: Path | None = None) -> dict:
                     return
                 calc_status = str(calc_obj.get("status") or "").strip().lower()
                 calc_blockers = [str(b).strip() for b in (calc_obj.get("blockers") or []) if str(b).strip()]
-                if calc_status == "blocked" or calc_blockers:
+                if (calc_status == "blocked" or calc_blockers) and not _calculator_only_unknown_reference(calc_obj):
                     detail = "; ".join(calc_blockers) if calc_blockers else "status is blocked"
                     coverage_open.append(f"{label}: calculator blocked ({detail})")
 

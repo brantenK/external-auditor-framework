@@ -163,3 +163,142 @@ test("sample fallback helpers and review/switcher UI invariants are present in a
   assert.match(appSource, /id="srChecklistSummaryCard"/);
   assert.match(appSource, /Senior Review Checklist \(SR-01–SR-/);
 });
+
+function extractConst(source, name) {
+  const re = new RegExp("const " + name + " = [\\[{]");
+  const match = re.exec(source);
+  assert.ok(match, "Expected const " + name + " in app.js");
+  const open = source[match.index + match[0].length - 1];
+  const close = open === "[" ? "]" : "}";
+  let depth = 0;
+  for (let i = match.index + match[0].length - 1; i < source.length; i += 1) {
+    if (source[i] === open) depth += 1;
+    else if (source[i] === close) {
+      depth -= 1;
+      if (depth === 0) return source.slice(match.index, i + 1) + ";";
+    }
+  }
+  throw new Error("Unterminated const " + name);
+}
+
+function loadLeadSheetHelpers(scheme = "caseware") {
+  const catalogSource = fs.readFileSync(path.join(REPO_ROOT, "catalog.js"), "utf8");
+  const names = [
+    "schemeRefForArea", "wpSectionLibrary", "wpSectionLibraryAreas", "wpFindAreaDef", "wpLegacyLeadAreaDef",
+    "wpSchemeAreaDef", "wpIsExistingLegacyLead", "wpSectionHasRecordedWork", "wpIsDormantSection",
+    "wpActiveScopedSections", "leadSheetDef", "wpSectionKeyAliases", "wpSectionMatchesKey", "leadSheetSection",
+    "wpAccountField", "normalizeLeadAccount", "normalizeLeadSheetBlock", "wpLeadHasAdjustmentColumns",
+    "leadSheetBlock", "leadSheetCodes", "wpNum", "wpNormalizeAccountKey", "wpReconSectionLabel",
+    "inferReconSection", "wpLeadAdjustmentTotals",
+  ];
+  const sandbox = { window: {}, activeScheme: scheme, console };
+  vm.createContext(sandbox);
+  vm.runInContext(catalogSource, sandbox);
+  sandbox.CAT = sandbox.window.EAF_CATALOG;
+  vm.runInContext(names.map((n) => extractFn(appSource, n)).join("\n") + "\nthis.out = {" + names.join(",") + "};", sandbox);
+  return sandbox.out;
+}
+
+function karooLikeEngagement() {
+  const acct = (accountCode, accountName, priorYear, unadjusted, adjustments = 0) => ({
+    accountCode, accountName, priorYear, unadjusted, adjustments,
+    final: unadjusted + adjustments, variance: unadjusted + adjustments - priorYear,
+  });
+  const sec = (code, areaId, name, accounts, extra = {}) => ({
+    code, areaId, name, status: "COMPLETED", assertions: [], procedures: [{ ref: code + ".1", status: "Completed" }],
+    schedules: { [code + ".1"]: { status: "COMPLETED", conclusion: name + " concluded" } },
+    leadSheet: { accounts, schedules: {}, conclusion: name + " concluded" }, ...extra,
+  });
+  return {
+    id: "eng-karoo", currency: "ZAR",
+    sections: [
+      sec("OB", "A01", "Opening balances", []),
+      sec("420", "A07", "Cash and cash equivalents", [acct("1000", "Cash at Bank", 842500, 1099914.99)]),
+      sec("430", "A05", "Trade and other receivables", [acct("1100", "Trade Receivables Control", 1285000, 1579000), acct("1120", "Prepayments", 96000, 114000)]),
+      sec("INV", "A23", "Inventory", [acct("1200", "Inventory - Valves", 1420000, 1600000)]),
+      sec("305", "A04", "Property, plant and equipment", [acct("1500", "PPE - Land (Cost)", 3200000, 3200000)]),
+      sec("INT", "A27", "Intangible assets", [acct("1600", "Intangibles - Software (Cost)", 280000, 355000)]),
+      sec("630", "A06", "Trade and other payables", [acct("2000", "Trade Payables Control", -985000, -1155400)]),
+      sec("805", "A12", "Share capital and statutory records", [acct("3000", "Share Capital", -500000, -500000)]),
+      sec("750", "750", "Other expenses", [acct("5250", "Freight, Courier & Logistics", 412000, 419500, 68500)]),
+      sec("JM", "A20", "Journals and management override", []),
+      sec("GC", "A22", "Subsequent events and going concern", []),
+    ],
+  };
+}
+
+test("lead sheets read engine account fields (accountCode/priorYear/unadjusted/final) as code/name/cy/py", () => {
+  const h = loadLeadSheetHelpers();
+  const eng = karooLikeEngagement();
+  const cash = h.leadSheetBlock(eng, "420");
+  assert.equal(cash.accounts[0].code, "1000");
+  assert.equal(cash.accounts[0].name, "Cash at Bank");
+  assert.equal(cash.accounts[0].cy, 1099914.99);
+  assert.equal(cash.accounts[0].py, 842500);
+  assert.equal(h.wpLeadHasAdjustmentColumns(cash), true);
+
+  const opex = h.leadSheetBlock(eng, "750").accounts[0];
+  assert.equal(opex.cy, 488000, "current year uses the final balance after adjustments");
+  assert.equal(opex.adjustments, 68500);
+  const totals = h.wpLeadAdjustmentTotals(h.leadSheetBlock(eng, "750"));
+  assert.equal(totals.unadjusted, 419500);
+  assert.equal(totals.adjustments, 68500);
+  assert.equal(totals.final, 488000);
+
+  // update_schedule account shape { code, name, balance }
+  const simple = h.normalizeLeadAccount({ code: "1200", name: "Trade Receivables", balance: 10000 });
+  assert.equal(simple.cy, 10000);
+  // Existing renderer fields are not overwritten
+  const native = h.normalizeLeadAccount({ code: "1", cy: 5, py: 4, final: 9, priorYear: 8 });
+  assert.equal(native.cy, 5);
+  assert.equal(native.py, 4);
+});
+
+test("workpapers resolve OB/JM/GC/INV/INT by section code and show worked optional sections", () => {
+  const h = loadLeadSheetHelpers();
+  const eng = karooLikeEngagement();
+  const codes = h.leadSheetCodes(eng);
+  for (const code of ["OB", "420", "INV", "INT", "JM", "GC"]) assert.ok(codes.includes(code), code + " missing from lead sheet codes");
+  assert.equal(h.wpActiveScopedSections(eng).length, eng.sections.length, "worked INV/INT are in scope");
+  for (const key of ["OB", "A01", "JM", "GC"]) {
+    const block = h.leadSheetBlock(eng, key);
+    assert.ok(block, key + " should resolve to a lead sheet block");
+    assert.ok(block.schedules[h.leadSheetSection(eng, key).code + ".1"], key + " schedules merged");
+  }
+  assert.equal(h.leadSheetSection(eng, "A23").code, "INV");
+  assert.ok(h.wpFindAreaDef("OB"), "OB resolves to its catalogue area");
+  assert.equal(h.wpFindAreaDef("GC").areaId, "A22");
+
+  // An untouched optional template stays dormant; explicit scoped:false always hides.
+  const untouched = { code: "INV", areaId: "A23", status: "DRAFT", leadSheet: { accounts: [], schedules: {} }, schedules: {}, procedures: [] };
+  assert.equal(h.wpIsDormantSection(untouched), true);
+  assert.equal(h.wpIsDormantSection({ ...eng.sections[3], scoped: false }), true);
+});
+
+test("TB/GL section column maps accounts to the engagement lead sheets and CaseWare fallbacks", () => {
+  const h = loadLeadSheetHelpers();
+  const eng = karooLikeEngagement();
+  const label = (accountCode, accountName = "", e = eng) => h.inferReconSection({ section: "", accountCode, accountName }, e);
+  assert.match(label("1000", "Cash at Bank - FNB Business Current Account"), /^420 · /);
+  assert.match(label("1100", "Trade Receivables Control"), /^430 · /);
+  assert.match(label("1200", "Inventory - Industrial Valves"), /^INV · /);
+  assert.match(label("1500", "PPE - Warehouse Land & Buildings (Cost)"), /^305 · /);
+  assert.match(label("3000", "Share Capital (1,000 Ordinary Shares)"), /^805 · /);
+  assert.match(label("01000", ""), /^420 · /, "leading zeros normalise");
+  assert.match(label(1000, ""), /^420 · /, "numeric account codes normalise");
+
+  const bare = { sections: [] };
+  assert.match(label("1000", "Cash at Bank", bare), /^420 · /);
+  assert.match(label("1100", "Trade Receivables Control", bare), /^430 · /);
+  assert.match(label("1200", "Inventory - Valves", bare), /^INV · /);
+  assert.match(label("1500", "PPE - Equipment (Cost)", bare), /^305 · /);
+  assert.match(label("1600", "Intangibles - Software (Cost)", bare), /^INT · /);
+  assert.match(label("2500", "Long-Term Borrowings - WesBank Facility", bare), /^550 · /);
+  assert.match(label("3000", "Share Capital", bare), /^805 · /);
+  assert.match(label("4200", "Interest Received - Call Deposit", bare), /^OI · /);
+  assert.match(label("5000", "Cost of Sales - Hardware", bare), /^720 · /);
+  assert.match(label("5800", "Finance Costs - WesBank Facility Interest", bare), /^FC · /);
+
+  const intl = loadLeadSheetHelpers("international");
+  assert.match(intl.inferReconSection({ section: "", accountCode: "1000", accountName: "Cash at Bank" }, eng), /^BS-40 · /);
+});
