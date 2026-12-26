@@ -85,6 +85,7 @@ function rejectNonPreparerRole(args) {
 function isMutatingToolCall(toolName, args = {}) {
   switch (toolName) {
     case "create_engagement":
+    case "rollforward_engagement":
     case "import_dataset":
     case "upload_and_index_evidence":
     case "update_planning":
@@ -338,7 +339,7 @@ export const MCP_TOOLS = [
     },
   },
 
-  // ---- Workspace & Data (6) ----
+  // ---- Workspace & Data (7) ----
   {
     name: "list_engagements",
     description: "List all audit engagements in the active data root.",
@@ -368,6 +369,23 @@ export const MCP_TOOLS = [
         actor: { type: "string" },
       },
       required: ["clientName", "shortName", "fy"],
+    },
+  },
+  {
+    name: "rollforward_engagement",
+    description:
+      "Roll forward a prior-year engagement into a brand-new isolated next-year engagement. Preserves client profile, lead-sheet account mappings, scoped sections, and seeds the prior-year final adjusted TB as the PY comparative batch and OB (ISA 510) baseline without modifying the source engagement.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        engagementId: { type: "string", description: "Source engagement ID or folder name" },
+        newFy: { type: "string", description: "Optional 4-digit financial year (defaults to source FY + 1)" },
+        newYearEnd: { type: "string", description: "Optional ISO YYYY-MM-DD year-end (defaults to source year-end + 1 year)" },
+        newFolder: { type: "string", description: "Optional target folder name" },
+        agentRunId: { type: "string" },
+        actor: { type: "string" },
+      },
+      required: ["engagementId"],
     },
   },
   {
@@ -983,6 +1001,52 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
       hub?.emit("engagement_updated", { engagementId: created.id, folderName: created.folderName });
       payload = created;
       summary = `Created engagement ${created.folderName || args.shortName}`;
+      break;
+    }
+
+    case "rollforward_engagement": {
+      const { meta } = safeEngagement(paths, args.engagementId);
+      const argv = ["--error-format", "json", "roll-forward", "--folder", meta.folderName];
+      if (args.newFy) argv.push("--new-fy", String(args.newFy));
+      if (args.newYearEnd) argv.push("--new-year-end", String(args.newYearEnd));
+      if (args.newFolder) argv.push("--new-folder", String(args.newFolder));
+      const res = await runEngine(paths, argv);
+      if (res.code !== 0) {
+        throw new Error(String(res.stderr || res.stdout || "roll-forward failed").trim().split(/\r?\n/)[0]);
+      }
+      const created = parseEngineJson(res.stdout) || {};
+      await syncAll(paths);
+      engagementId = created.id || null;
+      appendAudit(paths, {
+        actor,
+        role: "preparer",
+        source: "mcp",
+        agentRunId,
+        engagementId: created.id || null,
+        folder: created.folderName || null,
+        action: "engagement.rollforward",
+        fields: ["rolledForwardFrom", "fy", "yearEnd", "pyBalances", "sections"],
+        revAfter: created.revision || null,
+        outcome: "applied",
+      });
+      hub?.emit("engagement_updated", {
+        engagementId: created.id,
+        folderName: created.folderName,
+        rolledForwardFrom: meta.id,
+      });
+      const carriedSections = (created.sections || []).map((s) => s.code || s.areaId).filter(Boolean);
+      const pyRowCount = Number(created.pyBalances?.pyRowCount ?? (created.pyBalances?.accounts?.length || 0));
+      payload = {
+        id: created.id,
+        folder: created.folderName,
+        folderName: created.folderName,
+        fy: created.fy,
+        yearEnd: created.yearEnd,
+        pyRowCount,
+        carriedSections,
+        engagement: created,
+      };
+      summary = `Rolled forward ${meta.folderName} to ${created.folderName || ("FY" + created.fy)} (${pyRowCount} PY accounts, ${carriedSections.length} sections)`;
       break;
     }
 

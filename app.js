@@ -8485,7 +8485,10 @@ let groupActorName = '';
               <h2 class="card-title">Active Engagement Profile (ENGAGEMENT.md)</h2>
               <div class="card-sub">Isolated to ${esc(eng.folderName)}/ — never leaks across engagements.</div>
             </div>
-            <button type="button" class="btn btn-soft btn-sm" id="btnSyncFolder">Save / Sync to Disk</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn btn-sm" id="btnRollForward" title="Create next financial year engagement carrying forward profile, section mappings, and PY balances">Roll forward to next year</button>
+              <button type="button" class="btn btn-soft btn-sm" id="btnSyncFolder">Save / Sync to Disk</button>
+            </div>
           </div>
 
           <div class="inline-form-grid">
@@ -8688,6 +8691,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
       </div>
     `;
 
+    document.getElementById("btnRollForward")?.addEventListener("click", () => openRollForwardModal());
     document.getElementById("btnSwitchForMat")?.addEventListener("click", () => openRoleSwitcherModal("reviewer", () => renderMainContent()));
     document.getElementById("btnProposeMatCp")?.addEventListener("click", async () => {
       const om = document.getElementById("matOm").value.trim();
@@ -8985,6 +8989,118 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
         return;
       }
       toast("Start the External Auditor Framework server to create engagements on disk.");
+    });
+  }
+
+  function suggestNextYearEnd(isoDate) {
+    const clean = String(isoDate || "").trim().replace(/\//g, "-");
+    const m = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return "";
+    const y = Number(m[1]) + 1;
+    const mo = Number(m[2]);
+    const d = Number(m[3]);
+    const maxDay = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+    return `${String(y).padStart(4, "0")}-${String(mo).padStart(2, "0")}-${String(Math.min(d, maxDay)).padStart(2, "0")}`;
+  }
+
+  function openRollForwardModal() {
+    const eng = getActiveEngagement();
+    if (!eng) {
+      toast("Select an engagement to roll forward.");
+      return;
+    }
+    const srcFyNum = Number(String(eng.fy || "").replace(/\D/g, ""));
+    const suggestedFy = Number.isFinite(srcFyNum) && srcFyNum >= 1900 ? String(srcFyNum + 1) : String(new Date().getFullYear() + 1);
+    const suggestedYe = suggestNextYearEnd(eng.yearEnd);
+    const shortSlug = String(eng.shortName || "Client").trim().replace(/[^\w.-]+/g, "_");
+    const suggestedFolder = `${shortSlug}_FY${suggestedFy}`;
+
+    showModal(`
+      <div class="modal-header">
+        <div>
+          <h3 class="card-title">Roll Forward to Next Year</h3>
+          <div class="card-sub">Creates a new isolated engagement from ${esc(eng.folderName)} (FY${esc(eng.fy)}) without touching the prior year.</div>
+        </div>
+        <button type="button" class="btn btn-sm" id="mClose">Close</button>
+      </div>
+      <div class="modal-body">
+        <div class="banner banner-info" style="margin-bottom:12px">
+          <div>
+            <strong>Carries forward:</strong> Client profile, currency (${esc(currencyCodeFor(eng))}), framework, reference scheme, lead-sheet account mappings, scoped sections, and FY${esc(eng.fy)} final adjusted TB as the Prior Year (PY) comparative &amp; Opening Balances (OB) baseline.<br/>
+            <strong>Resets cleanly:</strong> CY TB/GL, subledgers, samples, exceptions, journals, evidence, sign-offs, checkpoints, review gates, and seal.
+          </div>
+        </div>
+        <div class="inline-form-grid">
+          <div class="field">
+            <label>Next Financial Year *</label>
+            <input id="rfNextFy" class="input" value="${esc(suggestedFy)}" placeholder="e.g. 2027" />
+          </div>
+          <div class="field">
+            <label>Next Year-End Date</label>
+            <input id="rfNextYe" type="date" class="input ctx-mono" value="${esc(suggestedYe)}" />
+          </div>
+          <div class="field" style="grid-column:1/-1">
+            <label>Target Folder Name</label>
+            <input id="rfTargetFolder" class="input ctx-mono" value="${esc(suggestedFolder)}" />
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" id="mCancel">Cancel</button>
+        <button type="button" class="btn btn-primary" id="mConfirmRollForward">Roll Forward Engagement</button>
+      </div>
+    `);
+
+    document.getElementById("mClose").addEventListener("click", closeModal);
+    document.getElementById("mCancel").addEventListener("click", closeModal);
+    const fyInput = document.getElementById("rfNextFy");
+    const folderInput = document.getElementById("rfTargetFolder");
+    let folderEdited = false;
+    folderInput.addEventListener("input", () => { folderEdited = true; });
+    fyInput.addEventListener("input", () => {
+      if (folderEdited) return;
+      const digits = fyInput.value.trim().replace(/^FY\s*[-_/]?\s*/i, "");
+      if (/^\d{4}$/.test(digits)) folderInput.value = `${shortSlug}_FY${digits}`;
+    });
+
+    document.getElementById("mConfirmRollForward").addEventListener("click", async () => {
+      const newFy = fyInput.value.trim();
+      const newYearEnd = document.getElementById("rfNextYe").value.trim();
+      const newFolder = folderInput.value.trim();
+      if (!newFy) {
+        toast("Enter the next financial year (e.g. 2027).");
+        return;
+      }
+      if (adapter.mode !== "server") {
+        toast("Start the External Auditor Framework server to roll forward engagements on disk.");
+        return;
+      }
+      const btn = document.getElementById("mConfirmRollForward");
+      if (btn) btn.disabled = true;
+      try {
+        const { res, payload } = await apiFetch("/api/engagements/" + encodeURIComponent(eng.id) + "/rollforward", {
+          method: "POST",
+          body: JSON.stringify({ newFy, newYearEnd, newFolder }),
+        });
+        if (!res.ok || payload?.ok === false) {
+          toast("Roll forward failed: " + (payload?.error?.message || `HTTP ${res.status}`));
+          if (btn) btn.disabled = false;
+          return;
+        }
+        const createdId = payload.id || payload.engagement?.id || "";
+        const createdFy = payload.fy || payload.engagement?.fy || newFy;
+        const pyCount = Number(payload.pyRowCount || 0);
+        if (createdId) state.activeEngagementId = createdId;
+        closeModal();
+        await refreshDisk(true);
+        if (createdId) state.activeEngagementId = createdId;
+        renderAll();
+        refreshAgentTelemetry();
+        toast(`Rolled forward ${eng.shortName} to FY${createdFy} (${pyCount} PY account${pyCount === 1 ? "" : "s"} carried).`);
+      } catch (err) {
+        toast("Roll forward failed: " + (err?.message || "Network error"));
+        if (btn) btn.disabled = false;
+      }
     });
   }
 
@@ -9830,6 +9946,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
   }
 
   function bindHomeRunHeaderActions() {
+    document.getElementById("btnHomeRollForward")?.addEventListener("click", () => openRollForwardModal());
     document.getElementById("btnHomeRefresh")?.addEventListener("click", () => refreshAgentTelemetry());
     document.getElementById("btnHomeWorkHistory")?.addEventListener("click", () => switchTab("history", true));
     document.getElementById("btnHomeMissionControl")?.addEventListener("click", () => switchTab("agent", true));
@@ -10148,6 +10265,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
         </div>
       </div>
       <div class="home-run-actions">
+        <button type="button" class="btn btn-sm" id="btnHomeRollForward" title="Roll forward this engagement to the next financial year">Roll forward</button>
         <button type="button" class="btn btn-sm" id="btnHomeRefresh">Refresh</button>
         <button type="button" class="btn btn-sm" id="btnHomeWorkHistory">Work history</button>
         <button type="button" class="btn btn-sm btn-ghost" id="btnHomeMissionControl" title="Open Agent Live mission control: phase inspector, decided checkpoints and full activity stream">Mission control</button>

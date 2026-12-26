@@ -820,6 +820,61 @@ async function route(req, res) {
       return sendJson(res, 200, { ...stamp(model), engagement: fullEngagement(model, meta.id) });
     }
 
+    if (rest === "/rollforward" && req.method === "POST") {
+      const ct = String(req.headers["content-type"] || "").toLowerCase();
+      if (ct && !ct.includes("application/json")) {
+        return fail(res, 415, "ECONTENTTYPE", "Content-Type must be application/json.");
+      }
+      const body = await readJsonBody(req);
+      const newFy = String(body.newFy || body.new_fy || body.fy || "").trim();
+      const newYearEnd = String(body.newYearEnd || body.new_year_end || body.yearEnd || "").trim();
+      const newFolder = String(body.newFolder || body.new_folder || body.folder || "").trim();
+      const args = ["--error-format", "json", "roll-forward", "--folder", meta.folderName];
+      if (newFy) args.push("--new-fy", newFy);
+      if (newYearEnd) args.push("--new-year-end", newYearEnd);
+      if (newFolder) args.push("--new-folder", newFolder);
+      const result = await withFileLock(PATHS.writeLockFile, () => runEngine(PATHS, args));
+      if (result.code !== 0) {
+        const msg = String(result.stderr || result.stdout || "Could not roll forward engagement.").trim().split(/\r?\n/)[0];
+        const statusCode = /already exists/i.test(msg) ? 409 : /not found/i.test(msg) ? 404 : 422;
+        return fail(res, statusCode, statusCode === 409 ? "ECONFLICT" : "EROLLFORWARD", msg);
+      }
+      const created = parseEngineJson(result.stdout) || {};
+      await syncAll(PATHS);
+      const actor = String(body.by || body.actor || "App user");
+      appendAudit(PATHS, {
+        actor,
+        role: String(body.role || "preparer"),
+        source: "http",
+        engagementId: created.id || null,
+        folder: created.folderName || null,
+        action: "engagement.rollforward",
+        fields: ["rolledForwardFrom", "fy", "yearEnd", "pyBalances", "sections"],
+        revAfter: created.revision || null,
+        outcome: "applied",
+      });
+      const refreshed = readLive(PATHS.liveFile);
+      EVENT_HUB.emit("engagement_updated", {
+        engagementId: created.id,
+        folderName: created.folderName,
+        rolledForwardFrom: meta.id,
+      });
+      const carriedSections = (created.sections || []).map((s) => s.code || s.areaId).filter(Boolean);
+      const pyRowCount = Number(created.pyBalances?.pyRowCount ?? (created.pyBalances?.accounts?.length || 0));
+      return sendJson(res, 201, {
+        ...stamp(refreshed),
+        ok: true,
+        id: created.id,
+        folder: created.folderName,
+        folderName: created.folderName,
+        fy: created.fy,
+        yearEnd: created.yearEnd,
+        pyRowCount,
+        carriedSections,
+        engagement: created,
+      });
+    }
+
     if (rest === "/readiness" && req.method === "GET") {
       const result = await runEngine(PATHS, ["--error-format", "json", "closeout-readiness", "--folder", meta.folderName]);
       const parsed = parseEngineJson(result.stdout);
