@@ -144,7 +144,7 @@ test("full E2E autonomous AI agent simulation via MCP stdio + human HTTP HITL ap
   try {
     await waitForHealth(baseUrl);
 
-    // 1. Initialize & verify MCP manifest counts (28 tools, 5 resources, 5 prompts)
+    // 1. Initialize & verify MCP manifest counts (29 tools, 5 resources, 5 prompts)
     const init = await mcp.request("initialize", {
       protocolVersion: "2024-11-05",
       capabilities: {},
@@ -154,7 +154,7 @@ test("full E2E autonomous AI agent simulation via MCP stdio + human HTTP HITL ap
     mcp.proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
 
     const toolsList = await mcp.request("tools/list");
-    assert.equal(toolsList.tools.length, 28, `expected 28 tools, got ${toolsList.tools.length}`);
+    assert.equal(toolsList.tools.length, 29, `expected 29 tools, got ${toolsList.tools.length}`);
     const resList = await mcp.request("resources/list");
     assert.equal(resList.resources.length, 5, `expected 5 resources, got ${resList.resources.length}`);
     const promptsList = await mcp.request("prompts/list");

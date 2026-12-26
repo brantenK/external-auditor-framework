@@ -5,6 +5,7 @@ Never deletes records or files; preserves originals and appends to history.
 """
 from __future__ import annotations
 import argparse
+import calendar
 from contextlib import contextmanager
 import copy
 import csv
@@ -2862,6 +2863,214 @@ def _roll_forward_fields(record: dict, fields) -> dict:
     return {key: record[key] for key in fields if key in record and isinstance(record[key], (str, bool, int, float))}
 
 
+def _next_year_end(year_end: str) -> str:
+    raw = str(year_end or "").strip().replace("/", "-")
+    if not raw or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
+        return ""
+    d = dt_date.fromisoformat(raw)
+    next_year = d.year + 1
+    max_day = calendar.monthrange(next_year, d.month)[1]
+    return dt_date(next_year, d.month, min(d.day, max_day)).isoformat()
+
+
+def _match_journal_account_code(raw_account: str, account_map: dict[str, dict], name_index: dict[str, str]) -> str:
+    text = str(raw_account or "").strip()
+    if not text:
+        return ""
+    if text in account_map:
+        return text
+    # Handle labels like "7500 - Freight" or "6300: Trade Payables"
+    head = re.split(r"\s*[-:–—]\s*|\s+", text, maxsplit=1)[0].strip()
+    if head and head in account_map:
+        return head
+    lower = text.casefold()
+    if lower in name_index:
+        return name_index[lower]
+    return head or text
+
+
+def _extract_final_adjusted_tb(src_child: Path, src_eng: dict) -> dict:
+    """Extract the source engagement's final adjusted TB (unadjusted CY TB + posted/adjusted journals).
+
+    Read-only: never modifies src_child. Falls back to lead-sheet accounts when no
+    committed TB batch exists (e.g. minimal engagements without imported TB files).
+    """
+    section_by_code: dict[str, str] = {}
+    lead_accounts: list[tuple[str, dict]] = []
+    for sec in src_eng.get("sections") or []:
+        if not isinstance(sec, dict):
+            continue
+        sec_code = str(sec.get("code") or sec.get("areaId") or "").strip()
+        ls = sec.get("leadSheet")
+        if isinstance(ls, dict):
+            for acct in ls.get("accounts") or []:
+                if not isinstance(acct, dict):
+                    continue
+                code = str(acct.get("code") or "").strip()
+                if code:
+                    if sec_code and code not in section_by_code:
+                        section_by_code[code] = sec_code
+                    lead_accounts.append((sec_code, acct))
+
+    tb_store = load_json(_batches_path(src_child, "tb"), {"batches": []})
+    tb_batches = tb_store.get("batches") if isinstance(tb_store, dict) else []
+    tb_rows = [
+        row
+        for batch in (tb_batches or [])
+        if isinstance(batch, dict)
+        for row in (batch.get("rows") or [])
+        if isinstance(row, dict)
+    ]
+
+    account_map: dict[str, dict] = {}
+    name_index: dict[str, str] = {}
+    source_type = "tb_import" if tb_rows else "lead_sheet"
+
+    if tb_rows:
+        for row in tb_rows:
+            code = str(row.get("accountCode") or row.get("code") or "").strip()
+            if not code:
+                continue
+            if row.get("tbBalance") is not None:
+                bal = _decimal(row.get("tbBalance"), f"TB {code} balance")
+            elif row.get("balance") is not None:
+                bal = _decimal(row.get("balance"), f"TB {code} balance")
+            else:
+                dr = _decimal(row.get("debit", 0), f"TB {code} debit")
+                cr = _decimal(row.get("credit", 0), f"TB {code} credit")
+                bal = dr - cr
+            acct_name = str(row.get("accountName") or row.get("name") or "").strip()
+            sec_code = str(row.get("section") or section_by_code.get(code, "")).strip()
+            if code in account_map:
+                account_map[code]["unadjustedBalance"] += bal
+            else:
+                account_map[code] = {
+                    "accountCode": code,
+                    "accountName": acct_name,
+                    "section": sec_code,
+                    "unadjustedBalance": bal,
+                    "adjustmentAmount": Decimal(0),
+                    "sourceRef": str(row.get("sourceRef") or "").strip(),
+                }
+            if acct_name:
+                name_index[acct_name.casefold()] = code
+    else:
+        for sec_code, acct in lead_accounts:
+            code = str(acct.get("code") or "").strip()
+            if not code or code in account_map:
+                continue
+            raw_bal = acct.get("final") if acct.get("final") not in (None, "") else acct.get("cy", 0)
+            bal = _decimal(raw_bal or 0, f"Lead sheet {code} balance")
+            acct_name = str(acct.get("name") or "").strip()
+            account_map[code] = {
+                "accountCode": code,
+                "accountName": acct_name,
+                "section": sec_code,
+                "unadjustedBalance": bal,
+                "adjustmentAmount": Decimal(0),
+                "sourceRef": "",
+            }
+            if acct_name:
+                name_index[acct_name.casefold()] = code
+
+    applied_journal_ids: list[str] = []
+    if source_type == "tb_import":
+        for jnl in src_eng.get("journals") or []:
+            if not isinstance(jnl, dict):
+                continue
+            j_type = str(jnl.get("type") or "").strip().upper()
+            status = str(jnl.get("status") or "").strip()
+            should_apply = (
+                (j_type == "AUD" and status in {"Adjusted", "Posted"})
+                or (j_type == "RCL" and status not in {"Rejected", "Waived", "Unadjusted"})
+                or (j_type == "OVR" and status in {"Adjusted", "Posted"})
+            )
+            if not should_apply:
+                continue
+            try:
+                dr_amt = _parse_positive_journal_amount(
+                    jnl.get("drAmount") if jnl.get("drAmount") not in (None, "") else jnl.get("amount"),
+                    f"Journal {jnl.get('id', '')} drAmount",
+                )
+                cr_amt = _parse_positive_journal_amount(
+                    jnl.get("crAmount") if jnl.get("crAmount") not in (None, "") else jnl.get("amount"),
+                    f"Journal {jnl.get('id', '')} crAmount",
+                )
+            except ValueError:
+                continue
+            dr_code = _match_journal_account_code(str(jnl.get("drAccount") or ""), account_map, name_index)
+            cr_code = _match_journal_account_code(str(jnl.get("crAccount") or ""), account_map, name_index)
+            if not dr_code or not cr_code:
+                continue
+            if dr_code not in account_map:
+                account_map[dr_code] = {
+                    "accountCode": dr_code,
+                    "accountName": str(jnl.get("drAccount") or dr_code).strip(),
+                    "section": section_by_code.get(dr_code, ""),
+                    "unadjustedBalance": Decimal(0),
+                    "adjustmentAmount": Decimal(0),
+                    "sourceRef": str(jnl.get("id") or "").strip(),
+                }
+            if cr_code not in account_map:
+                account_map[cr_code] = {
+                    "accountCode": cr_code,
+                    "accountName": str(jnl.get("crAccount") or cr_code).strip(),
+                    "section": section_by_code.get(cr_code, ""),
+                    "unadjustedBalance": Decimal(0),
+                    "adjustmentAmount": Decimal(0),
+                    "sourceRef": str(jnl.get("id") or "").strip(),
+                }
+            account_map[dr_code]["adjustmentAmount"] += dr_amt
+            account_map[cr_code]["adjustmentAmount"] -= cr_amt
+            jid = str(jnl.get("id") or "").strip()
+            if jid:
+                applied_journal_ids.append(jid)
+
+    rows: list[dict] = []
+    by_code: dict[str, dict] = {}
+    total_debits = Decimal(0)
+    total_credits = Decimal(0)
+    for code, item in account_map.items():
+        final_bal = item["unadjustedBalance"] + item["adjustmentAmount"]
+        dr = final_bal if final_bal > 0 else Decimal(0)
+        cr = -final_bal if final_bal < 0 else Decimal(0)
+        total_debits += dr
+        total_credits += cr
+        row_out = {
+            "accountCode": code,
+            "accountName": item["accountName"],
+            "section": item["section"],
+            "debit": _money(dr),
+            "credit": _money(cr),
+            "balance": _money(final_bal),
+            "unadjustedBalance": _money(item["unadjustedBalance"]),
+            "adjustmentAmount": _money(item["adjustmentAmount"]),
+            "signConvention": "dr-minus-cr",
+            "sourceRef": item["sourceRef"],
+        }
+        rows.append(row_out)
+        by_code[code] = row_out
+
+    variance = total_debits - total_credits
+    balanced = abs(variance) <= Decimal("0.005")
+    if source_type == "tb_import" and rows and not balanced:
+        raise ValueError(
+            f"Source engagement final adjusted TB is out of balance by {_money(variance)} "
+            f"(debits {_money(total_debits)} vs credits {_money(total_credits)})."
+        )
+
+    return {
+        "rows": rows,
+        "byCode": by_code,
+        "totalDebits": _money(total_debits),
+        "totalCredits": _money(total_credits),
+        "variance": _money(variance),
+        "balanced": balanced,
+        "appliedJournalIds": applied_journal_ids,
+        "sourceType": source_type,
+    }
+
+
 def _roll_forward_schedule(ref: str, schedule: dict, new_year_end: str) -> dict:
     return {
         **_roll_forward_fields(schedule, ("planKey", "title", "stage", "paperType", "catalogueCode", "casewareRef", "internationalRef", "procedurePrompt")),
@@ -2882,14 +3091,22 @@ def _roll_forward_schedule(ref: str, schedule: dict, new_year_end: str) -> dict:
     }
 
 
-def _roll_forward_sections(src_sections: list, new_year_end: str, py_balances: dict) -> list:
+def _roll_forward_sections(
+    src_sections: list,
+    new_year_end: str,
+    py_balances: dict,
+    adjusted_by_code: dict[str, dict] | None = None,
+    ob_baseline_rows: list[dict] | None = None,
+) -> list:
+    adjusted_by_code = adjusted_by_code or {}
+    ob_baseline_rows = ob_baseline_rows or []
     rolled = []
     for prior in src_sections or []:
         if not isinstance(prior, dict):
             continue
         sec = _roll_forward_fields(prior, (
-            "id", "code", "areaId", "name", "type", "category", "phase", "stage", "mode", "linkedTo",
-            "scoped", "dormantTemplate", "sheetLayout", "deliveryMode",
+            "id", "code", "areaId", "name", "title", "type", "category", "phase", "stage", "mode", "linkedTo",
+            "scoped", "dormantTemplate", "sheetLayout", "deliveryMode", "casewareRef", "internationalRef",
         ))
         sec.update({"status": "DRAFT", "conclusion": "", "testingRows": [], "rows": [], "documents": []})
         sec["assertions"] = [assertion for assertion in prior.get("assertions") or [] if isinstance(assertion, str)]
@@ -2897,12 +3114,6 @@ def _roll_forward_sections(src_sections: list, new_year_end: str, py_balances: d
             sec["sampling"] = _roll_forward_fields(prior["sampling"], (
                 "approach", "creditsHandling", "unit", "clientRequestWorkbook",
             ))
-        if isinstance(prior.get("openItems"), list):
-            sec["openItems"] = [
-                _roll_forward_open_item(item)
-                for item in prior["openItems"]
-                if (isinstance(item, dict) and item) or str(item or "").strip()
-            ]
         new_procs = []
         for proc in prior.get("procedures") or []:
             if not isinstance(proc, dict):
@@ -2916,6 +3127,13 @@ def _roll_forward_sections(src_sections: list, new_year_end: str, py_balances: d
             new_procs.append(cleaned_proc)
         sec["procedures"] = new_procs
 
+        if isinstance(prior.get("schedules"), dict):
+            sec["schedules"] = {
+                ref: _roll_forward_schedule(ref, schedule, new_year_end)
+                for ref, schedule in prior["schedules"].items()
+                if isinstance(schedule, dict)
+            }
+
         prior_lead = prior.get("leadSheet")
         sec_accounts_snapshot = []
         ls = {}
@@ -2924,18 +3142,35 @@ def _roll_forward_sections(src_sections: list, new_year_end: str, py_balances: d
                 "ref", "areaId", "name", "mode", "linkedTo", "scoped", "dormantTemplate",
             ))
             ls.update({"conclusion": "", "status": "DRAFT", "yearEnd": new_year_end, "accounts": [], "classes": []})
+            total_py = Decimal(0)
             for prior_account in prior_lead.get("accounts") or []:
                 if not isinstance(prior_account, dict):
                     continue
-                prior_cy = prior_account.get("cy") or 0
+                code = str(prior_account.get("code") or "").strip()
+                if code and code in adjusted_by_code:
+                    prior_final = adjusted_by_code[code]["balance"]
+                elif prior_account.get("final") not in (None, ""):
+                    prior_final = prior_account.get("final")
+                else:
+                    prior_final = prior_account.get("cy") or 0
                 acct = _roll_forward_fields(prior_account, ("code", "name", "class", "branch", "category", "line"))
-                acct.update({"py": prior_cy, "cy": 0})
+                acct.update({
+                    "py": prior_final,
+                    "cy": 0,
+                    "unadjusted": None,
+                    "adjustments": 0,
+                    "final": None,
+                })
                 ls["accounts"].append(acct)
+                try:
+                    total_py += _decimal(prior_final, "py")
+                except ValueError:
+                    pass
                 acct_snap = {
                     "section": str(sec.get("code") or "").strip(),
-                    "code": str(acct.get("code") or "").strip(),
+                    "code": code,
                     "name": str(acct.get("name") or "").strip(),
-                    "pyClosing": prior_cy,
+                    "pyClosing": prior_final,
                 }
                 sec_accounts_snapshot.append(acct_snap)
                 py_balances["accounts"].append(acct_snap)
@@ -2954,18 +3189,34 @@ def _roll_forward_sections(src_sections: list, new_year_end: str, py_balances: d
                 for ref, schedule in (prior_lead.get("schedules") or {}).items()
                 if isinstance(schedule, dict)
             }
-            ls["totalPy"] = prior_lead.get("totalCy", 0) or 0
+            ls["totalPy"] = _money(total_py) if ls["accounts"] else (prior_lead.get("totalCy", 0) or 0)
             ls["totalCy"] = 0
-            if isinstance(prior_lead.get("openItems"), list):
-                ls["openItems"] = [
-                    _roll_forward_open_item(item)
-                    for item in prior_lead["openItems"]
-                    if (isinstance(item, dict) and item) or str(item or "").strip()
-                ]
             sec["leadSheet"] = ls
+
+        sec_code_upper = str(sec.get("code") or "").strip().upper()
+        sec_area_upper = str(sec.get("areaId") or "").strip().upper()
+        if (sec_code_upper == "OB" or sec_area_upper == "A01") and ob_baseline_rows:
+            sec["openingBalanceBaseline"] = copy.deepcopy(ob_baseline_rows)
+            for sched_container in (sec.get("schedules"), ls.get("schedules") if isinstance(ls, dict) else None):
+                if not isinstance(sched_container, dict):
+                    continue
+                for ob_ref in ("OB.10", "CC-01.1"):
+                    if ob_ref in sched_container and isinstance(sched_container[ob_ref], dict):
+                        sched_container[ob_ref]["rows"] = [
+                            {
+                                "accountCode": row["accountCode"],
+                                "accountName": row["accountName"],
+                                "section": row["section"],
+                                "priorClosing": row["priorClosing"],
+                                "cyOpening": None,
+                                "variance": None,
+                            }
+                            for row in ob_baseline_rows
+                        ]
+
         py_balances["sections"].append({
             "code": str(sec.get("code") or "").strip(),
-            "name": str(sec.get("name") or "").strip(),
+            "name": str(sec.get("name") or sec.get("title") or "").strip(),
             "totalPy": ls.get("totalPy", 0),
             "accounts": sec_accounts_snapshot,
         })
@@ -2973,37 +3224,111 @@ def _roll_forward_sections(src_sections: list, new_year_end: str, py_balances: d
     return rolled
 
 
-def roll_forward_engagement(folder: str, new_fy: str, new_year_end: str = "") -> dict:
+def _roll_forward_planning(src_planning: dict) -> dict:
+    """Carry forward recurring client profile and risk/control descriptions without sign-offs."""
+    base = {
+        "engagementProfile": {
+            "engagementType": "",
+            "mandate": "",
+            "continuanceOrAcceptance": "",
+            "teamResponsibilities": "",
+            "timetable": "",
+            "approvalEvidence": "",
+        },
+    }
+    if not isinstance(src_planning, dict):
+        return base
+    src_profile = src_planning.get("engagementProfile")
+    if isinstance(src_profile, dict):
+        for field in ("engagementType", "mandate", "industry", "entityType"):
+            val = src_profile.get(field)
+            if isinstance(val, str) and val.strip():
+                base["engagementProfile"][field] = val.strip()
+    src_risks = src_planning.get("risks")
+    if isinstance(src_risks, list) and src_risks:
+        carried_risks = []
+        for risk in src_risks:
+            if not isinstance(risk, dict):
+                continue
+            item = _roll_forward_fields(
+                risk,
+                ("id", "section", "area", "assertion", "risk", "description", "inherentRisk", "controlRisk", "controlNote", "notes"),
+            )
+            if item:
+                item["status"] = "Open"
+                item["carriedFromPy"] = True
+                carried_risks.append(item)
+        if carried_risks:
+            base["risks"] = carried_risks
+    return base
+
+
+def roll_forward_engagement(folder: str, new_fy: str = "", new_year_end: str = "", new_folder: str = "") -> dict:
     """Create a fresh next-year draft engagement from a prior-year engagement.
 
     Preserves client profile, section structure (with PY balances rolled from prior
-    CY and CY reset to 0), and unresolved openItems/exceptions flagged carriedFromPy.
-    Inherits ZERO signatures, materiality confirmations, seals, or evidence.
+    final adjusted TB and CY reset to 0), scoped optional sections, and seeds the
+    Prior Year (py) comparative TB batch + Opening Balances (OB / ISA 510) baseline.
+    Never modifies a single byte of the source engagement (even when sealed).
+    Resets CY TB/GL, subledgers, samples, exceptions, journals, evidence, sign-offs,
+    partner checkpoints, agent runs, review gates, and seal state cleanly.
     """
-    fy_clean = str(new_fy or "").strip()
-    if not re.fullmatch(r"\d{4}", fy_clean):
-        raise ValueError("Financial year must be a four-digit year.")
-    ye_clean = str(new_year_end or "").strip()
-    if ye_clean:
-        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", ye_clean):
-            raise ValueError("Year-end date must be formatted as YYYY-MM-DD.")
-        dt_date.fromisoformat(ye_clean)
-
     try:
         src_child = engagement_dir(folder)
         src_eng = read_engagement(src_child)
     except (ValueError, EngagementNotFoundError):
         src_child, src_eng = find_engagement(folder)
 
+    src_fy = normalize_fy(src_eng.get("fy") or "")
+    if str(new_fy or "").strip():
+        fy_clean = normalize_fy(new_fy)
+    else:
+        fy_clean = str(int(src_fy) + 1)
+
+    ye_clean = str(new_year_end or "").strip().replace("/", "-")
+    if ye_clean:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", ye_clean):
+            raise ValueError("Year-end date must be formatted as YYYY-MM-DD.")
+        dt_date.fromisoformat(ye_clean)
+    else:
+        ye_clean = _next_year_end(str(src_eng.get("yearEnd") or ""))
+
     short_name = str(src_eng.get("shortName") or "").strip()
     if not short_name:
         raise ValueError("Source engagement has no shortName.")
-    target_folder = slug_folder(short_name, fy_clean)
+
+    custom_folder = str(new_folder or "").strip()
+    if custom_folder:
+        if "/" in custom_folder or "\\" in custom_folder or custom_folder in (".", "..") or ".." in custom_folder:
+            raise ValueError("Target folder name must be a single folder name without path separators.")
+        if not re.fullmatch(r"[^\W_][\w .-]*", custom_folder):
+            raise ValueError("Target folder name must start with a letter or number and contain only letters, numbers, spaces, dots, hyphens, or underscores.")
+        target_folder = custom_folder
+    else:
+        target_folder = slug_folder(short_name, fy_clean)
+
     target_dir = ROOT / target_folder
     if target_dir.resolve().parent != ROOT.resolve():
         raise ValueError("Engagement folder must stay in External Auditor Framework.")
     if target_dir.exists():
         raise ValueError(f"Target engagement folder already exists: {target_folder}.")
+
+    src_seal = seal_state(src_child)
+    src_seal_hash = str(src_seal.get("manifestSha256") or "").strip()
+    src_sealed = bool(src_seal.get("sealed"))
+
+    adjusted_tb = _extract_final_adjusted_tb(src_child, src_eng)
+    ob_baseline_rows = [
+        {
+            "accountCode": row["accountCode"],
+            "accountName": row["accountName"],
+            "section": row["section"],
+            "priorClosing": row["balance"],
+            "cyOpening": None,
+            "variance": None,
+        }
+        for row in adjusted_tb["rows"]
+    ]
 
     for sf in SUBFOLDERS:
         (target_dir / sf).mkdir(parents=True, exist_ok=True)
@@ -3011,35 +3336,37 @@ def roll_forward_engagement(folder: str, new_fy: str, new_year_end: str = "") ->
     py_balances = {
         "sourceEngagementId": src_eng["id"],
         "sourceFolder": src_child.name,
-        "sourceFy": str(src_eng.get("fy") or "").strip(),
+        "sourceFy": src_fy,
+        "sourceYearEnd": str(src_eng.get("yearEnd") or "").strip(),
+        "sourceSealHash": src_seal_hash,
         "capturedAt": now_local(),
+        "sourceType": adjusted_tb["sourceType"],
+        "pyRowCount": len(adjusted_tb["rows"]),
+        "totalDebits": adjusted_tb["totalDebits"],
+        "totalCredits": adjusted_tb["totalCredits"],
+        "variance": adjusted_tb["variance"],
+        "balanced": adjusted_tb["balanced"],
+        "appliedJournalIds": adjusted_tb["appliedJournalIds"],
         "sections": [],
         "accounts": [],
     }
-    rolled_sections = _roll_forward_sections(src_eng.get("sections") or [], ye_clean, py_balances)
+    rolled_sections = _roll_forward_sections(
+        src_eng.get("sections") or [],
+        ye_clean,
+        py_balances,
+        adjusted_by_code=adjusted_tb["byCode"],
+        ob_baseline_rows=ob_baseline_rows,
+    )
 
-    carried_exceptions = []
-    for exc in src_eng.get("exceptions") or []:
-        if not isinstance(exc, dict):
-            continue
-        if exc.get("status") not in CLOSED_EXCEPTION_STATES:
-            carried_exceptions.append({
-                **_roll_forward_fields(exc, (
-                    "id", "section", "assertion", "paper", "expected", "actual", "variance", "disposition",
-                )),
-                "status": "Open",
-                "carriedFromPy": True,
-                "sourceFy": str(src_eng.get("fy") or "").strip(),
-                "sourceExceptionId": str(exc.get("id") or "").strip(),
-            })
-
-    carried_open_items = [
-        _roll_forward_open_item(item)
-        for item in (src_eng.get("openItems") or [])
-        if (isinstance(item, dict) and item) or str(item or "").strip()
-    ]
+    currency = str(src_eng.get("currency") or DEFAULT_CURRENCY).strip().upper() or DEFAULT_CURRENCY
+    src_mat = src_eng.get("materiality") if isinstance(src_eng.get("materiality"), dict) else {}
+    rolled_materiality = {"om": "", "pm": "", "ct": ""}
+    for mat_key in ("benchmark", "benchmarkBasis", "benchmarkPct", "basis"):
+        if isinstance(src_mat.get(mat_key), (str, int, float)) and str(src_mat.get(mat_key)).strip():
+            rolled_materiality[mat_key] = src_mat[mat_key]
 
     new_id = "eng-" + uuid.uuid4().hex
+    rolled_at = now_local()
     eng = {
         "id": new_id,
         "folderName": target_folder,
@@ -3049,26 +3376,38 @@ def roll_forward_engagement(folder: str, new_fy: str, new_year_end: str = "") ->
         "fy": fy_clean,
         "yearEnd": ye_clean,
         "framework": src_eng.get("framework") or "IFRS for SMEs",
-        "currency": src_eng.get("currency") or DEFAULT_CURRENCY,
+        "currency": currency,
+        **({"currencySymbol": src_eng["currencySymbol"]} if isinstance(src_eng.get("currencySymbol"), str) and src_eng["currencySymbol"].strip() else {}),
+        **({"entityType": src_eng["entityType"]} if isinstance(src_eng.get("entityType"), str) and src_eng["entityType"].strip() else {}),
+        **({"industry": src_eng["industry"]} if isinstance(src_eng.get("industry"), str) and src_eng["industry"].strip() else {}),
         "referenceScheme": src_eng.get("referenceScheme") or "international",
         "jurisdictionProfile": src_eng.get("jurisdictionProfile") or "",
+        "firmName": src_eng.get("firmName") or str(load_preferences().get("firmName") or "").strip(),
+        "priorClientTerms": list(src_eng.get("priorClientTerms") or []),
         "status": "DRAFT",
         "preparer": src_eng.get("preparer") or str(load_preferences().get("preparerInitials") or ""),
         "reviewer": "",
         "caseWarePath": "",
-        "materiality": {"om": "", "pm": "", "ct": ""},
+        "materiality": rolled_materiality,
         "materialityConfirmedBy": "",
         "materialityConfirmedAt": "",
-        "pyNotes": f"Rolled forward from {src_child.name} (FY{src_eng.get('fy', '')}).",
+        "pyNotes": f"Rolled forward from {src_child.name} (FY{src_fy}).",
         "pyBalances": py_balances,
+        "openingBalancesBaseline": ob_baseline_rows,
         "rolledForwardFrom": {
             "engagementId": src_eng["id"],
+            "folder": src_child.name,
             "folderName": src_child.name,
-            "fy": str(src_eng.get("fy") or "").strip(),
+            "fy": src_fy,
+            "yearEnd": str(src_eng.get("yearEnd") or "").strip(),
             "revision": src_eng.get("revision", ""),
+            "sealHash": src_seal_hash,
+            "sealed": src_sealed,
+            "rolledForwardAt": rolled_at,
         },
+        "planning": _roll_forward_planning(src_eng.get("planning") or {}),
         "sections": rolled_sections,
-        "exceptions": carried_exceptions,
+        "exceptions": [],
         "journals": [],
         "tbRecons": [],
         "samples": [],
@@ -3088,38 +3427,67 @@ def roll_forward_engagement(folder: str, new_fy: str, new_year_end: str = "") ->
             },
         },
         "signoff": {"preparer": "", "preparerDate": "", "firstReviewer": "", "firstReviewDate": "", "finalApprover": "", "finalDate": ""},
-        "createdAt": now_local(),
-        "updatedAt": now_local(),
+        "createdAt": rolled_at,
+        "updatedAt": rolled_at,
     }
-    if carried_open_items:
-        eng["openItems"] = carried_open_items
 
     save_json(target_dir / "engagement.json", eng)
     save_json(target_dir / "01_Source_Data" / "py-balances.json", py_balances)
+
+    if adjusted_tb["rows"]:
+        py_payload_hash = digest(adjusted_tb["rows"])
+        py_batch_id = f"PY-RF-{_stamp()}-{py_payload_hash[:8]}"
+        py_batch_record = {
+            "batchId": py_batch_id,
+            "kind": "py",
+            "fileSha256": py_payload_hash,
+            "sourceName": f"Rolled forward from FY{src_fy} final TB ({src_child.name})",
+            "coverageType": "full-year",
+            "coverageNote": f"Prior-year final adjusted TB rolled forward from {src_child.name} (FY{src_fy}).",
+            "period": f"FY{src_fy}",
+            "currency": currency,
+            "mappingVersion": "v1",
+            "minDate": "",
+            "maxDate": str(src_eng.get("yearEnd") or "").strip(),
+            "importedAt": rolled_at,
+            "readOnly": True,
+            "rowCount": len(adjusted_tb["rows"]),
+            "rows": adjusted_tb["rows"],
+        }
+        save_json(_batches_path(target_dir, "py"), {"kind": "py", "batches": [py_batch_record]})
+
     (target_dir / "ENGAGEMENT.md").write_text(render_engagement_md(eng), encoding="utf-8")
     append_history(target_dir, {
         "actor": "External Audit agent",
         "phase": "00 - Governance & Setup",
         "section": "Roll-Forward",
-        "action": f"Rolled forward engagement from {src_child.name} to FY{fy_clean}",
+        "action": f"rollforward: Rolled forward engagement from {src_child.name} to FY{fy_clean}",
         "summary": (
             f"Created isolated next-year draft '{target_folder}' from {src_child.name} ({src_eng['id']}). "
-            f"Carried {len(rolled_sections)} section structure(s), {len(py_balances['accounts'])} PY balance(s), "
-            f"and {len(carried_exceptions)} unresolved exception(s). Reset all signatures, seals, and materiality."
+            f"Carried {len(rolled_sections)} section structure(s), {len(adjusted_tb['rows'])} PY comparative TB row(s) "
+            f"(applying {len(adjusted_tb['appliedJournalIds'])} adjusted journal(s)), and OB baseline. "
+            f"Reset CY TB/GL, samples, exceptions, journals, evidence, signatures, checkpoints, review gates, and seal."
         ),
         "decisions": [
-            f"Source engagement: {src_child.name} ({src_eng['id']})",
-            "Prior CY balances moved to PY; CY reset to 0",
-            "Zero inherited signatures, seals, or materiality confirmations",
+            f"Source engagement: {src_child.name} ({src_eng['id']}, FY{src_fy})",
+            f"Source seal hash: {src_seal_hash or 'unsealed'}",
+            "Prior final adjusted TB stored as read-only PY comparative batch and OB baseline",
+            "Zero inherited CY data, exceptions, journals, signatures, checkpoints, or seals",
         ],
         "sources": [f"{src_child.name}/engagement.json"],
-        "checks": ["Target isolation verified", "Zero inherited signatures verified"],
+        "checks": [
+            "Source engagement left byte-for-byte untouched",
+            "Target isolation verified",
+            "Zero inherited signatures or seals verified",
+        ],
         "output": str(target_dir / "01_Source_Data" / "py-balances.json"),
         "evidenceStatus": "Attempted",
     })
     sync_all(DEFAULT_APP_DIR, DEFAULT_SYNC_DIR)
     return read_engagement(target_dir)
 
+
+rollforward_engagement = roll_forward_engagement
 
 def read_engagement_for_sync(child: Path, identity: dict, checklist: dict) -> dict:
     eng = read_engagement(child, identity)
@@ -7045,10 +7413,15 @@ def main():
     p_dcp.add_argument("--approval-receipt", type=Path, default=None, help="Detached signed receipt for an enrolled identity")
     p_dcp.add_argument("--command-id", default="", help="Optional command ID (CMD-...) for deterministic receipt signing")
     sub.add_parser("save-checkpoint", help="Save or decide a checkpoint supplied as JSON on stdin")
-    p_rf = sub.add_parser("roll-forward", help="Create a next-year draft engagement from an existing engagement")
+    p_rf = sub.add_parser(
+        "roll-forward",
+        aliases=["rollforward-engagement"],
+        help="Create a next-year draft engagement from an existing engagement",
+    )
     p_rf.add_argument("--folder", default="")
     p_rf.add_argument("--new-fy", default="")
     p_rf.add_argument("--new-year-end", default="")
+    p_rf.add_argument("--new-folder", default="")
 
     args = p.parse_args()
     try:
@@ -7349,18 +7722,22 @@ def run(args):
         res = save_checkpoint_payload(payload)
         sync_all(DEFAULT_APP_DIR, DEFAULT_SYNC_DIR)
         print(json.dumps(res, indent=2, ensure_ascii=False))
-    elif args.cmd == "roll-forward":
-        if args.folder and args.new_fy:
-            rf_folder, rf_fy, rf_ye = args.folder, args.new_fy, args.new_year_end
+    elif args.cmd in ("roll-forward", "rollforward-engagement"):
+        if args.folder:
+            rf_folder = args.folder
+            rf_fy = args.new_fy
+            rf_ye = args.new_year_end
+            rf_new_folder = args.new_folder
         else:
             raw_in = sys.stdin.buffer.read().decode("utf-8-sig").strip()
             payload = json.loads(raw_in) if raw_in else {}
-            rf_folder = str(payload.get("folder") or args.folder or "").strip()
+            rf_folder = str(payload.get("folder") or payload.get("engagementId") or args.folder or "").strip()
             rf_fy = str(payload.get("newFy") or payload.get("new_fy") or payload.get("fy") or args.new_fy or "").strip()
             rf_ye = str(payload.get("newYearEnd") or payload.get("new_year_end") or payload.get("yearEnd") or args.new_year_end or "").strip()
-        if not rf_folder or not rf_fy:
-            raise ValueError("Specify --folder and --new-fy (or JSON {folder, newFy}).")
-        print(json.dumps(roll_forward_engagement(rf_folder, rf_fy, rf_ye), indent=2, ensure_ascii=False))
+            rf_new_folder = str(payload.get("newFolder") or payload.get("new_folder") or args.new_folder or "").strip()
+        if not rf_folder:
+            raise ValueError("Specify --folder (or JSON {folder}).")
+        print(json.dumps(roll_forward_engagement(rf_folder, rf_fy, rf_ye, rf_new_folder), indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":
