@@ -6239,6 +6239,12 @@ let groupActorName = '';
     const areaDef = !wpIsExistingLegacyLead(activeLeadSheet) ? wpFindAreaDef(activeLeadSheet) : null;
     const refAreaDef = areaDef || wpLegacyLeadAreaDef(activeLeadSheet);
     const block = leadSheetBlock(eng, activeLeadSheet);
+    if (block && wpIsExpenseLead(activeLeadSheet, block)) {
+      const expenseSec = leadSheetSection(eng, activeLeadSheet);
+      // Keep derived classes on the stored section so later edits persist with it.
+      if (expenseSec && !expenseSec.leadSheet) expenseSec.leadSheet = block;
+    }
+    wpSyncExpenseClasses(eng, block, activeLeadSheet);
     wpSyncClassAmounts(block);
 
     let rail = [];
@@ -6710,9 +6716,341 @@ let groupActorName = '';
       </div>`;
   }
 
+  // ---------------------------------------------------------------------
+  // 750.40 expense-class substantive vouching schedules.
+  //
+  // Imported trial balances populate block.accounts, but nothing created
+  // block.classes, so the three-block vouching table never rendered. The
+  // helpers below derive one class per lead-sheet account (750.40-A, -B, ...),
+  // load the section's selected samples (matched to their GL line through
+  // sourceRow) into each class, and fall back to the imported GL lines for an
+  // account that has no selected sample. Existing classes, captured document
+  // fields and work-done checks are never overwritten.
+  // ---------------------------------------------------------------------
+
+  function wpIsExpenseLead(code, block) {
+    const keys = [code, block && block.ref, block && block.areaId].map((v) => String(v || "").trim().toUpperCase());
+    return keys.includes("750") || keys.includes("IS-70");
+  }
+
+  function wpAccountCode(a) {
+    if (!a || typeof a !== "object") return "";
+    const v = wpAccountField(a, ["code", "accountCode", "account", "acct", "accountNumber"]);
+    return v === undefined ? "" : String(v).trim();
+  }
+
+  function wpAccountName(a) {
+    if (!a || typeof a !== "object") return "";
+    const v = wpAccountField(a, ["name", "accountName", "description", "label"]);
+    return v === undefined ? "" : String(v).trim();
+  }
+
+  function wpGlLines(eng) {
+    return eng && Array.isArray(eng.glLines) ? eng.glLines.filter((l) => l && typeof l === "object") : [];
+  }
+
+  function wpSourceRowKey(value) {
+    const text = String(value == null ? "" : value).trim();
+    const idx = text.lastIndexOf(":");
+    return idx >= 0 ? text.slice(idx + 1).trim() : text;
+  }
+
+  function wpFindGlLine(lines, sourceRow) {
+    const raw = String(sourceRow == null ? "" : sourceRow).trim();
+    if (!raw) return null;
+    const exact = lines.find((l) => String(l.sourceKey || "") === raw);
+    if (exact) return exact;
+    const key = wpSourceRowKey(raw);
+    const hits = lines.filter((l) => String(l.sourceRow || "") === key);
+    if (!hits.length) return null;
+    return hits.find((l) => l.sourceName && raw.startsWith(String(l.sourceName))) || hits[0];
+  }
+
+  function wpRound2(n) {
+    return Math.round(n * 100) / 100;
+  }
+
+  function wpGlAmount(line) {
+    if (!line) return 0;
+    if (line.debit !== undefined || line.credit !== undefined) return wpRound2(wpNum(line.debit) - wpNum(line.credit));
+    return wpRound2(wpNum(line.amount));
+  }
+
+  function wpGlVat(line) {
+    if (!line) return "";
+    const v = wpAccountField(line, ["vat", "vatAmount", "tax"]);
+    return v === undefined ? "" : wpRound2(wpNum(v));
+  }
+
+  function wpLedgerRowFromGl(line, extra) {
+    const excl = wpGlAmount(line);
+    const vat = wpGlVat(line);
+    return Object.assign({
+      date: line.date || "",
+      glRef: line.reference || "",
+      description: line.description || "",
+      allocation: String(line.accountCode || ""),
+      excl,
+      vat,
+      incl: vat === "" ? excl : wpRound2(excl + vat),
+      sourceRow: line.sourceKey || line.sourceRow || "",
+    }, extra || {});
+  }
+
+  function wpSectionSamples(eng, code) {
+    const wanted = String(code || "").trim().toUpperCase();
+    return ((eng && eng.samples) || []).filter((s) => s && typeof s === "object"
+      && (String(s.section || "").trim().toUpperCase() === wanted
+        || String(s.paper || "").trim().toUpperCase().startsWith(wanted + ".")));
+  }
+
+  function wpSampleAccountCode(sample, lines, accounts) {
+    const direct = wpAccountField(sample, ["accountCode", "account", "allocation"]);
+    if (direct !== undefined && accounts.has(String(direct).trim())) return String(direct).trim();
+    const line = wpFindGlLine(lines, sample.sourceRow);
+    if (line && accounts.has(String(line.accountCode || "").trim())) return String(line.accountCode || "").trim();
+    const text = String(sample.description || "") + " " + String(sample.reference || "");
+    const named = [...accounts].filter((code) => code && text.split(/[^A-Za-z0-9]+/).includes(code));
+    return named.length === 1 ? named[0] : "";
+  }
+
+  function wpHasCaptured(obj) {
+    return Boolean(obj) && typeof obj === "object" && Object.values(obj).some((v) => v !== "" && v != null);
+  }
+
+  function wpSampleLedgerRow(sample, lines) {
+    const line = wpFindGlLine(lines, sample.sourceRow);
+    const id = "S-" + String(sample.sampleId || sample.sourceRow || "");
+    let row;
+    if (line) {
+      row = wpLedgerRowFromGl(line, { id, sampleId: sample.sampleId || "", origin: "sample" });
+      if (!row.date) row.date = sample.date || "";
+      if (!row.glRef) row.glRef = sample.reference || "";
+      if (!row.description) row.description = sample.description || "";
+    } else {
+      const excl = wpRound2(wpNum(sample.amount));
+      row = {
+        id,
+        sampleId: sample.sampleId || "",
+        origin: "sample",
+        date: sample.date || "",
+        glRef: sample.reference || "",
+        description: sample.description || "",
+        allocation: String(sample.accountCode || ""),
+        excl,
+        vat: "",
+        incl: excl,
+        sourceRow: sample.sourceRow || "",
+      };
+    }
+    // Carry across any document / work already recorded on the sample itself.
+    if (wpHasCaptured(sample.doc)) row.doc = clone(sample.doc);
+    if (wpHasCaptured(sample.work)) row.work = clone(sample.work);
+    return row;
+  }
+
+  function wpGlLedgerRow(line) {
+    const key = line.sourceKey || line.sourceRow || "";
+    return wpLedgerRowFromGl(line, { id: "GL-" + key, origin: "gl" });
+  }
+
+  function wpRowKeys(row) {
+    const keys = [];
+    if (!row) return keys;
+    if (row.id) keys.push("id:" + row.id);
+    if (row.sampleId) keys.push("sample:" + row.sampleId);
+    if (row.sourceRow) keys.push("src:" + row.sourceRow, "srckey:" + wpSourceRowKey(row.sourceRow));
+    return keys;
+  }
+
+  function wpClassLetter(index) {
+    let n = index;
+    let out = "";
+    do {
+      out = String.fromCharCode(65 + (n % 26)) + out;
+      n = Math.floor(n / 26) - 1;
+    } while (n >= 0);
+    return out;
+  }
+
+  function wpClassAccountCodes(cls) {
+    if (!cls || typeof cls !== "object") return [];
+    if (Array.isArray(cls.accountCodes) && cls.accountCodes.length) return cls.accountCodes.map((c) => String(c).trim());
+    if (cls.accountCode) return [String(cls.accountCode).trim()];
+    return [];
+  }
+
+  function wpSyncExpenseClasses(eng, block, code) {
+    if (!block || !wpIsExpenseLead(code, block)) return false;
+    const accounts = [];
+    const seen = new Set();
+    (block.accounts || []).forEach((a) => {
+      const c = wpAccountCode(a);
+      if (!c || seen.has(c)) return;
+      seen.add(c);
+      accounts.push(a);
+    });
+    if (!accounts.length) return false;
+    let changed = false;
+    if (!Array.isArray(block.classes)) {
+      block.classes = [];
+      changed = true;
+    }
+    const classes = block.classes;
+    const covered = new Set();
+    classes.forEach((cls) => wpClassAccountCodes(cls).forEach((c) => covered.add(c)));
+    // Classes without account codes: match by account name so they are not duplicated.
+    classes.forEach((cls) => {
+      if (wpClassAccountCodes(cls).length) return;
+      const label = String((cls && (cls.class || cls.name)) || "").trim().toLowerCase();
+      if (!label) return;
+      accounts.forEach((a) => {
+        if (wpAccountName(a).toLowerCase() === label) covered.add(wpAccountCode(a));
+      });
+    });
+    const usedRefs = new Set(classes.map((c) => String((c && c.ref) || "")));
+    let letterIdx = 0;
+    const prefix = String(block.ref || code || "750").trim() + ".40-";
+    accounts.forEach((a) => {
+      const c = wpAccountCode(a);
+      if (covered.has(c)) return;
+      let ref = prefix + wpClassLetter(letterIdx);
+      while (usedRefs.has(ref)) {
+        letterIdx += 1;
+        ref = prefix + wpClassLetter(letterIdx);
+      }
+      letterIdx += 1;
+      usedRefs.add(ref);
+      classes.push({
+        ref,
+        class: wpAccountName(a) || c,
+        accountCodes: [c],
+        basis: "",
+        rows: [],
+        autoDerived: true,
+      });
+      covered.add(c);
+      changed = true;
+    });
+
+    const lines = wpGlLines(eng);
+    const accountSet = new Set(accounts.map(wpAccountCode));
+    const samplesByAccount = new Map();
+    wpSectionSamples(eng, "750").forEach((sample) => {
+      const c = wpSampleAccountCode(sample, lines, accountSet);
+      if (!c) return;
+      if (!samplesByAccount.has(c)) samplesByAccount.set(c, []);
+      samplesByAccount.get(c).push(sample);
+    });
+
+    classes.forEach((cls) => {
+      if (!cls || typeof cls !== "object") return;
+      if (!Array.isArray(cls.rows)) {
+        cls.rows = [];
+        changed = true;
+      }
+      const codes = wpClassAccountCodes(cls);
+      if (!codes.length) {
+        // Legacy class matched by name: recover its account code for row loading.
+        const label = String(cls.class || cls.name || "").trim().toLowerCase();
+        accounts.forEach((a) => {
+          if (label && wpAccountName(a).toLowerCase() === label) codes.push(wpAccountCode(a));
+        });
+        if (!codes.length) return;
+      }
+      const present = new Set();
+      cls.rows.forEach((row) => wpRowKeys(row).forEach((k) => present.add(k)));
+      const add = (row) => {
+        if (wpRowKeys(row).some((k) => present.has(k))) return;
+        cls.rows.push(row);
+        wpRowKeys(row).forEach((k) => present.add(k));
+        changed = true;
+      };
+      const samples = codes.flatMap((c) => samplesByAccount.get(c) || []);
+      samples.forEach((sample) => add(wpSampleLedgerRow(sample, lines)));
+      const sampleCount = cls.rows.filter((r) => r && r.origin === "sample").length;
+      if (!samples.length && !sampleCount && !cls.rows.length) {
+        lines.filter((l) => codes.includes(String(l.accountCode || "").trim())).forEach((l) => add(wpGlLedgerRow(l)));
+        if (cls.rows.length && cls.rowSource !== "gl") {
+          cls.rowSource = "gl";
+          changed = true;
+        }
+      } else if ((samples.length || sampleCount) && cls.rowSource !== "sample") {
+        cls.rowSource = "sample";
+        changed = true;
+      }
+      const n = samples.length || sampleCount;
+      const basis = cls.rowSource === "sample"
+        ? "Selected sample (" + n + " item" + (n === 1 ? "" : "s") + ") from 03_Sampling"
+        : cls.rowSource === "gl" ? "Imported general ledger lines for the account" : "";
+      if (basis && cls.basis !== basis && (cls.autoDerived || !cls.basis)) {
+        cls.basis = basis;
+        changed = true;
+      }
+    });
+    return changed;
+  }
+
+  function wpClassGlLines(eng, cls) {
+    const codes = wpClassAccountCodes(cls);
+    if (!codes.length) return [];
+    return wpGlLines(eng).filter((l) => codes.includes(String(l.accountCode || "").trim()));
+  }
+
+  function wpClassStatus(cls) {
+    const rows = (cls && cls.rows) || [];
+    if (!rows.length) return (cls && cls.status) || "Not started";
+    const verified = rows.filter((r) => wpRowVerified(r)).length;
+    const captured = rows.filter((r) => wpHasCaptured(r && r.doc)).length;
+    if (verified === rows.length) return "Verified";
+    if (verified || captured) return "In progress (" + verified + "/" + rows.length + " verified)";
+    return "Not started";
+  }
+
+  // Performance materiality for analytical review: the engagement's confirmed
+  // materiality first (as the working-paper header shows it), then the lead
+  // sheet's own copy. Accepts numbers or formatted strings ("R 72,000.00").
+  function wpPerformanceMateriality(eng, block) {
+    const engMat = (eng && eng.materiality) || {};
+    const blockMat = (block && block.materiality) || {};
+    const candidates = [engMat.pm, engMat.PM, engMat.performanceMateriality, blockMat.pm, blockMat.PM, blockMat.performanceMateriality];
+    for (const v of candidates) {
+      if (v === "" || v == null) continue;
+      const n = parseMoney(v);
+      if (n != null && n > 0) return n;
+    }
+    return 0;
+  }
+
+  // 750.50 completeness: ledger total and line count per account from the
+  // imported GL (line detail when available, otherwise the TB-GL reconciliation).
+  function wpLedgerForAccount(eng, code) {
+    const wanted = String(code || "").trim();
+    if (!wanted) return null;
+    const lines = wpGlLines(eng).filter((l) => String(l.accountCode || "").trim() === wanted);
+    if (lines.length) {
+      return { total: wpRound2(lines.reduce((s, l) => s + wpGlAmount(l), 0)), count: lines.length, source: "gl" };
+    }
+    const recon = ((eng && eng.tbRecons) || []).find((r) => r && String(r.accountCode || "").trim() === wanted);
+    if (recon && recon.inGl !== false) {
+      const total = recon.glMovement !== undefined && recon.glMovement !== null && recon.glMovement !== ""
+        ? wpNum(recon.glMovement)
+        : wpNum(recon.glClosing) - wpNum(recon.glOpening);
+      return { total: wpRound2(total), count: null, source: "recon" };
+    }
+    return null;
+  }
+
+  // The client trial balance figure the GL is reconciled to (before audit adjustments).
+  function wpCompletenessTb(a) {
+    if (a.unadjusted !== undefined && a.unadjusted !== null && a.unadjusted !== "") return wpNum(a.unadjusted);
+    if (a.adjustments !== undefined && a.adjustments !== null && a.adjustments !== "") return wpNum(a.cy) - wpNum(a.adjustments);
+    return wpNum(a.cy);
+  }
+
   function renderWpAnalytical(container, eng, block, def) {
-    const mat = block.materiality || {};
-    const pm = wpNum(mat.pm);
+    const pm = wpPerformanceMateriality(eng, block);
+    const pmKnown = pm > 0;
     const commentary = block.commentary || {};
     const ref = (def.workingPapers.find((w) => w.key === "analytical") || {}).ref || "";
     container.innerHTML = `
@@ -6725,13 +7063,14 @@ let groupActorName = '';
             ${(block.accounts || [])
               .map((a) => {
                 const move = wpNum(a.cy) - wpNum(a.py);
-                return `<tr${Math.abs(move) > pm ? ' class="wp750-attention"' : ""}><td class="wp750-mono">${esc(a.code)}</td><td>${esc(a.name)}</td><td>${esc(a.branch || "")}</td><td class="num">${wpMoney(a.cy)}</td><td class="num">${wpMoney(a.py)}</td><td class="num">${wpMoney(move)}</td><td class="num">${wpNum(a.py) ? ((move / Math.abs(wpNum(a.py))) * 100).toFixed(1) + "%" : "n/a"}</td><td>${Math.abs(move) > pm ? "Yes" : "No"}</td><td><input class="wp750-input" data-wp-commentary="${esc(a.code)}" value="${esc(commentary[a.code] || "")}" placeholder="commentary" aria-label="Commentary ${esc(a.code)}" /></td></tr>`;
+                const abovePm = pmKnown && Math.abs(move) > pm;
+                return `<tr${abovePm ? ' class="wp750-attention"' : ""}><td class="wp750-mono">${esc(a.code)}</td><td>${esc(a.name)}</td><td>${esc(a.branch || "")}</td><td class="num">${wpMoney(a.cy)}</td><td class="num">${wpMoney(a.py)}</td><td class="num">${wpMoney(move)}</td><td class="num">${wpNum(a.py) ? ((move / Math.abs(wpNum(a.py))) * 100).toFixed(1) + "%" : "n/a"}</td><td>${abovePm ? "Yes" : "No"}</td><td><input class="wp750-input" data-wp-commentary="${esc(a.code)}" value="${esc(commentary[a.code] || "")}" placeholder="commentary" aria-label="Commentary ${esc(a.code)}" /></td></tr>`;
               })
               .join("")}
           </tbody>
           <tfoot><tr class="wp750-total"><td colspan="3">${(block.accounts || []).length} accounts</td><td class="num">${wpMoney((block.accounts || []).reduce((s, a) => s + wpNum(a.cy), 0))}</td><td class="num">${wpMoney((block.accounts || []).reduce((s, a) => s + wpNum(a.py), 0))}</td><td class="num">${wpMoney((block.accounts || []).reduce((s, a) => s + wpNum(a.cy) - wpNum(a.py), 0))}</td><td class="num"></td><td></td><td>${wpTick("TB", activeLeadSheet)}</td></tr></tfoot>
         </table></div>
-        <p class="wp750-note">A movement above performance materiality of ${esc(currencySymbolFor(eng))} ${wpMoney(pm)} is highlighted. Commentary is recorded only where evidence supports it; a blank field is an open analytical review point, not an accepted movement.</p>
+        <p class="wp750-note">${pmKnown ? `A movement above performance materiality of ${esc(currencySymbolFor(eng))} ${wpMoney(pm)} is highlighted.` : "Performance materiality is not set, so no movement is highlighted against it."} Commentary is recorded only where evidence supports it; a blank field is an open analytical review point, not an accepted movement.</p>
       </div>`;
   }
 
@@ -6747,11 +7086,12 @@ let groupActorName = '';
         <div class="table-scroll"><table class="wp750-table wp750-register">
           <thead><tr><th style="width:34px">#</th><th>Expense class</th><th class="num">FY2026</th><th style="width:110px">Schedule</th><th>Basis of selection</th><th class="num" style="width:76px">Documents</th><th style="width:170px">Status</th></tr></thead>
           <tbody>
+            ${classes.length ? "" : `<tr><td colspan="7" class="wp750-empty">No expense class schedule yet. Classes are created from the lead sheet accounts once the trial balance is imported.</td></tr>`}
             ${classes
               .map((c, i) => {
                 const t = wpClassTotals(block, c);
                 return `<tr class="wp750-register-row ${c.ref === (cls || {}).ref ? "selected" : ""}" data-wp-class="${esc(c.ref)}">
-                  <td class="wp750-mono">${i + 1}</td><td>${esc(c.class)}</td><td class="num">${wpMoney(t.cy)}</td><td class="wp750-mono">${esc(c.ref)}</td><td>${esc(c.basis)}</td><td class="num">${t.documents}</td><td><span class="badge badge-draft">${esc(c.status || "Not started")}</span></td></tr>`;
+                  <td class="wp750-mono">${i + 1}</td><td>${esc(c.class)}</td><td class="num">${wpMoney(t.cy)}</td><td class="wp750-mono">${esc(c.ref)}</td><td>${esc(c.basis)}</td><td class="num">${t.documents}</td><td><span class="badge ${wpClassStatus(c) === "Verified" ? "badge-verified" : "badge-draft"}">${esc(wpClassStatus(c))}</span></td></tr>`;
               })
               .join("")}
           </tbody>
@@ -6801,6 +7141,16 @@ let groupActorName = '';
 
         <div class="wp750-block-label" style="margin-top:16px">${accounts.map((a) => esc(a.code)).join(" &middot; ") || esc(cls.class)} &nbsp;|&nbsp; general ledger against supporting documentation</div>
         <p class="wp750-scrollhint">Three blocks side by side on one row per document: 1 the ledger, 2 the document captured separately, 3 the work done. Scroll sideways for tables 2 and 3.</p>
+        ${(() => {
+          const glCount = wpClassGlLines(eng, cls).length;
+          const loaded = new Set(rows.flatMap((r) => wpRowKeys(r)));
+          const missing = wpClassGlLines(eng, cls).filter((l) => !wpRowKeys(wpGlLedgerRow(l)).some((k) => loaded.has(k))).length;
+          const sampleCount = rows.filter((r) => r && r.origin === "sample").length;
+          const sourceNote = sampleCount
+            ? `${sampleCount} line${sampleCount === 1 ? "" : "s"} from the selected ${esc(activeLeadSheet)} sample`
+            : rows.length ? `${rows.length} imported general ledger line${rows.length === 1 ? "" : "s"}` : "No ledger lines loaded";
+          return `<div class="wp750-inline" data-wp-class-source="${esc(cls.ref)}"><span>${sourceNote}${glCount ? ` &middot; ${glCount} ledger line${glCount === 1 ? "" : "s"} imported for this class` : ""}</span>${missing ? `<button type="button" class="btn btn-sm" data-wp-class-loadgl="${esc(cls.ref)}">Load remaining ledger lines (${missing})</button>` : ""}</div>`;
+        })()}
         <div class="wp750-threewrap" role="region" aria-label="Three tables: general ledger, supporting document, work done" tabindex="0">
           <table class="wp750-table wp750-3t">
             <colgroup>
@@ -6946,24 +7296,34 @@ let groupActorName = '';
       <div class="card wp750-card">
         <h2 class="card-title">${esc(ref)} &middot; Population tied to the trial balance, account by account</h2>
         <div class="table-scroll"><table class="wp750-table">
-          <thead><tr><th>Account</th><th>Account name</th><th>Branch</th><th class="num">TB current year</th><th class="num">TB prior year</th><th class="num">Ledger lines held</th><th class="num">Difference</th><th>Status</th></tr></thead>
+          <thead><tr><th>Account</th><th>Account name</th><th>Branch</th><th class="num">TB current year</th><th class="num">TB prior year</th><th class="num">Ledger lines held</th><th class="num">GL lines</th><th class="num">Difference</th><th>Status</th></tr></thead>
           <tbody>
             ${rows
               .map(
                 (a) => {
-                  const hasLedger = a.ledger !== "" && a.ledger != null;
-                  const diff = hasLedger ? wpNum(a.cy) - wpNum(a.ledger) : null;
+                  const manualLedger = a.ledger !== "" && a.ledger != null;
+                  const imported = manualLedger ? null : wpLedgerForAccount(eng, a.code);
+                  const hasLedger = manualLedger || Boolean(imported);
+                  const ledgerValue = manualLedger ? wpNum(a.ledger) : imported ? imported.total : null;
+                  const tbAmount = wpCompletenessTb(a);
+                  const diff = hasLedger ? wpRound2(tbAmount - ledgerValue) : null;
+                  const agreed = diff != null && Math.abs(diff) < 0.01;
+                  const manualStatus = a.status && a.status !== "Not started" ? a.status : "";
+                  const status = manualStatus || (diff == null ? "Not started" : agreed ? "Agreed" : "Open");
+                  const glInfo = wpLedgerForAccount(eng, a.code);
+                  const lineCount = glInfo && glInfo.count != null ? glInfo.count : (a.ledgerLines != null ? a.ledgerLines : null);
                   return `<tr>
                     <td class="wp750-mono">${esc(a.code)}</td>
                     <td>${esc(a.name)}</td>
                     <td>${esc(a.branch || "")}</td>
-                    <td class="num">${wpMoney(a.cy)}</td>
+                    <td class="num">${wpMoney(tbAmount)}</td>
                     <td class="num">${wpMoney(a.py)}</td>
-                    <td class="num"><input class="wp750-input num" inputmode="decimal" data-wp-acct-ledger="${esc(a.code)}" value="${hasLedger ? esc(a.ledger) : ""}" placeholder="0.00" aria-label="Ledger total ${esc(a.code)}" /></td>
-                    <td class="num ${diff != null && Math.abs(diff) > 0.005 ? "wp750-differs" : ""}">${diff == null ? "&ndash;" : wpMoney(diff)}</td>
+                    <td class="num"><input class="wp750-input num" inputmode="decimal" data-wp-acct-ledger="${esc(a.code)}" value="${manualLedger ? esc(a.ledger) : ledgerValue == null ? "" : esc(ledgerValue.toFixed(2))}" placeholder="0.00" aria-label="Ledger total ${esc(a.code)}" title="${manualLedger ? "Manual ledger total" : imported ? (imported.source === "gl" ? "Imported general ledger lines" : "TB-GL reconciliation") : "No ledger imported"}" /></td>
+                    <td class="num">${lineCount == null ? "&ndash;" : esc(lineCount)}</td>
+                    <td class="num ${diff != null && Math.abs(diff) >= 0.01 ? "wp750-differs" : ""}">${diff == null ? "&ndash;" : wpMoney(diff)}</td>
                     <td>
                       <select class="wp750-input" data-wp-acct-status="${esc(a.code)}" aria-label="Status ${esc(a.code)}">
-                        ${statuses.map((st) => `<option value="${esc(st)}" ${(a.status || "Not started") === st ? "selected" : ""}>${esc(st)}</option>`).join("")}
+                        ${statuses.map((st) => `<option value="${esc(st)}" ${status === st ? "selected" : ""}>${esc(st)}</option>`).join("")}
                       </select>
                     </td>
                   </tr>`;
@@ -6971,9 +7331,18 @@ let groupActorName = '';
               )
               .join("")}
           </tbody>
-          <tfoot><tr class="wp750-total"><td colspan="3">${rows.length} accounts</td><td class="num">${wpMoney(rows.reduce((s, a) => s + wpNum(a.cy), 0))}</td><td class="num">${wpMoney(rows.reduce((s, a) => s + wpNum(a.py), 0))}</td><td class="num">${wpMoney(rows.reduce((s, a) => s + wpNum(a.ledger), 0))}</td><td class="num"></td><td>${wpTick("TB", activeLeadSheet)}</td></tr></tfoot>
+          <tfoot><tr class="wp750-total"><td colspan="3">${rows.length} accounts</td><td class="num">${wpMoney(rows.reduce((s, a) => s + wpCompletenessTb(a), 0))}</td><td class="num">${wpMoney(rows.reduce((s, a) => s + wpNum(a.py), 0))}</td><td class="num">${wpMoney(rows.reduce((s, a) => {
+              if (a.ledger !== "" && a.ledger != null) return s + wpNum(a.ledger);
+              const imported = wpLedgerForAccount(eng, a.code);
+              return s + (imported ? imported.total : 0);
+            }, 0))}</td><td class="num"></td><td class="num">${wpMoney(rows.reduce((s, a) => {
+              const manual = a.ledger !== "" && a.ledger != null;
+              const imported = manual ? null : wpLedgerForAccount(eng, a.code);
+              if (!manual && !imported) return s;
+              return s + wpCompletenessTb(a) - (manual ? wpNum(a.ledger) : imported.total);
+            }, 0))}</td><td>${wpTick("TB", activeLeadSheet)}</td></tr></tfoot>
         </table></div>
-        <p class="wp750-note">The population is every trial balance account on this lead sheet. Enter the general ledger extract balance per account; any non-zero difference remains visible.</p>
+        <p class="wp750-note">The population is every trial balance account on this lead sheet. Ledger lines held is pulled from the imported general ledger (or the TB-GL reconciliation) and compared with the trial balance before audit adjustments; type over it to record a manual ledger total. Any non-zero difference remains visible.</p>
       </div>
       ${!def.workingPapers.some((w) => w.key === "cutoff")
         ? `<div class="card wp750-card">
@@ -7793,6 +8162,24 @@ let groupActorName = '';
       }
       if (rerender !== false) renderMainContent();
     };
+    container.querySelectorAll("[data-wp-class-loadgl]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const ref = btn.getAttribute("data-wp-class-loadgl");
+        const cls = (block.classes || []).find((c) => c.ref === ref);
+        if (!cls) return;
+        commit(() => {
+          cls.rows = Array.isArray(cls.rows) ? cls.rows : [];
+          const present = new Set();
+          cls.rows.forEach((row) => wpRowKeys(row).forEach((k) => present.add(k)));
+          wpClassGlLines(eng, cls).forEach((line) => {
+            const row = wpGlLedgerRow(line);
+            if (wpRowKeys(row).some((k) => present.has(k))) return;
+            cls.rows.push(row);
+            wpRowKeys(row).forEach((k) => present.add(k));
+          });
+        });
+      });
+    });
     container.querySelectorAll("[data-wp-class]").forEach((tr) => {
       tr.addEventListener("click", () => {
         activeLeadSheetClass = tr.getAttribute("data-wp-class");

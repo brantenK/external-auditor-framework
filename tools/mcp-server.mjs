@@ -51,6 +51,284 @@ import {
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RELEASE_DIR = path.resolve(HERE, "..");
+// 750.40 expense-class vouching support for AI agents.
+//
+// Mirrors the browser derivation in app.js (wpSyncExpenseClasses): one class per
+// 750 lead-sheet account (750.40-A, -B, ...), selected 750 samples loaded into
+// the class of their GL account (matched through sourceRow), imported GL lines
+// as the fallback for an account without a selected sample. Existing classes,
+// captured document fields and work-done checks are preserved.
+
+const MCP_DOC_FIELDS = ["date", "invoiceNumber", "supplier", "description", "excl", "vat", "incl"];
+const MCP_WORK_FIELDS = ["vatCorrect", "casts", "capital", "companyName", "classification"];
+
+function mcpNum(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function mcpRound2(n) {
+  return Math.round(n * 100) / 100;
+}
+
+function mcpAccountCode(a) {
+  if (!a || typeof a !== "object") return "";
+  for (const k of ["code", "accountCode", "account", "acct", "accountNumber"]) {
+    if (a[k] !== undefined && a[k] !== null && a[k] !== "") return String(a[k]).trim();
+  }
+  return "";
+}
+
+function mcpAccountName(a) {
+  if (!a || typeof a !== "object") return "";
+  for (const k of ["name", "accountName", "description", "label"]) {
+    if (a[k] !== undefined && a[k] !== null && a[k] !== "") return String(a[k]).trim();
+  }
+  return "";
+}
+
+function mcpReadGlLines(folderPath) {
+  if (!folderPath) return [];
+  const file = path.join(folderPath, "01_Source_Data", "_imports", "gl-batches.json");
+  const data = readJsonSafe(file, {});
+  const batches = data && Array.isArray(data.batches) ? data.batches : [];
+  const lines = [];
+  for (const batch of batches) {
+    const sourceName = String((batch && batch.sourceName) || "").trim();
+    for (const row of (batch && batch.rows) || []) {
+      if (!row || typeof row !== "object") continue;
+      const sourceRow = String(row.sourceRow || "").trim();
+      lines.push({ ...row, sourceRow, sourceName, sourceKey: sourceName ? `${sourceName}:${sourceRow}` : sourceRow });
+    }
+  }
+  return lines;
+}
+
+function mcpSourceRowKey(value) {
+  const text = String(value == null ? "" : value).trim();
+  const idx = text.lastIndexOf(":");
+  return idx >= 0 ? text.slice(idx + 1).trim() : text;
+}
+
+function mcpFindGlLine(lines, sourceRow) {
+  const raw = String(sourceRow == null ? "" : sourceRow).trim();
+  if (!raw) return null;
+  const exact = lines.find((l) => l.sourceKey === raw);
+  if (exact) return exact;
+  const key = mcpSourceRowKey(raw);
+  const hits = lines.filter((l) => String(l.sourceRow || "") === key);
+  if (!hits.length) return null;
+  return hits.find((l) => l.sourceName && raw.startsWith(l.sourceName)) || hits[0];
+}
+
+function mcpGlAmount(line) {
+  if (line.debit !== undefined || line.credit !== undefined) return mcpRound2(mcpNum(line.debit) - mcpNum(line.credit));
+  return mcpRound2(mcpNum(line.amount));
+}
+
+function mcpLedgerRow(line, extra) {
+  const excl = mcpGlAmount(line);
+  const vatRaw = [line.vat, line.vatAmount, line.tax].find((v) => v !== undefined && v !== null && v !== "");
+  const vat = vatRaw === undefined ? "" : mcpRound2(mcpNum(vatRaw));
+  return {
+    date: line.date || "",
+    glRef: line.reference || "",
+    description: line.description || "",
+    allocation: String(line.accountCode || ""),
+    excl,
+    vat,
+    incl: vat === "" ? excl : mcpRound2(excl + vat),
+    sourceRow: line.sourceKey || line.sourceRow || "",
+    ...extra,
+  };
+}
+
+function mcpClassCodes(cls) {
+  if (Array.isArray(cls.accountCodes) && cls.accountCodes.length) return cls.accountCodes.map((c) => String(c).trim());
+  if (cls.accountCode) return [String(cls.accountCode).trim()];
+  return [];
+}
+
+function mcpRowKeys(row) {
+  const keys = [];
+  if (!row) return keys;
+  if (row.id) keys.push(`id:${row.id}`);
+  if (row.sampleId) keys.push(`sample:${row.sampleId}`);
+  if (row.sourceRow) keys.push(`src:${row.sourceRow}`, `srckey:${mcpSourceRowKey(row.sourceRow)}`);
+  return keys;
+}
+
+function mcpLetter(index) {
+  let n = index;
+  let out = "";
+  do {
+    out = String.fromCharCode(65 + (n % 26)) + out;
+    n = Math.floor(n / 26) - 1;
+  } while (n >= 0);
+  return out;
+}
+
+function mcpCaptured(obj) {
+  return Boolean(obj) && typeof obj === "object" && Object.values(obj).some((v) => v !== "" && v != null);
+}
+
+function mcpSyncExpenseClasses(lead, eng, lines) {
+  const accounts = [];
+  const seen = new Set();
+  for (const a of lead.accounts || []) {
+    const c = mcpAccountCode(a);
+    if (!c || seen.has(c)) continue;
+    seen.add(c);
+    accounts.push(a);
+  }
+  if (!Array.isArray(lead.classes)) lead.classes = [];
+  const classes = lead.classes;
+  const covered = new Set();
+  classes.forEach((cls) => mcpClassCodes(cls).forEach((c) => covered.add(c)));
+  classes.forEach((cls) => {
+    if (mcpClassCodes(cls).length) return;
+    const label = String(cls.class || cls.name || "").trim().toLowerCase();
+    accounts.forEach((a) => {
+      if (label && mcpAccountName(a).toLowerCase() === label) covered.add(mcpAccountCode(a));
+    });
+  });
+  const used = new Set(classes.map((c) => String(c.ref || "")));
+  let letter = 0;
+  for (const a of accounts) {
+    const c = mcpAccountCode(a);
+    if (covered.has(c)) continue;
+    let ref = `750.40-${mcpLetter(letter)}`;
+    while (used.has(ref)) ref = `750.40-${mcpLetter(++letter)}`;
+    letter += 1;
+    used.add(ref);
+    classes.push({ ref, class: mcpAccountName(a) || c, accountCodes: [c], basis: "", rows: [], autoDerived: true });
+    covered.add(c);
+  }
+  const accountSet = new Set(accounts.map(mcpAccountCode));
+  const byAccount = new Map();
+  for (const sample of eng.samples || []) {
+    if (!sample || typeof sample !== "object") continue;
+    const sec = String(sample.section || "").trim().toUpperCase();
+    const paper = String(sample.paper || "").trim().toUpperCase();
+    if (sec !== "750" && !paper.startsWith("750.")) continue;
+    let code = "";
+    const direct = [sample.accountCode, sample.account, sample.allocation].find((v) => v !== undefined && v !== null && v !== "");
+    if (direct !== undefined && accountSet.has(String(direct).trim())) code = String(direct).trim();
+    if (!code) {
+      const line = mcpFindGlLine(lines, sample.sourceRow);
+      if (line && accountSet.has(String(line.accountCode || "").trim())) code = String(line.accountCode).trim();
+    }
+    if (!code) continue;
+    if (!byAccount.has(code)) byAccount.set(code, []);
+    byAccount.get(code).push(sample);
+  }
+  for (const cls of classes) {
+    if (!Array.isArray(cls.rows)) cls.rows = [];
+    let codes = mcpClassCodes(cls);
+    if (!codes.length) {
+      const label = String(cls.class || cls.name || "").trim().toLowerCase();
+      codes = accounts.filter((a) => label && mcpAccountName(a).toLowerCase() === label).map(mcpAccountCode);
+      if (!codes.length) continue;
+    }
+    const present = new Set();
+    cls.rows.forEach((row) => mcpRowKeys(row).forEach((k) => present.add(k)));
+    const add = (row) => {
+      if (mcpRowKeys(row).some((k) => present.has(k))) return;
+      cls.rows.push(row);
+      mcpRowKeys(row).forEach((k) => present.add(k));
+    };
+    const samples = codes.flatMap((c) => byAccount.get(c) || []);
+    for (const sample of samples) {
+      const line = mcpFindGlLine(lines, sample.sourceRow);
+      const extra = { id: `S-${sample.sampleId || sample.sourceRow || ""}`, sampleId: sample.sampleId || "", origin: "sample" };
+      let row;
+      if (line) {
+        row = mcpLedgerRow(line, extra);
+      } else {
+        const excl = mcpRound2(mcpNum(sample.amount));
+        row = { ...extra, date: sample.date || "", glRef: sample.reference || "", description: sample.description || "", allocation: String(sample.accountCode || ""), excl, vat: "", incl: excl, sourceRow: sample.sourceRow || "" };
+      }
+      if (mcpCaptured(sample.doc)) row.doc = structuredClone(sample.doc);
+      if (mcpCaptured(sample.work)) row.work = structuredClone(sample.work);
+      add(row);
+    }
+    const sampleRows = cls.rows.filter((r) => r && r.origin === "sample").length;
+    if (!samples.length && !sampleRows && !cls.rows.length) {
+      lines.filter((l) => codes.includes(String(l.accountCode || "").trim()))
+        .forEach((l) => add(mcpLedgerRow(l, { id: `GL-${l.sourceKey || l.sourceRow || ""}`, origin: "gl" })));
+      if (cls.rows.length) cls.rowSource = "gl";
+    } else if (samples.length || sampleRows) {
+      cls.rowSource = "sample";
+    }
+    if (cls.autoDerived || !cls.basis) {
+      if (cls.rowSource === "sample") {
+        const n = samples.length || sampleRows;
+        cls.basis = `Selected sample (${n} item${n === 1 ? "" : "s"}) from 03_Sampling`;
+      } else if (cls.rowSource === "gl") {
+        cls.basis = "Imported general ledger lines for the account";
+      }
+    }
+  }
+  return classes;
+}
+
+function mcpApplyVouching(lead, eng, updates) {
+  const lines = mcpReadGlLines(eng.folderPath);
+  mcpSyncExpenseClasses(lead, eng, lines);
+  const results = [];
+  for (const upd of updates) {
+    if (!upd || typeof upd !== "object") throw new Error("Each vouching entry must be an object.");
+    const wanted = {
+      rowId: String(upd.rowId || "").trim(),
+      sampleId: String(upd.sampleId || "").trim(),
+      sourceRow: String(upd.sourceRow || "").trim(),
+    };
+    if (!wanted.rowId && !wanted.sampleId && !wanted.sourceRow) {
+      throw new Error("Each vouching entry needs rowId, sampleId or sourceRow to identify the ledger line.");
+    }
+    let found = null;
+    for (const cls of lead.classes || []) {
+      if (upd.classRef && String(cls.ref) !== String(upd.classRef)) continue;
+      for (const row of cls.rows || []) {
+        const hit = (wanted.rowId && String(row.id) === wanted.rowId)
+          || (wanted.sampleId && String(row.sampleId || "") === wanted.sampleId)
+          || (wanted.sourceRow && (String(row.sourceRow || "") === wanted.sourceRow
+            || mcpSourceRowKey(row.sourceRow) === mcpSourceRowKey(wanted.sourceRow)));
+        if (hit) {
+          found = { cls, row };
+          break;
+        }
+      }
+      if (found) break;
+    }
+    if (!found) {
+      throw new Error(`No 750.40 vouching row matches ${JSON.stringify(wanted)}.`);
+    }
+    const { cls, row } = found;
+    if (upd.doc && typeof upd.doc === "object") {
+      row.doc = { date: "", invoiceNumber: "", supplier: "", description: "", excl: "", vat: "", incl: "", ...(row.doc || {}) };
+      for (const f of MCP_DOC_FIELDS) {
+        if (upd.doc[f] === undefined) continue;
+        const v = upd.doc[f];
+        row.doc[f] = ["excl", "vat", "incl"].includes(f) ? (v === "" || v === null ? "" : mcpNum(v)) : String(v == null ? "" : v).trim();
+      }
+      if ((upd.doc.excl !== undefined || upd.doc.vat !== undefined) && upd.doc.incl === undefined
+        && row.doc.excl !== "" && row.doc.vat !== "") {
+        row.doc.incl = mcpRound2(mcpNum(row.doc.excl) + mcpNum(row.doc.vat));
+      }
+    }
+    if (upd.work && typeof upd.work === "object") {
+      row.work = { ...(row.work || {}) };
+      for (const f of MCP_WORK_FIELDS) {
+        if (upd.work[f] === undefined) continue;
+        row.work[f] = String(upd.work[f] == null ? "" : upd.work[f]).trim();
+      }
+    }
+    results.push({ classRef: cls.ref, rowId: row.id, sampleId: row.sampleId || "", doc: row.doc || {}, work: row.work || {} });
+  }
+  return results;
+}
+
 const SERVER_INFO = { name: "external-auditor-mcp", version: "1.1.1" };
 const PROTOCOL_VERSION = "2024-11-05";
 
@@ -614,6 +892,11 @@ export const MCP_TOOLS = [
         assertions: { type: "array", items: { type: "string" } },
         procedures: { type: "array", items: { type: "object" } },
         leadSheet: { type: "object" },
+        vouching: {
+          type: "array",
+          description: "750.40 substantive vouching entries. Each identifies a ledger line by rowId, sampleId or sourceRow and records doc { date, invoiceNumber, supplier, description, excl, vat, incl } and/or work { vatCorrect, casts, capital, companyName, classification }. Expense classes are derived from the lead sheet accounts first when missing.",
+          items: { type: "object" },
+        },
         accounts: { type: "array", items: { type: "object" } },
         leadSheetConclusion: { type: "string" },
         notes: { type: "string" },
@@ -1407,7 +1690,7 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
       const hasScheduleUpdate = Boolean(args.scheduleRef && String(args.scheduleRef).trim());
       const hasSectionCoverageUpdate = [
         "code", "name", "mode", "scoped", "linkedTo", "assertions", "procedures",
-        "leadSheet", "accounts", "leadSheetConclusion", "notes", "scopeNote",
+        "leadSheet", "accounts", "leadSheetConclusion", "notes", "scopeNote", "vouching",
         "rationale", "dormantTemplate", "documentedZeroScope", "status", "conclusion",
       ].some((k) => args[k] !== undefined);
       if (!hasScheduleUpdate && !hasSectionCoverageUpdate) {
@@ -1482,6 +1765,15 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
         ...incomingLeadSheet,
         schedules: mergedLeadSchedules,
       };
+      let vouchingResults = null;
+      if (args.vouching !== undefined) {
+        if (!Array.isArray(args.vouching)) throw new Error("vouching must be an array of entries.");
+        const sectionCode = String(currentSection.code || args.code || args.areaId || "").trim();
+        if (sectionCode !== "750" && String(currentSection.areaId || "").trim() !== "750") {
+          throw new Error("vouching entries are recorded on the 750 expense-class schedules (750.40).");
+        }
+        vouchingResults = mcpApplyVouching(mergedLeadSheet, eng, args.vouching);
+      }
       if (Array.isArray(args.accounts)) mergedLeadSheet.accounts = args.accounts;
       if (typeof args.leadSheetConclusion === "string") {
         mergedLeadSheet.conclusion = args.leadSheetConclusion;
@@ -1534,6 +1826,7 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
         code: sections[idx].code,
         scheduleRef: args.scheduleRef || null,
         calculatorResult: calcResult,
+        ...(vouchingResults ? { vouching: vouchingResults } : {}),
       };
       summary = hasScheduleUpdate
         ? `Updated schedule ${args.areaId}/${args.scheduleRef}`

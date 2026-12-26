@@ -496,6 +496,38 @@ def read_opex_pack(child: Path, journal: list[dict], eng: dict) -> None:
         eng["samples"] = [*eng["samples"], *prepared["samples"]]
 
 
+
+_GL_LINE_FIELDS = ("sourceRow", "date", "accountCode", "accountName", "reference", "description",
+                   "debit", "credit", "rowType", "vat", "vatAmount", "tax", "excl", "incl")
+
+
+def imported_gl_lines(child: Path) -> list[dict]:
+    """Read-only projection of the committed GL import batches for working papers.
+
+    Attached to the engagement AFTER its revision is computed, so exposing the
+    ledger lines never changes the engagement revision. Each line carries the
+    "<sourceName>:<sourceRow>" key that sample selections record in sourceRow.
+    """
+    data = load_json(_batches_path(child, "gl"), {})
+    batches = data.get("batches", []) if isinstance(data, dict) else []
+    lines: list[dict] = []
+    for batch in batches:
+        if not isinstance(batch, dict):
+            continue
+        source_name = str(batch.get("sourceName") or "").strip()
+        for row in batch.get("rows") or []:
+            if not isinstance(row, dict):
+                continue
+            line = {field: row[field] for field in _GL_LINE_FIELDS if field in row}
+            source_row = str(row.get("sourceRow") or "").strip()
+            line["sourceRow"] = source_row
+            line["sourceKey"] = f"{source_name}:{source_row}" if source_name else source_row
+            line["sourceName"] = source_name
+            line["batchId"] = str(batch.get("batchId") or "")
+            lines.append(line)
+    return lines
+
+
 def read_engagement(child: Path, identity=None) -> dict:
     eng = load_json(child / "engagement.json", {})
     if identity is None:
@@ -605,6 +637,7 @@ def read_engagement(child: Path, identity=None) -> dict:
         eng["status"] = "SIGNED OFF"
         eng["sealedWorkingCopyChanged"] = seal.get("revision") != revision
     eng["misstatementSummary"] = misstatement_summary(eng)
+    eng["glLines"] = imported_gl_lines(child)
     return eng
 
 
