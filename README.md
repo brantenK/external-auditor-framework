@@ -16,6 +16,36 @@
 
 ---
 
+## Preview
+
+All screenshots below show a synthetic IFRS for SMEs engagement, **Karoo Industrial Supplies (Pty) Ltd**. No real client data is shown.
+
+![Engagement Home showing materiality, ISA workflow progress, and the completed agent timeline](docs/screenshots/home-overview.png)
+
+*Engagement Home — materiality, ISA workflow progress, and completed agent timeline.*
+
+**Lead sheets with live Unadjusted → Adjustments → Final balances**
+
+![Cash and cash equivalents lead sheet (420) with Unadjusted, Adjustments, and Final balances](docs/screenshots/workpaper-cash-420.png)
+
+*420 · Cash and cash equivalents — Unadjusted → Adjustments → Final, tied to the trial balance.*
+
+![Trade and other payables lead sheet (630) with Unadjusted, Adjustments, and Final balances](docs/screenshots/workpaper-payables-630.png)
+
+*630 · Trade and other payables — Unadjusted → Adjustments → Final, including the posted audit adjustment.*
+
+![Other expenses lead sheet (750) with Unadjusted, Adjustments, and Final balances](docs/screenshots/workpaper-expenses-750.png)
+
+*750 · Other expenses — Unadjusted → Adjustments → Final, including the posted audit adjustment.*
+
+**Senior review checklist (`SR-01`–`SR-14`) and misstatement summary**
+
+![Review screen showing the senior review checklist SR-01 to SR-14 and the misstatement summary](docs/screenshots/review-gates.png)
+
+*Review — senior review checklist (`SR-01`–`SR-14`, 14/14 passed) and the corrected / uncorrected / projected misstatement summary.*
+
+---
+
 ## Install with your AI agent
 
 External Auditor Framework is designed to be installed by a **terminal-capable coding agent** such as OpenAI Codex, Claude Code, Cursor, OpenCode, Google Antigravity, or Gemini CLI — an agent that can run shell commands on your computer.
