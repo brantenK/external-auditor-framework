@@ -689,9 +689,30 @@ let groupActorName = '';
     return `${prefix}-${String(n).padStart(4, "0")}`;
   }
 
+  const CURRENCY_SYMBOLS = {
+    ZAR: "R",
+    USD: "$",
+    EUR: "€",
+    GBP: "£",
+    AUD: "A$",
+    CAD: "C$",
+    NZD: "NZ$",
+    JPY: "¥",
+    CNY: "¥",
+    INR: "₹",
+    CHF: "CHF",
+    NAD: "N$",
+    BWP: "P",
+  };
+
   function currencySymbolFor(eng) {
     const e = eng || (typeof getActiveEngagement === "function" ? getActiveEngagement() : null);
-    return String((e && e.currencySymbol) || (state && state.preferences && state.preferences.currencySymbol) || "$");
+    const code = String((e && e.currency) || (state && state.preferences && state.preferences.currency) || "").trim().toUpperCase();
+    const explicit = String((e && e.currencySymbol) || "").trim();
+    if (explicit && (!code || code === "USD" || explicit !== "$")) return explicit;
+    if (code && CURRENCY_SYMBOLS[code]) return CURRENCY_SYMBOLS[code];
+    if (code) return code;
+    return String((state && state.preferences && state.preferences.currencySymbol) || "$");
   }
 
   function currencyCodeFor(eng) {
@@ -715,10 +736,13 @@ let groupActorName = '';
     if (val === "" || val == null) return "To confirm";
     const num = Number(String(val).replace(/[^0-9.-]/g, ""));
     if (!isFinite(num)) return String(val);
+    const normalized = Math.abs(num) < 1e-9 ? 0 : num;
+    const isNeg = normalized < 0;
     const sym = currencySymbolFor(eng);
-    const sep = sym.length > 1 || /^[A-Za-z]+$/.test(sym) ? " " : "";
+    const sep = sym.length > 1 && !sym.endsWith("$") ? " " : "";
     const minFrac = opts.fixed2 ? 2 : 0;
-    return sym + sep + num.toLocaleString("en-US", { minimumFractionDigits: minFrac, maximumFractionDigits: 2 });
+    const absText = Math.abs(normalized).toLocaleString("en-US", { minimumFractionDigits: minFrac, maximumFractionDigits: 2 });
+    return (isNeg ? "-" : "") + sym + sep + absText;
   }
 
   function formatMoney2(val, eng) {
@@ -1020,6 +1044,8 @@ let groupActorName = '';
       || document.activeElement?.matches("input, select, textarea");
   }
 
+  let refreshSeq = 0;
+
   async function serverRefresh(force) {
     if (!force && editingForm()) return;
     if (refreshing) {
@@ -1027,6 +1053,7 @@ let groupActorName = '';
       return;
     }
     refreshing = true;
+    const mySeq = ++refreshSeq;
     try {
       const listing = await apiFetch("/api/engagements");
       if (!listing.res.ok) throw new Error(listing.payload?.error?.message || "Workspace unavailable");
@@ -1053,8 +1080,13 @@ let groupActorName = '';
       }
       for (const id of [...disk.keys()]) if (!ids.has(id)) disk.delete(id);
       const active = getActiveEngagement();
+      const targetId = active ? active.id : "";
       if (active && disk.has(active.id)) {
         const detail = await apiFetch("/api/engagements/" + encodeURIComponent(active.id));
+        if (state.activeEngagementId !== targetId || mySeq !== refreshSeq) {
+          refreshQueued = true;
+          return;
+        }
         if (detail.res.ok && detail.payload.engagement) {
           const { history, tbRecons, samples, ...meta } = detail.payload.engagement;
           active._recordVersion = recordVersion(meta);
@@ -1068,6 +1100,10 @@ let groupActorName = '';
         }
       }
       connected = true;
+      if (state.activeEngagementId !== targetId || mySeq !== refreshSeq) {
+        refreshQueued = true;
+        return;
+      }
       const groupDraft = activeTab === "groups" && groupFormDirty ? captureGroupDraft() : null;
       if ((updated || force) && (!editingForm() || force)) renderAll();
       else renderTopChrome();
@@ -1269,9 +1305,11 @@ let groupActorName = '';
           <span class="ctx-item">
             <span class="ctx-key">Materiality:</span>
             ${
-              matMissing
-                ? `<button type="button" class="badge badge-draft" style="border:none;cursor:pointer" id="btnQuickMat">Confirm OM / PM / CT</button>`
-                : `<span class="ctx-val">OM ${esc(formatMoney(m.om))} · PM ${esc(formatMoney(m.pm))} · CT ${esc(formatMoney(m.ct))}</span>`
+              !matMissing
+                ? `<span class="ctx-val">OM ${esc(formatMoney(m.om, eng))} · PM ${esc(formatMoney(m.pm, eng))} · CT ${esc(formatMoney(m.ct, eng))}</span>`
+                : (!matProblem && (m.om || m.pm || m.ct))
+                  ? `<span class="ctx-val">Draft OM ${esc(formatMoney(m.om, eng))} · PM ${esc(formatMoney(m.pm, eng))} · CT ${esc(formatMoney(m.ct, eng))}</span> <button type="button" class="badge badge-draft" style="border:none;cursor:pointer" id="btnQuickMat">Awaiting confirmation</button>`
+                  : `<button type="button" class="badge badge-draft" style="border:none;cursor:pointer" id="btnQuickMat">Confirm OM / PM / CT</button>`
             }
           </span>
         </div>
@@ -1402,7 +1440,10 @@ let groupActorName = '';
     }
     const remote = disk.get(eng.id);
     if (["history", "data"].includes(activeTab) && remote && eng._recordVersion !== recordVersion(remote)) {
-      main.innerHTML = '<p class="card-sub" role="status">' + (refreshing ? "Loading engagement records..." : "Engagement records are unavailable. Refresh to try again.") + '</p>';
+      if (adapter.mode === "server" && connected && !refreshing) {
+        refreshDisk(true);
+      }
+      main.innerHTML = '<p class="card-sub" role="status">' + ((refreshing || (adapter.mode === "server" && connected)) ? "Loading engagement records..." : "Engagement records are unavailable. Refresh to try again.") + '</p>';
       return;
     }
     if (eng.sealed && ["workpapers", "wizard", "planning", "allocation", "sections", "exceptions", "setup", "leadsheets"].includes(activeTab)) {
@@ -2175,6 +2216,138 @@ let groupActorName = '';
     });
   }
 
+  function wpNormalizeAccountKey(value) {
+    const raw = String(value == null ? "" : value).trim();
+    if (!raw) return "";
+    if (/^\d+$/.test(raw)) return raw.replace(/^0+(?=\d)/, "");
+    return raw.toLowerCase();
+  }
+
+  function wpReconSectionLabel(sec) {
+    const ref = schemeRefForArea(sec.areaId || sec.code) || schemeRefForArea(sec);
+    const label = sec.name || sec.code || "";
+    return ref ? (label && ref !== label ? ref + " · " + label : ref) : label;
+  }
+
+  function inferReconSection(r, eng) {
+    const sections = eng && Array.isArray(eng.sections) ? eng.sections.filter((s) => s && typeof s === "object" && s.scoped !== false) : [];
+    const raw = String((r && (r.section || r.area)) || "").trim();
+    if (raw) {
+      const owner = sections.find((sec) => wpSectionMatchesKey(sec, raw));
+      if (owner) return wpReconSectionLabel(owner);
+      const mapped = schemeRefForArea(raw);
+      return mapped && mapped !== raw ? mapped + " · " + raw : raw;
+    }
+    const codeRaw = (r && (r.accountCode != null && r.accountCode !== "" ? r.accountCode : r.code));
+    const code = String(codeRaw == null ? "" : codeRaw).trim();
+    const codeKey = wpNormalizeAccountKey(code);
+    const name = String((r && (r.accountName || r.name)) || "").trim().toLowerCase();
+    // 1) The engagement's own lead sheet account mapping wins.
+    if (sections.length && codeKey) {
+      for (const sec of sections) {
+        const ls = sec.leadSheet && typeof sec.leadSheet === "object" ? sec.leadSheet : {};
+        const rows = [
+          ...(Array.isArray(ls.accounts) ? ls.accounts : []),
+          ...(Array.isArray(sec.leadSheetRows) ? sec.leadSheetRows : []),
+          ...(Array.isArray(sec.tbRows) ? sec.tbRows : []),
+          ...(Array.isArray(sec.accounts) ? sec.accounts : []),
+        ];
+        const hit = rows.some((row) => {
+          if (row == null) return false;
+          if (typeof row !== "object") return wpNormalizeAccountKey(row) === codeKey;
+          const rc = row.accountCode != null && row.accountCode !== "" ? row.accountCode
+            : row.code != null && row.code !== "" ? row.code
+            : row.account != null && row.account !== "" ? row.account : row.acct;
+          return wpNormalizeAccountKey(rc) === codeKey;
+        });
+        if (hit) return wpReconSectionLabel(sec);
+      }
+    }
+    // 2) Fallback chart-of-accounts ranges, expressed in this app's CaseWare section codes.
+    const numCode = parseInt(code.replace(/[^0-9]/g, ""), 10);
+    const inRange = (lo, hi) => Number.isFinite(numCode) && numCode >= lo && numCode < hi;
+    let guessArea = "";
+    if (/intangible|goodwill|amorti[sz]/.test(name) && !/expense/.test(name)) guessArea = "INT";
+    else if (/inventory|stock|work in progress|finished goods|raw material|obsolescence/.test(name)) guessArea = "INV";
+    else if (/\bvat\b|vat control|vat input|vat output|value added tax/.test(name)) guessArea = "VAT";
+    else if (/cash|\bbank\b|petty cash|call deposit|money market/.test(name) && !/borrow|loan|interest|financ/.test(name)) guessArea = "420";
+    else if (/other income|interest received|interest income|finance income/.test(name)) guessArea = "OI";
+    else if (/finance cost|interest paid|interest expense/.test(name)) guessArea = "FC";
+    else if (/cost of sales|cost of goods|purchases|direct cost|freight in/.test(name)) guessArea = "720";
+    else if (/loan|borrowing|lease liabilit|instalment sale|debenture|mortgage/.test(name)) guessArea = "550";
+    else if (/prepay|deposit|other receivable|receivable|debtor|allowance for credit|doubtful/.test(name)) guessArea = "430";
+    else if (/property|plant|equipment|vehicle|machinery|furniture|computer|accum.*dep|right-of-use/.test(name)) guessArea = "305";
+    else if (/share capital|stated capital/.test(name)) guessArea = "805";
+    else if (/retained|reserve|dividend/.test(name)) guessArea = "810";
+    else if (/deferred tax/.test(name)) guessArea = "395";
+    else if (/income tax expense|taxation expense|tax expense/.test(name)) guessArea = "795";
+    else if (/tax payable|income tax|provisional tax|taxation/.test(name)) guessArea = "695";
+    else if (/payable|creditor|accrual|provision|leave pay|payroll liab|paye|uif|sdl/.test(name)) guessArea = "630";
+    else if (/revenue|sales|turnover|fee income/.test(name)) guessArea = "700";
+    else if (/salar|wage|payroll|employee cost|staff cost/.test(name)) guessArea = "65";
+    else if (/operating|rent|utility|insurance|repair|admin|expense|audit fee|legal|marketing|depreciation|freight/.test(name)) guessArea = "750";
+    else if (inRange(1000, 1100)) guessArea = "420";
+    else if (inRange(1100, 1200)) guessArea = "430";
+    else if (inRange(1200, 1300)) guessArea = "INV";
+    else if (inRange(1300, 1500)) guessArea = "430";
+    else if (inRange(1500, 1600)) guessArea = "305";
+    else if (inRange(1600, 1700)) guessArea = "INT";
+    else if (inRange(1700, 2000)) guessArea = "305";
+    else if (inRange(2000, 2100)) guessArea = "630";
+    else if (inRange(2100, 2110)) guessArea = "VAT";
+    else if (inRange(2110, 2200)) guessArea = "630";
+    else if (inRange(2200, 2300)) guessArea = "695";
+    else if (inRange(2300, 2500)) guessArea = "630";
+    else if (inRange(2500, 3000)) guessArea = "550";
+    else if (inRange(3000, 3100)) guessArea = "805";
+    else if (inRange(3100, 4000)) guessArea = "810";
+    else if (inRange(4000, 4100)) guessArea = "700";
+    else if (inRange(4100, 4300)) guessArea = "OI";
+    else if (inRange(4300, 5000)) guessArea = "700";
+    else if (inRange(5000, 5100)) guessArea = "720";
+    else if (inRange(5100, 5200)) guessArea = "65";
+    else if (inRange(5200, 5800)) guessArea = "750";
+    else if (inRange(5800, 5900)) guessArea = "FC";
+    else if (inRange(5900, 6000)) guessArea = "795";
+    else if (inRange(6000, 8500)) guessArea = "750";
+    else if (inRange(8500, 9000)) guessArea = "795";
+    if (guessArea) {
+      const owner = sections.find((sec) => wpSectionMatchesKey(sec, guessArea));
+      if (owner) return wpReconSectionLabel(owner);
+      const ref = schemeRefForArea(guessArea);
+      const areaDef = (CAT.SECTIONS || []).find((s) => s.casewareRef === guessArea || s.code === guessArea || s.areaId === guessArea);
+      const label = areaDef ? (areaDef.shortName || areaDef.name) : "";
+      return label ? ref + " · " + label : ref;
+    }
+    return "—";
+  }
+
+  function sampleStratumLabel(r) {
+    if (!r) return "—";
+    return String(r.stratum || r.selectionMethod || r.method || r.docType || "—").trim() || "—";
+  }
+
+  function sampleReferenceLabel(r) {
+    if (!r) return "—";
+    const doc = (r.doc && typeof r.doc === "object") ? r.doc : {};
+    return String(r.reference || doc.reference || doc.docNumber || doc.voucherNo || doc.invoiceNo || "—").trim() || "—";
+  }
+
+  function sampleSourceRowLabel(r) {
+    if (!r) return "—";
+    const doc = (r.doc && typeof r.doc === "object") ? r.doc : {};
+    return String(r.sourceLocation || r.sourceRow || doc.sourceRow || (r.docType ? r.docType : "") || "—").trim() || "—";
+  }
+
+  function sampleEvidenceLabel(r) {
+    if (!r) return "—";
+    const doc = (r.doc && typeof r.doc === "object") ? r.doc : {};
+    if (r.evidenceRef) return String(r.evidenceRef);
+    if (Array.isArray(r.evidenceRefs) && r.evidenceRefs.length) return r.evidenceRefs.join(", ");
+    if (doc.evidenceRef) return String(doc.evidenceRef);
+    return "—";
+  }
+
   function renderDataTab(container) {
     const eng = getActiveEngagement();
     const recons = eng.tbRecons || [];
@@ -2271,11 +2444,11 @@ let groupActorName = '';
               ? `${esc(vText)} <span class="badge badge-open">Non-zero</span>`
               : esc(vText);
             return [
-              r.section || r.area || "—",
+              inferReconSection(r, eng),
               [r.accountCode || r.code, r.accountName || r.name].filter(Boolean).join(" · "),
               { html: covHtml },
               formatMoney2(r.tbBalance, eng), formatMoney2(r.glOpening, eng), formatMoney2(r.glMovement, eng), formatMoney2(r.glClosing, eng),
-              { html: varHtml }, r.status || (Math.abs(v) < 0.005 ? "Agreed" : "Variance"), r.sourceRef || r.source || "—",
+              { html: varHtml }, r.status || (Math.abs(v) < 0.005 ? "Agreed" : "Variance"), r.sourceRef || r.source || "TB/GL import",
             ];
           }),
           [3, 4, 5, 6, 7],
@@ -2288,8 +2461,20 @@ let groupActorName = '';
         <h3 class="card-title">Sample selections</h3>
         ${samples.length ? table(
           ["Section", "Paper", "Sample", "Stratum", "Pop. version", "Date", "Reference", "Description", "Amount", "Source row", "Evidence", "Result"],
-          samplesShown.map((r) => [r.section, r.paper || "", r.sampleId, r.stratum, r.populationVersion || r.popVersion || "", r.date, r.reference,
-            r.description, formatMoney(r.amount), r.sourceLocation || r.sourceRow, r.evidenceRef, r.result || r.stage]),
+          samplesShown.map((r) => [
+            r.section || "—",
+            r.paper || "—",
+            r.sampleId || r.id || "—",
+            sampleStratumLabel(r),
+            r.populationVersion || r.popVersion || r.selectionVersion || "—",
+            r.date || "—",
+            sampleReferenceLabel(r),
+            r.description || "—",
+            formatMoney(r.amount, eng),
+            sampleSourceRowLabel(r),
+            sampleEvidenceLabel(r),
+            r.result || r.stage || "—",
+          ]),
           [8]
         ) : `<div class="empty-state"><p>No sample selected yet.</p>
             <p class="card-sub">Key items above the threshold plus the residual selection, with N, n, interval and the random start recorded.</p></div>`}
@@ -2567,18 +2752,21 @@ let groupActorName = '';
     container.innerHTML = `
       ${approvalBanner(eng)}
       <div class="card review-card">
-        <div class="toolbar"><div><h2 class="card-title">Senior Review Checklist</h2>
-        <div class="card-sub">${esc(eng.shortName)} FY${esc(eng.fy)} · ${eng.closeoutReadiness ? `${blocking} blocking now` : "Blocker count unavailable"} · ${notStarted} not started · ${openExceptions} open exceptions${eng.sealed ? ' · <strong>file sealed</strong>' : ""}</div></div>
+        <div class="toolbar"><div><h2 class="card-title">Senior Review Checklist (SR-01–SR-${items.length})</h2>
+        <div class="card-sub">${esc(eng.shortName)} FY${esc(eng.fy)} · ${items.filter((i) => /^pass/i.test(String(review.items?.[i.id]?.result || ""))).length}/${items.length} passed · ${eng.closeoutReadiness ? `${blocking} blocking now` : "Blocker count unavailable"} · ${notStarted} not started · ${openExceptions} open exceptions${eng.sealed ? ' · <strong>file sealed</strong>' : ""}</div></div>
         ${button("raise", "", locked)}</div>
         ${disabled ? '<div class="banner banner-warn">Connect the engagement file and send pending app changes before recording review decisions.</div>' : ""}
         ${eng.reviewStale ? '<div class="banner banner-warn">Audit work changed after the last review. Prior review records remain in AI Work History. Review the current working papers before signing off.</div>' : ""}
         <div class="table-scroll"><table class="review-table">
-          <thead><tr><th scope="col">Check</th><th scope="col">Priority</th><th scope="col">Outcome</th><th scope="col">Evidence / reason</th><th scope="col">Action</th></tr></thead>
+          <thead><tr><th scope="col">Gate</th><th scope="col">Check</th><th scope="col">Priority</th><th scope="col">Outcome</th><th scope="col">Evidence / reason</th><th scope="col">Action</th></tr></thead>
           <tbody>${items.map((item) => {
             const result = review.items?.[item.id];
+            const outcome = gateReason[item.id] || result?.result || "Pending";
+            const outcomeClass = /^pass/i.test(outcome) ? "badge-verified" : /^n\/a$/i.test(outcome) ? "badge-neutral" : /^fail|^block/i.test(outcome) ? "badge-open" : "badge-draft";
             return `<tr>
+              <td class="ctx-mono"><strong>${esc(item.id)}</strong></td>
               <td><strong>${esc(item.title)}</strong><div class="card-sub">${esc(item.detail)}</div>${item.requiresCheck ? '<div class="card-sub"><strong>Check output required</strong> — the engine verifies the file and records its hash.</div>' : ""}</td>
-              <td>${esc(item.severity)}</td><td>${esc(gateReason[item.id] || result?.result || "Pending")}</td>
+              <td>${esc(item.severity)}</td><td><span class="badge ${outcomeClass}">${esc(outcome)}</span></td>
               <td>${result ? record(result) : "—"}</td>
               <td>${button("check", item.id, locked, "Record result")}</td>
             </tr>`;
@@ -4591,6 +4779,9 @@ let groupActorName = '';
     const rows = [];
     const openExcById = new Map();
     const openExcByAmtSec = new Set();
+    const correctedJournalByExcId = new Set();
+    const correctedJournalIds = new Set();
+    const correctedJournalAmtSec = new Set();
     (eng.exceptions || []).forEach((e) => {
       const st = e.status || "Open";
       if (!["Adjusted", "Cleared", "Closed", "Resolved"].includes(st)) {
@@ -4618,6 +4809,12 @@ let groupActorName = '';
       const isDuplicateOfException = !isRcl && !isCorrected && Boolean(excLinkedById || excLinkedByDesc);
       const bucket = isRcl ? "reclassification" : isDuplicateOfException ? "linked_duplicate"
         : isCorrected ? "corrected" : isProjected ? "projected" : "uncorrected";
+      if (isCorrected && !isRcl) {
+        if (j.id) correctedJournalIds.add(String(j.id));
+        if (linkedExcId) correctedJournalByExcId.add(linkedExcId);
+        const amtKey = Math.round(amount * 100);
+        if (amtKey > 0) correctedJournalAmtSec.add(`${String(j.section || "").toLowerCase()}::${amtKey}`);
+      }
       rows.push({
         ref: j.id,
         source: isRcl ? "Reclassification (RCL)" : isDuplicateOfException ? "Journal (linked)" : "Journal",
@@ -4637,24 +4834,39 @@ let groupActorName = '';
     });
     (eng.exceptions || []).forEach((e) => {
       const status = e.status || "Open";
-      const isCorrected = ["Adjusted", "Cleared", "Closed", "Resolved"].includes(status);
-      const isProjected = !isCorrected && (
+      const dispLower = String(e.disposition || "").toLowerCase();
+      const isAdjusted = status === "Adjusted" || (["Closed", "Resolved"].includes(status) && /adjust|post|journal|correct/i.test(dispLower));
+      const isClearedNoMisstatement = !isAdjusted && ["Cleared", "Closed", "Resolved"].includes(status);
+      const isCorrected = isAdjusted;
+      const isProjected = !isCorrected && !isClearedNoMisstatement && (
         e.projected === true
         || String(e.misstatementType || e.disposition || "").toLowerCase() === "projected"
       );
-      const bucket = isCorrected ? "corrected" : isProjected ? "projected" : "uncorrected";
+      const amount = Math.abs(parseMoney(isProjected && e.projectedVariance !== undefined ? e.projectedVariance : e.variance) || 0);
+      const amtKey = Math.round(amount * 100);
+      const linkedToCorrectedJournal = isCorrected && (
+        (e.id && correctedJournalByExcId.has(String(e.id)))
+        || Array.from(correctedJournalIds).some((jid) => String(e.clearedEvidence || e.retest || e.disposition || "").includes(jid))
+        || (amtKey > 0 && correctedJournalAmtSec.has(`${String(e.section || "").toLowerCase()}::${amtKey}`))
+      );
+      const bucket = linkedToCorrectedJournal ? "linked_duplicate"
+        : isClearedNoMisstatement ? "cleared"
+        : isCorrected ? "corrected"
+        : isProjected ? "projected"
+        : "uncorrected";
       rows.push({
         ref: e.id,
-        source: "Exception",
+        source: linkedToCorrectedJournal ? "Exception (adjusted via journal)" : isClearedNoMisstatement ? "Exception (cleared)" : "Exception",
         detail: e.sourceRef,
         assertion: e.assertion || "",
         owner: e.owner || "",
         basis: e.disposition || "",
         status,
         postingEvidenceRef: e.clearedEvidence || "",
-        amount: Math.abs(parseMoney(isProjected && e.projectedVariance !== undefined ? e.projectedVariance : e.variance) || 0),
-        corrected: isCorrected,
+        amount,
+        corrected: isCorrected && !linkedToCorrectedJournal,
         projected: isProjected,
+        linkedDuplicate: linkedToCorrectedJournal,
         bucket,
       });
       const projExtra = !isCorrected && !isProjected ? parseMoney(e.projectedVariance) : null;
@@ -4728,28 +4940,41 @@ let groupActorName = '';
   }
 
   function renderMisstatementsSummaryHtml(eng, mis, includeTable = true) {
-    const cmpChip = (label, cmp) => {
+    const rawMat = (eng && eng.materiality) || {};
+    const cmpChip = (label, cmp, draftRaw) => {
       if (!cmp.confirmed) {
+        const draftVal = parseMoney(draftRaw);
+        if (draftVal !== null && draftVal > 0) {
+          return `<div class="misstatement-threshold is-neutral"><span class="kpi-label">${esc(label)}</span><strong>Draft ${esc(formatMoney(draftVal, eng))}</strong><span class="card-sub">Awaiting confirmation in Setup / Planning</span></div>`;
+        }
         return `<div class="misstatement-threshold is-neutral"><span class="kpi-label">${esc(label)}</span><strong>Not confirmed</strong><span class="card-sub">Confirm in Setup / Planning</span></div>`;
       }
       return `<div class="misstatement-threshold ${cmp.exceeded ? "is-exceeded" : "is-ok"}">
         <span class="kpi-label">${esc(label)}</span>
-        <strong>${esc(formatMoney(cmp.limit))}</strong>
+        <strong>${esc(formatMoney(cmp.limit, eng))}</strong>
         <span class="card-sub">${cmp.exceeded ? `Exceeded (${cmp.pct}% of ${label})` : `Within limit (${cmp.pct}% of ${label})`}</span>
       </div>`;
     };
+    const bucketBadge = (bucket) => {
+      if (bucket === "corrected") return '<span class="badge badge-verified">Corrected</span>';
+      if (bucket === "projected") return '<span class="badge badge-draft">Projected</span>';
+      if (bucket === "reclassification") return '<span class="badge badge-blue">Reclassification</span>';
+      if (bucket === "linked_duplicate") return '<span class="badge badge-neutral">Linked (deduplicated)</span>';
+      if (bucket === "cleared") return '<span class="badge badge-neutral">Cleared</span>';
+      return '<span class="badge badge-open">Uncorrected</span>';
+    };
     return `
       <div class="misstatement-kpis">
-        <div class="misstatement-kpi"><span class="kpi-label">Corrected (${mis.correctedRows.length})</span><strong>${esc(formatMoney(mis.corrected))}</strong></div>
-        <div class="misstatement-kpi"><span class="kpi-label">Uncorrected (${mis.uncorrectedRows.length})</span><strong>${esc(formatMoney(mis.uncorrected))}</strong></div>
-        <div class="misstatement-kpi"><span class="kpi-label">Projected (${mis.projectedRows.length})</span><strong>${esc(formatMoney(mis.projected))}</strong></div>
-        <div class="misstatement-kpi"><span class="kpi-label">Reclassifications (RCL, ${mis.reclassificationRows ? mis.reclassificationRows.length : 0})</span><strong>${esc(formatMoney(mis.reclassification || 0))}</strong></div>
-        <div class="misstatement-kpi is-total"><span class="kpi-label">Uncorrected + Projected</span><strong>${esc(formatMoney(mis.uncorrectedPlusProjected))}</strong></div>
+        <div class="misstatement-kpi"><span class="kpi-label">Corrected (${mis.correctedRows.length})</span><strong>${esc(formatMoney(mis.corrected, eng))}</strong></div>
+        <div class="misstatement-kpi"><span class="kpi-label">Uncorrected (${mis.uncorrectedRows.length})</span><strong>${esc(formatMoney(mis.uncorrected, eng))}</strong></div>
+        <div class="misstatement-kpi"><span class="kpi-label">Projected (${mis.projectedRows.length})</span><strong>${esc(formatMoney(mis.projected, eng))}</strong></div>
+        <div class="misstatement-kpi"><span class="kpi-label">Reclassifications (RCL, ${mis.reclassificationRows ? mis.reclassificationRows.length : 0})</span><strong>${esc(formatMoney(mis.reclassification || 0, eng))}</strong></div>
+        <div class="misstatement-kpi is-total"><span class="kpi-label">Uncorrected + Projected</span><strong>${esc(formatMoney(mis.uncorrectedPlusProjected, eng))}</strong></div>
       </div>
       <div class="misstatement-thresholds">
-        ${cmpChip("Clearly Trivial (CT)", mis.comparisons.ct)}
-        ${cmpChip("Performance Materiality (PM)", mis.comparisons.pm)}
-        ${cmpChip("Overall Materiality (OM)", mis.comparisons.om)}
+        ${cmpChip("Clearly Trivial (CT)", mis.comparisons.ct, rawMat.ct)}
+        ${cmpChip("Performance Materiality (PM)", mis.comparisons.pm, rawMat.pm)}
+        ${cmpChip("Overall Materiality (OM)", mis.comparisons.om, rawMat.om)}
       </div>
       <div class="banner ${mis.comparisons.om.exceeded ? "banner-danger" : (mis.comparisons.pm.exceeded || mis.comparisons.ct.exceeded) ? "banner-warn" : mis.comparisons.ct.confirmed ? "banner-ok" : "banner-info"}" style="margin-top:8px">
         <div><strong>Misstatement Evaluation:</strong> ${esc(mis.conclusion)}</div>
@@ -4761,8 +4986,8 @@ let groupActorName = '';
           <td>${esc(r.source)}</td>
           <td>${esc(r.assertion || "")}</td>
           <td>${esc(r.detail)}</td>
-          <td class="num">${esc(formatMoney(r.amount))}</td>
-          <td><span class="badge ${r.bucket === "corrected" ? "badge-verified" : r.bucket === "projected" ? "badge-draft" : "badge-open"}">${r.bucket === "corrected" ? "Corrected" : r.bucket === "projected" ? "Projected" : "Uncorrected"}</span></td>
+          <td class="num">${esc(formatMoney(r.amount, eng))}</td>
+          <td>${bucketBadge(r.bucket)}</td>
           <td>${esc(r.status)}</td>
           <td class="ctx-mono">${esc(r.postingEvidenceRef || "")}</td>
         </tr>`).join("")}
@@ -5221,13 +5446,29 @@ let groupActorName = '';
     return typeof window !== "undefined" && window.EAF_AREA_CALCULATORS ? window.EAF_AREA_CALCULATORS : null;
   }
 
+  // An optional (dormant-by-default) template counts as scoped once it has been worked:
+  // lead sheet accounts, saved schedules, procedures, or a completed status. An explicit
+  // scoped:false always wins.
+  function wpSectionHasRecordedWork(sec) {
+    if (!sec || typeof sec !== "object") return false;
+    const ls = sec.leadSheet && typeof sec.leadSheet === "object" ? sec.leadSheet : {};
+    if (Array.isArray(ls.accounts) && ls.accounts.length) return true;
+    const schedCount = (obj) => (obj && typeof obj === "object" && !Array.isArray(obj) ? Object.keys(obj).length : 0);
+    if (schedCount(sec.schedules) || schedCount(ls.schedules)) return true;
+    if (Array.isArray(sec.procedures) && sec.procedures.length) return true;
+    return /^(completed|complete|reviewed|signed off|signed-off)$/i.test(String(sec.status || "").trim());
+  }
+
   function wpIsDormantSection(sec) {
     if (!sec || typeof sec !== "object") return false;
     const ls = sec.leadSheet;
+    if (sec.scoped === false) return true;
     if (sec.dormantTemplate === true && sec.scoped !== true) return true;
     if (ls && ls.dormantTemplate === true && ls.scoped !== true && sec.scoped !== true) return true;
     const meta = (CAT.SECTIONS || []).find((s) => s.code === sec.code || (sec.areaId && s.areaId === sec.areaId));
-    if (meta && meta.dormantByDefault && sec.scoped !== true && sec.dormantTemplate !== false) return true;
+    if (meta && meta.dormantByDefault && sec.scoped !== true && sec.dormantTemplate !== false) {
+      return !wpSectionHasRecordedWork(sec);
+    }
     return false;
   }
 
@@ -5271,7 +5512,10 @@ let groupActorName = '';
   function wpFindAreaDef(codeOrAreaId) {
     if (!codeOrAreaId) return null;
     const key = String(codeOrAreaId).trim();
-    return wpSectionLibraryAreas().find((a) => a.areaId === key || a.leadRef === key) || null;
+    const areas = wpSectionLibraryAreas();
+    return areas.find((a) => a.areaId === key || a.leadRef === key)
+      || areas.find((a) => a.casewareRef === key || a.internationalRef === key)
+      || null;
   }
 
   function wpLegacyLeadAreaDef(code) {
@@ -5661,18 +5905,110 @@ let groupActorName = '';
   }
 
   function leadSheetDef(code) {
-    return (CAT.LEAD_SHEETS || {})[code] || null;
+    const direct = (CAT.LEAD_SHEETS || {})[code];
+    if (direct) return direct;
+    const area = wpSchemeAreaDef(code);
+    if (!area) return null;
+    return (CAT.LEAD_SHEETS || {})[area.areaId] || (area.leadRef && (CAT.LEAD_SHEETS || {})[area.leadRef]) || null;
+  }
+
+  // Sections may be keyed by their CaseWare code ("OB", "INV"), area id ("A01", "A23"),
+  // lead ref or International ref ("CC-01", "BS-20"). Treat all of them as the same section.
+  function wpSectionKeyAliases(sec) {
+    const out = new Set();
+    if (!sec) return out;
+    [sec.code, sec.areaId, sec.casewareRef, sec.internationalRef, sec.leadRef].forEach((v) => {
+      if (v != null && String(v).trim()) out.add(String(v).trim().toLowerCase());
+    });
+    const meta = (CAT.SECTIONS || []).find((m) =>
+      (sec.code && (m.code === sec.code || m.casewareRef === sec.code || m.areaId === sec.code))
+      || (sec.areaId && m.areaId === sec.areaId));
+    if (meta) {
+      [meta.code, meta.areaId, meta.casewareRef, meta.internationalRef, meta.leadRef].forEach((v) => {
+        if (v != null && String(v).trim()) out.add(String(v).trim().toLowerCase());
+      });
+    }
+    return out;
+  }
+
+  function wpSectionMatchesKey(sec, key) {
+    const k = String(key == null ? "" : key).trim().toLowerCase();
+    if (!k) return false;
+    if (String(sec.code || "").trim().toLowerCase() === k || String(sec.areaId || "").trim().toLowerCase() === k) return true;
+    return wpSectionKeyAliases(sec).has(k);
   }
 
   function leadSheetSection(eng, code) {
-    return wpActiveScopedSections(eng).find((s) => s.code === code || s.areaId === code) || null;
+    const sections = wpActiveScopedSections(eng);
+    return sections.find((s) => s.code === code || s.areaId === code)
+      || sections.find((s) => wpSectionMatchesKey(s, code))
+      || null;
+  }
+
+  function wpAccountField(a, keys) {
+    for (const k of keys) {
+      const v = a[k];
+      if (v !== undefined && v !== null && v !== "") return v;
+    }
+    return undefined;
+  }
+
+  // update_schedule / MCP writes lead sheet accounts as
+  // { accountCode, accountName, priorYear, unadjusted, adjustments, final, variance }
+  // while the lead sheet renderer reads { code, name, cy, py }. Fill the renderer fields
+  // from the engine fields (in place, so edits still persist to the stored account).
+  function normalizeLeadAccount(a) {
+    if (!a || typeof a !== "object") return a;
+    if (a.code === undefined || a.code === null || a.code === "") {
+      const code = wpAccountField(a, ["accountCode", "account", "acct", "accountNumber"]);
+      if (code !== undefined) a.code = String(code);
+    }
+    if (a.name === undefined || a.name === null || a.name === "") {
+      const name = wpAccountField(a, ["accountName", "description", "label"]);
+      if (name !== undefined) a.name = String(name);
+    }
+    if (a.py === undefined || a.py === null || a.py === "") {
+      const py = wpAccountField(a, ["priorYear", "pyBalance", "prior", "priorYearBalance"]);
+      if (py !== undefined) a.py = py;
+    }
+    if (a.cy === undefined || a.cy === null || a.cy === "") {
+      let cy = wpAccountField(a, ["final", "currentYear", "cyBalance", "currentYearBalance"]);
+      if (cy === undefined) {
+        const unadj = wpAccountField(a, ["unadjusted", "balance", "tb", "tbBalance"]);
+        if (unadj !== undefined) cy = wpNum(unadj) + wpNum(a.adjustments);
+      }
+      if (cy !== undefined) a.cy = cy;
+    }
+    return a;
+  }
+
+  function normalizeLeadSheetBlock(block, sec) {
+    if (!block || typeof block !== "object") return block;
+    if (!Array.isArray(block.accounts) && sec && Array.isArray(sec.accounts)) block.accounts = sec.accounts;
+    if (Array.isArray(block.accounts)) block.accounts.forEach(normalizeLeadAccount);
+    if (sec && sec.schedules && typeof sec.schedules === "object" && !Array.isArray(sec.schedules)) {
+      if (!block.schedules || typeof block.schedules !== "object") block.schedules = {};
+      Object.keys(sec.schedules).forEach((k) => {
+        if (!block.schedules[k]) block.schedules[k] = sec.schedules[k];
+      });
+    }
+    return block;
+  }
+
+  function wpLeadHasAdjustmentColumns(block) {
+    return ((block && block.accounts) || []).some((a) => a && typeof a === "object"
+      && ["unadjusted", "adjustments", "final", "variance"].some((k) => a[k] !== undefined && a[k] !== null && a[k] !== ""));
   }
 
   function leadSheetBlock(eng, code) {
     const sec = leadSheetSection(eng, code);
     if (!sec) return null;
-    if (sec.leadSheet) return sec.leadSheet;
-    if (sec.areaId && sec.scoped === true && !wpIsExistingLegacyLead(sec.code)) {
+    if (sec.leadSheet) return normalizeLeadSheetBlock(sec.leadSheet, sec);
+    if (sec.schedules && typeof sec.schedules === "object" && Object.keys(sec.schedules).length) {
+      sec.leadSheet = { accounts: [], schedules: {}, conclusion: "" };
+      return normalizeLeadSheetBlock(sec.leadSheet, sec);
+    }
+    {
       return {
         ref: sec.code,
         areaId: sec.areaId,
@@ -5695,7 +6031,13 @@ let groupActorName = '';
   }
 
   function leadSheetCodes(eng) {
-    return Object.keys(CAT.LEAD_SHEETS || {}).filter((code) => leadSheetBlock(eng, code));
+    // Key by the engagement's own section codes so the Workpapers index selection
+    // (sec.code, e.g. "OB", "JM", "GC", "INV") always resolves to its lead sheet.
+    const codes = [];
+    wpActiveScopedSections(eng).forEach((sec) => {
+      if (sec && sec.code && !codes.includes(sec.code) && leadSheetBlock(eng, sec.code)) codes.push(sec.code);
+    });
+    return codes;
   }
 
   function wpNum(value) {
@@ -5901,7 +6243,8 @@ let groupActorName = '';
 
     let rail = [];
     if (areaDef) {
-      rail = areaDef.mode === "lead"
+      const ownLeadAccounts = Array.isArray(block && block.accounts) && block.accounts.length > 0;
+      rail = areaDef.mode === "lead" || ownLeadAccounts
         ? [{ ref: activeLeadSheet, key: "lead", name: "Lead sheet" }].concat((areaDef.schedules || []).map((s) => ({ ref: s.ref, key: s.ref, name: s.title, schedDef: s })))
         : (areaDef.schedules || []).map((s) => ({ ref: s.ref, key: s.ref, name: s.title, schedDef: s }));
     } else {
@@ -5916,7 +6259,7 @@ let groupActorName = '';
     }
     const totals = wpTotals(block);
     const parentInfo = areaDef && areaDef.mode === "linked" ? wpParentLeadSummary(eng, areaDef.linkedTo) : null;
-    const hasOwnLead = !areaDef || areaDef.mode === "lead";
+    const hasOwnLead = !areaDef || areaDef.mode === "lead" || (Array.isArray(block && block.accounts) && block.accounts.length > 0);
 
     const legacyHeading = embedded ? "" : `
       <div class="page-heading wp750-heading">
@@ -6032,6 +6375,8 @@ let groupActorName = '';
       (renderers[activeLeadSheetSheet] || renderWpLeadSheet)(body, eng, block, def);
       wpBind(body, eng, block);
     }
+    const recordedHtml = wpRecordedWorkHtml(eng, leadSheetSection(eng, activeLeadSheet), block);
+    if (recordedHtml && body) body.insertAdjacentHTML("beforeend", recordedHtml);
 
     if (!embedded) {
       document.getElementById("btnOpenAreaLibFromLead")?.addEventListener("click", () => wpOpenAreaLibraryModal(eng, true));
@@ -6112,24 +6457,147 @@ let groupActorName = '';
       </div>`;
   }
 
+  function wpLeadAdjustmentTotals(block) {
+    const accounts = (block && block.accounts) || [];
+    const sum = (fn) => accounts.reduce((t, a) => t + wpNum(fn(a || {})), 0);
+    return {
+      unadjusted: sum((a) => (a.unadjusted !== undefined && a.unadjusted !== null && a.unadjusted !== "" ? a.unadjusted : wpNum(a.cy) - wpNum(a.adjustments))),
+      adjustments: sum((a) => a.adjustments),
+      final: sum((a) => (a.final !== undefined && a.final !== null && a.final !== "" ? a.final : a.cy)),
+      py: sum((a) => a.py),
+      variance: sum((a) => (a.variance !== undefined && a.variance !== null && a.variance !== "" ? a.variance : wpNum(a.cy) - wpNum(a.py))),
+    };
+  }
+
+  const WP_RECORDED_META_KEYS = new Set([
+    "rows", "testingRows", "calculatorResult", "updatedAt", "updatedBy", "status", "conclusion", "planKey", "ref",
+    "title", "paperType", "fields", "sampleBasis", "notes", "exceptions", "yearEnd", "materiality", "evidenceRef",
+  ]);
+
+  function wpRecordedValue(v, eng) {
+    if (v === null || v === undefined || v === "") return "&ndash;";
+    if (typeof v === "number") return esc(formatMoney2(v, eng));
+    if (typeof v === "boolean") return v ? "Yes" : "No";
+    if (typeof v === "object") return esc(JSON.stringify(v));
+    return esc(String(v));
+  }
+
+  function wpHumanLabel(key) {
+    return String(key || "")
+      .replace(/[_-]+/g, " ")
+      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+      .replace(/^./, (c) => c.toUpperCase());
+  }
+
+  // Shows the schedules, procedures and conclusions recorded on the section (for example by
+  // update_schedule) even when their refs do not match the catalogue schedule refs, so
+  // file-wide sections such as OB, JM and GC show their populated working papers.
+  // The schedule renderer creates empty draft catalogue schedules on view; those are not recorded work.
+  function wpIsEmptyCatalogueSchedule(sch) {
+    if (!sch || typeof sch !== "object") return true;
+    if (sch.updatedAt || sch.updatedBy || sch.conclusion) return false;
+    if (Array.isArray(sch.rows) && sch.rows.length) return false;
+    if (Array.isArray(sch.testingRows) && sch.testingRows.length) return false;
+    const status = String(sch.status || "").trim().toLowerCase();
+    if (status && status !== "draft") return false;
+    const meta = new Set([...WP_RECORDED_META_KEYS, "casewareRef", "internationalRef", "stage", "preparedBy", "preparedAt",
+      "performedBy", "performedAt", "firstReviewBy", "firstReviewAt", "finalReviewBy", "finalReviewAt", "objective",
+      "auditRisk", "assertions", "procedurePrompt", "linkedTo", "mode", "areaId", "dormantTemplate", "scoped",
+      "isaRefs", "accountingRefs", "catalogueCode", "leadRef", "branchAnalytical",
+      "fieldSchema", "sequenceFindings", "cutoffRows", "turnoverReconItems", "totals"]);
+    // sampleBasis defaults are blank strings; treat an all-blank basis as empty.
+    const basis = sch.sampleBasis;
+    if (basis && typeof basis === "object" && Object.values(basis).some((v) => v !== "" && v !== null && v !== undefined && !(Array.isArray(v) && !v.length))) return false;
+    return !Object.keys(sch).some((k) => {
+      if (meta.has(k)) return false;
+      const v = sch[k];
+      if (v === null || v === undefined || v === "") return false;
+      if (Array.isArray(v)) return v.length > 0;
+      if (typeof v === "object") return Object.keys(v).length > 0;
+      return true;
+    });
+  }
+
+  function wpRecordedWorkHtml(eng, sec, block) {
+    if (!sec) return "";
+    const schedules = {};
+    [sec.schedules, block && block.schedules, sec.leadSheet && sec.leadSheet.schedules].forEach((src) => {
+      if (src && typeof src === "object" && !Array.isArray(src)) {
+        Object.keys(src).forEach((k) => {
+          const sch = src[k];
+          if (!sch || typeof sch !== "object" || schedules[k]) return;
+          if (wpIsEmptyCatalogueSchedule(sch)) return;
+          schedules[k] = sch;
+        });
+      }
+    });
+    const refs = Object.keys(schedules);
+    const procedures = Array.isArray(sec.procedures) ? sec.procedures.filter((p) => p && typeof p === "object") : [];
+    const conclusion = String((block && block.conclusion) || (sec.leadSheet && sec.leadSheet.conclusion) || sec.conclusion || "").trim();
+    if (!refs.length && !procedures.length && !conclusion) return "";
+    const areaDef = wpSchemeAreaDef(sec.code) || (sec.areaId ? wpFindAreaDef(sec.areaId) : null);
+    const sectionRef = schemeRefForArea(areaDef || sec.code);
+    const scheduleCards = refs.map((ref) => {
+      const sch = schedules[ref];
+      const scalars = Object.keys(sch).filter((k) => !WP_RECORDED_META_KEYS.has(k) && sch[k] !== null && typeof sch[k] !== "object");
+      const rows = Array.isArray(sch.rows) ? sch.rows.filter((r) => r && typeof r === "object") : [];
+      const cols = [];
+      rows.forEach((r) => Object.keys(r).forEach((c) => { if (!cols.includes(c)) cols.push(c); }));
+      const schDef = areaDef && Array.isArray(areaDef.schedules) ? areaDef.schedules.find((d) => d.ref === ref || d.planKey === ref) : null;
+      const displayRef = formatWpRefForScheme(ref, areaDef) || ref;
+      return `<div class="wp750-recorded-schedule" data-recorded-schedule="${esc(ref)}">
+        <div class="wp750-schedule-title"><div><h3 class="card-title">${esc(displayRef)}${schDef ? ` &middot; ${esc(schDef.title || "")}` : ""}</h3>
+          <div class="card-sub">${sch.status ? `Status: ${esc(sch.status)}` : ""}${sch.updatedBy ? ` &middot; ${esc(sch.updatedBy)}` : ""}${sch.evidenceRef ? ` &middot; Evidence ${esc(sch.evidenceRef)}` : ""}</div></div></div>
+        ${scalars.length ? `<div class="table-scroll"><table class="wp750-table"><tbody>${scalars.map((k) => `<tr><th>${esc(wpHumanLabel(k))}</th><td class="num">${wpRecordedValue(sch[k], eng)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+        ${rows.length ? `<div class="table-scroll"><table class="wp750-table"><thead><tr>${cols.map((c) => `<th${rows.some((r) => typeof r[c] === "number") ? ' class="num"' : ""}>${esc(wpHumanLabel(c))}</th>`).join("")}</tr></thead>
+          <tbody>${rows.map((r) => `<tr>${cols.map((c) => `<td${typeof r[c] === "number" ? ' class="num"' : ""}>${wpRecordedValue(r[c], eng)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : ""}
+        ${sch.conclusion ? `<p class="wp750-note"><strong>Conclusion:</strong> ${esc(sch.conclusion)}</p>` : ""}
+      </div>`;
+    }).join("");
+    const proceduresHtml = procedures.length ? `<div class="table-scroll"><table class="wp750-table"><thead><tr><th>Ref</th><th>Procedure</th><th>Status</th><th>Result</th></tr></thead>
+      <tbody>${procedures.map((p) => `<tr><td class="wp750-mono">${esc(formatWpRefForScheme(p.ref || p.id || "", areaDef))}</td><td>${esc(p.title || p.description || p.name || "")}</td><td>${esc(p.status || "")}</td><td>${esc(p.result || p.conclusion || "")}</td></tr>`).join("")}</tbody></table></div>` : "";
+    return `<div class="card wp750-card wp-recorded-work" id="wpRecordedWork">
+      <h2 class="card-title">${esc(sectionRef)} &middot; Recorded working papers${sec.status ? ` &middot; ${esc(sec.status)}` : ""}</h2>
+      <p class="card-sub">Schedules, procedures and conclusions recorded on this section.</p>
+      ${scheduleCards}
+      ${proceduresHtml ? `<h3 class="card-title">Procedures</h3>${proceduresHtml}` : ""}
+      ${conclusion ? `<p class="wp750-note"><strong>Section conclusion:</strong> ${esc(conclusion)}</p>` : ""}
+    </div>`;
+  }
+
   function renderWpLeadSheet(container, eng, block, def) {
+    normalizeLeadSheetBlock(block);
     const totals = wpTotals(block);
     const branches = wpBranchSummary(block);
     const displayAdj = wpNum(block.displayAdjustment);
     const areaDef = wpFindAreaDef(activeLeadSheet);
     const leadLabel = schemeRefForArea(areaDef || activeLeadSheet);
-    container.innerHTML = `
-      ${wpHeader(eng, block, def, null)}
-      <div class="card wp750-card">
-        <div class="wp750-schedule-title">
-          <div>
-            <h2>${esc(leadLabel)} &middot; Lead sheet &mdash; ${esc((def || {}).name || "")}</h2>
-            <div class="card-sub">Account list, current and prior year, agreed to the trial balance. Branch/class totals remain separate from rounding or display adjustments.</div>
-          </div>
-          <span class="wp750-draft">STRUCTURE</span>
-        </div>
-        <div class="table-scroll"><table class="wp750-table">
-          <thead><tr><th>Account</th><th>Account name</th><th>Branch</th><th class="num">Current year</th><th class="num">Prior year</th><th class="num">Movement</th><th>Trial balance</th></tr></thead>
+    const leadSec = leadSheetSection(eng, activeLeadSheet);
+    const leadName = (def || {}).name || (leadSec && leadSec.name) || "";
+    const adjCols = wpLeadHasAdjustmentColumns(block);
+    const adjTotals = wpLeadAdjustmentTotals(block);
+    const pyTotal = (block.accounts || []).reduce((s, a) => s + wpNum(a.py), 0);
+    const afsPy = block.totalPy === undefined || block.totalPy === null || block.totalPy === "" ? pyTotal : block.totalPy;
+    const accountsHtml = adjCols
+      ? `<thead><tr><th>Account</th><th>Account name</th><th class="num">Unadjusted</th><th class="num">Adjustments</th><th class="num">Final (current year)</th><th class="num">Prior year</th><th class="num">Variance</th><th class="num">Var %</th><th>Trial balance</th></tr></thead>
+          <tbody>
+            ${(block.accounts || [])
+              .map((a) => {
+                const unadj = a.unadjusted !== undefined && a.unadjusted !== null && a.unadjusted !== "" ? a.unadjusted : wpNum(a.cy) - wpNum(a.adjustments);
+                const fin = a.final !== undefined && a.final !== null && a.final !== "" ? a.final : a.cy;
+                const variance = a.variance !== undefined && a.variance !== null && a.variance !== "" ? a.variance : wpNum(a.cy) - wpNum(a.py);
+                const pct = a.variancePct !== undefined && a.variancePct !== null && a.variancePct !== "" ? wpPct(a.variancePct) : (wpNum(a.py) ? wpPct((wpNum(variance) / Math.abs(wpNum(a.py))) * 100) : "&ndash;");
+                return `<tr><td class="wp750-mono">${esc(a.code || a.accountCode || a.account || a.acct || "")}</td><td>${esc(a.name || a.accountName || a.description || a.label || "")}</td><td class="num">${wpMoney(unadj)}</td><td class="num">${wpMoney(a.adjustments == null || a.adjustments === "" ? 0 : a.adjustments)}</td><td class="num">${wpMoney(fin)}</td><td class="num">${wpMoney(a.py)}</td><td class="num">${wpMoney(variance)}</td><td class="num">${pct}</td><td class="num">${wpTick("TB", leadLabel)}</td></tr>`;
+              })
+              .join("")}
+          </tbody>
+          <tfoot>
+            <tr class="wp750-total"><td colspan="2">${(block.accounts || []).length} accounts per the trial balance</td><td class="num">${wpMoney(adjTotals.unadjusted)}</td><td class="num">${wpMoney(adjTotals.adjustments)}</td><td class="num">${wpMoney(adjTotals.final)}</td><td class="num">${wpMoney(adjTotals.py)}</td><td class="num">${wpMoney(adjTotals.variance)}</td><td class="num"></td><td class="num">${wpTick("TB", activeLeadSheet)}</td></tr>
+            <tr><td colspan="4">Rounding to the figure carried to the statements</td><td class="num">${wpMoney(totals.rounding)}</td><td class="num" colspan="4"></td></tr>
+            ${displayAdj ? `<tr><td colspan="4">Display adjustment (separate from branch/class totals)</td><td class="num">${wpMoney(displayAdj)}</td><td class="num" colspan="4"></td></tr>` : ""}
+            <tr class="wp750-total"><td colspan="4">${esc(block.totalLabel || leadName || "Lead sheet")} per the annual financial statements</td><td class="num">${wpMoney(totals.total)}</td><td class="num">${wpMoney(afsPy)}</td><td class="num">${wpMoney(wpNum(totals.total) - wpNum(afsPy))}</td><td class="num"></td><td class="num">${wpTick("AFS", activeLeadSheet)}</td></tr>
+          </tfoot>`
+      : `<thead><tr><th>Account</th><th>Account name</th><th>Branch</th><th class="num">Current year</th><th class="num">Prior year</th><th class="num">Movement</th><th>Trial balance</th></tr></thead>
           <tbody>
             ${(block.accounts || [])
               .map(
@@ -6138,11 +6606,23 @@ let groupActorName = '';
               .join("")}
           </tbody>
           <tfoot>
-            <tr class="wp750-total"><td colspan="3">${(block.accounts || []).length} accounts per the trial balance</td><td class="num">${wpMoney(totals.accountsCy)}</td><td class="num">${wpMoney((block.accounts || []).reduce((s, a) => s + wpNum(a.py), 0))}</td><td class="num"></td><td class="num">${wpTick("TB", activeLeadSheet)}</td></tr>
+            <tr class="wp750-total"><td colspan="3">${(block.accounts || []).length} accounts per the trial balance</td><td class="num">${wpMoney(totals.accountsCy)}</td><td class="num">${wpMoney(pyTotal)}</td><td class="num"></td><td class="num">${wpTick("TB", activeLeadSheet)}</td></tr>
             <tr><td colspan="3">Rounding to the figure carried to the statements</td><td class="num">${wpMoney(totals.rounding)}</td><td class="num"></td><td class="num"></td><td class="num">&reg;</td></tr>
             ${displayAdj ? `<tr><td colspan="3">Display adjustment (separate from branch/class totals)</td><td class="num">${wpMoney(displayAdj)}</td><td class="num"></td><td class="num"></td><td class="num">&reg;</td></tr>` : ""}
-            <tr class="wp750-total"><td colspan="3">${esc(block.totalLabel || (def || {}).name || "Lead sheet")} per the annual financial statements</td><td class="num">${wpMoney(totals.total)}</td><td class="num">${wpMoney(block.totalPy)}</td><td class="num">${wpMoney(wpNum(block.totalCy) - wpNum(block.totalPy))}</td><td class="num">${wpTick("AFS", activeLeadSheet)}</td></tr>
-          </tfoot>
+            <tr class="wp750-total"><td colspan="3">${esc(block.totalLabel || leadName || "Lead sheet")} per the annual financial statements</td><td class="num">${wpMoney(totals.total)}</td><td class="num">${wpMoney(afsPy)}</td><td class="num">${wpMoney(wpNum(totals.total) - wpNum(afsPy))}</td><td class="num">${wpTick("AFS", activeLeadSheet)}</td></tr>
+          </tfoot>`;
+    container.innerHTML = `
+      ${wpHeader(eng, block, def, null)}
+      <div class="card wp750-card">
+        <div class="wp750-schedule-title">
+          <div>
+            <h2>${esc(leadLabel)} &middot; Lead sheet &mdash; ${esc(leadName)}</h2>
+            <div class="card-sub">Account list, current and prior year, agreed to the trial balance. Branch/class totals remain separate from rounding or display adjustments.</div>
+          </div>
+          <span class="wp750-draft">STRUCTURE</span>
+        </div>
+        <div class="table-scroll"><table class="wp750-table">
+          ${accountsHtml}
         </table></div>
         <div class="wp750-notes">
           <div class="wp750-block-label">Lead sheet notes / rounding explanation</div>
@@ -7203,12 +7683,12 @@ let groupActorName = '';
                 const verified = wpTestingRowVerified(s, st);
                 return `<tr data-wp-test-row="${esc(sid)}" class="${verified ? "" : "wp750-nodoc"}">
                   <td class="wp750-mono">${esc(s.sampleId || sid)}</td>
-                  <td>${esc(s.stratum || "")}</td>
-                  <td class="wp750-mono">${esc(s.date || "")}</td>
-                  <td class="wp750-mono">${esc(s.reference || "")}</td>
-                  <td>${esc(s.description || "")}</td>
+                  <td>${esc(sampleStratumLabel(s))}</td>
+                  <td class="wp750-mono">${esc(s.date || "—")}</td>
+                  <td class="wp750-mono">${esc(sampleReferenceLabel(s))}</td>
+                  <td>${esc(s.description || "—")}</td>
                   <td class="num">${wpMoney(s.amount)}</td>
-                  <td class="wp750-mono">${esc(s.sourceLocation || s.sourceRow || "")}</td>
+                  <td class="wp750-mono">${esc(sampleSourceRowLabel(s))}</td>
                   <td class="wp750-sep"><input class="wp750-input wp750-wdate" data-wp-test-doc="date" data-wp-sample="${esc(sid)}" value="${esc(d.date)}" placeholder="not held" aria-label="Document date ${esc(sid)}" /></td>
                   <td><input class="wp750-input wp750-wref" data-wp-test-doc="docNumber" data-wp-sample="${esc(sid)}" value="${esc(d.docNumber)}" placeholder="not held" aria-label="${esc(docNumLabel)} ${esc(sid)}" /></td>
                   <td><input class="wp750-input" data-wp-test-doc="counterparty" data-wp-sample="${esc(sid)}" value="${esc(d.counterparty)}" placeholder="not held" aria-label="Counterparty ${esc(sid)}" /></td>
@@ -7839,7 +8319,32 @@ let groupActorName = '';
   function renderExceptionsTab(container) {
     const eng = getActiveEngagement();
     const mis = misstatements(eng);
+    const srItems = reviewChecklist(eng);
+    const srReview = eng.review || {};
+    const srGate = eng.reviewGate?.mandatory || {};
+    const srProgress = reviewProgress(eng);
+    const srPassed = srItems.filter((item) => /^pass/i.test(String(srReview.items?.[item.id]?.result || ""))).length;
+    const srFailed = srItems.filter((item) => /^fail|^block/i.test(String(srGate[item.id] || srReview.items?.[item.id]?.result || ""))).length;
+    const srNa = srItems.filter((item) => /^n\/a$/i.test(String(srReview.items?.[item.id]?.result || ""))).length;
+    const srPending = Math.max(0, srItems.length - srPassed - srFailed - srNa);
     container.innerHTML = `
+      <div class="card review-card" id="srChecklistSummaryCard">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Senior Review Checklist (SR-01–SR-${srItems.length}) &amp; Close-out Readiness</h2>
+            <div class="card-sub">${srPassed}/${srItems.length} passed · ${srPending} pending · ${srFailed} failed · ${eng.closeoutReadiness ? `${srProgress.blocking} blocking gate(s)` : "Close-out status pending"}</div>
+          </div>
+          <button type="button" class="btn btn-sm btn-primary" id="btnJumpToSeniorReview">Open Senior Review &amp; Sign-off →</button>
+        </div>
+        <div class="sr-chip-grid" role="list" aria-label="Senior review gates SR-01 through SR-14">
+          ${srItems.map((item) => {
+            const res = srGate[item.id] || srReview.items?.[item.id]?.result || "Pending";
+            const cls = /^pass/i.test(res) ? "badge-verified" : /^n\/a$/i.test(res) ? "badge-neutral" : /^fail|^block/i.test(res) ? "badge-open" : "badge-draft";
+            return `<button type="button" class="sr-gate-chip badge ${cls}" data-sr-jump="${esc(item.id)}" title="${esc(item.id)} · ${esc(item.title)} — ${esc(res)}">${esc(item.id)} · ${esc(res)}</button>`;
+          }).join("")}
+        </div>
+      </div>
+
       <div class="banner banner-info">
         <div><strong>Append-Only Register (No-Delete Policy):</strong> Exceptions and journals are never deleted. Resolved or superseded items remain visible with their clearance status and audit trail.</div>
       </div>
@@ -7949,6 +8454,8 @@ let groupActorName = '';
       </div>
     `;
 
+    document.getElementById("btnJumpToSeniorReview")?.addEventListener("click", () => switchTab("review", true));
+    container.querySelectorAll("[data-sr-jump]").forEach((btn) => btn.addEventListener("click", () => switchTab("review", true)));
     document.getElementById("btnAddException").addEventListener("click", openAddExceptionModal);
     document.getElementById("btnAddJournal").addEventListener("click", openAddJournalModal);
     container.querySelectorAll("[data-clear-ex]").forEach((btn) => {
@@ -9688,6 +10195,37 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
     </div>`;
   }
 
+  function inferTimelinePhase(ev) {
+    const raw = String((ev && ev.phase) || "").trim();
+    if (raw && raw !== "00_setup") return raw;
+    const hay = [ev?.tool, ev?.eventType, ev?.summary, ev?.targetRef].filter(Boolean).join(" ").toLowerCase();
+    if (!hay) return raw || "00_setup";
+    if (/\b(seal|unseal|closeout|signoff|sign_off|senior_review|review_point|review_checklist|complete_agent_run|verify_archive)/.test(hay)) return "09_review_seal";
+    if (/\b(completion|subsequent_events|going_concern|representation|audit_opinion|reporting)/.test(hay)) return "08_completion";
+    if (/\b(export_working_paper|export_wp|working_paper|workbook|lead_sheet|leadsheet|wp_export)/.test(hay)) return "07_working_papers";
+    if (/\b(journal|exception|misstatement|finding|aje|pje|rcl)/.test(hay)) return "06_findings_journals";
+    if (/\b(save_section|substantive|vouch|assertion|procedure|test_sample|evidence|analytical|calculator)/.test(hay)) return "05_substantive_testing";
+    if (/\b(sample|sampling|isa_530|select_sample|save_samples|stratum)/.test(hay)) return "04_sampling";
+    if (/\b(reconcil|tb_gl|tie_out|tieout|subledger_recon)/.test(hay)) return "03_reconciliation";
+    if (/\b(materiality|planning|risk|acceptance|independence|scope|allocation)/.test(hay)) return "02_planning_materiality";
+    if (/\b(import_tb|import_gl|import_py|import_subledger|age_analysis|ingest|upload_source|stage_import)/.test(hay)) return "01_data_ingestion";
+    return raw || "00_setup";
+  }
+
+  function resolveTimelineStepStatus(ev, run, isLatest) {
+    const raw = String((ev && ev.status) || "").toLowerCase();
+    if (["completed", "complete", "success", "succeeded", "approved", "failed", "error", "rejected", "stopped", "paused", "pause_requested", "awaiting_human", "waiting_human", "blocked"].includes(raw)) {
+      return raw;
+    }
+    const runStatus = String((run && run.status) || "").toLowerCase();
+    const runTerminal = ["completed", "complete", "success", "succeeded", "failed", "error", "stopped"].includes(runStatus);
+    if (ev?.eventType === "run_completed" || ev?.tool === "complete_agent_run") return "completed";
+    if (runTerminal) return "completed";
+    if (ev?.durationMs != null && Number(ev.durationMs) >= 0) return "completed";
+    if (!isLatest) return "completed";
+    return raw || "running";
+  }
+
   function renderHomeTimelineHtml(eng) {
     if (!eng) {
       return '<div class="home-empty"><strong>No engagement selected</strong><p class="card-sub">Create or open an engagement to follow agent work here.</p></div>';
@@ -9697,16 +10235,19 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
       return `<div class="home-empty"><strong>No agent steps yet</strong>
         <p class="card-sub">Steps stream here as connected MCP / CLI agents work on ${esc(eng.shortName || eng.clientName || "this engagement")}.</p></div>`;
     }
-    return rows.map(({ ev, key }) => {
-      const st = String(ev.status || "running").toLowerCase();
+    const runById = new Map((agentRuns || []).filter((r) => r && r.runId).map((r) => [r.runId, r]));
+    return rows.map(({ ev, key }, idx) => {
+      const parentRun = ev.runId ? runById.get(ev.runId) : null;
+      const st = resolveTimelineStepStatus(ev, parentRun, idx === 0);
       const meta = homeStatusMeta(st);
       const selected = key === homeSelectedStepId;
       const chips = Array.isArray(ev.evidenceRefs) ? ev.evidenceRefs : [];
       const fullTime = homeFormatTimestamp(ev.at);
+      const phaseCode = inferTimelinePhase(ev);
       const metaBits = [];
       if (ev.tool) metaBits.push(`<span class="badge badge-blue">${esc(ev.tool)}</span>`);
       if (ev.targetRef) metaBits.push(`<span class="chip chip-mono">${esc(ev.targetRef)}</span>`);
-      if (ev.phase) metaBits.push(`<span class="home-step-phase">${esc(String(ev.phase).replace(/_/g, " "))}</span>`);
+      if (phaseCode) metaBits.push(`<span class="home-step-phase">${esc(String(phaseCode).replace(/_/g, " "))}</span>`);
       if (ev.durationMs != null) metaBits.push(`<span class="home-step-duration">${esc(ev.durationMs)} ms</span>`);
       if (chips.length) metaBits.push(`<span class="home-step-evidence">${chips.length} evidence</span>`);
       return `<button type="button" class="home-step is-${esc(st)}${selected ? " is-selected" : ""}" data-home-step="${esc(key)}" aria-pressed="${selected}">
@@ -10367,9 +10908,10 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
     wpSelectedKey = "";
     wpIndexSearch = "";
     wizard = createEmptyWizard();
+    refreshSeq += 1;
     saveState();
-    renderAll();
     refreshDisk(true);
+    renderAll();
     refreshAgentTelemetry();
     const eng = getActiveEngagement();
     toast(`Focused on ${eng.shortName} FY${eng.fy} (${eng.folderName}/)`);
