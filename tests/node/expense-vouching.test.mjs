@@ -238,6 +238,23 @@ test("750.40 vouching rows render the three-block table and verified documents r
   assert.equal(api.wpTotals(block).documents, 2);
 });
 
+test("750.40 class index footer totals the classes' current-year balances to the lead sheet", () => {
+  const api = load();
+  const { eng, block } = fixture();
+  assert.equal(block.totalCy, undefined);
+  const html = render(api, api.renderWpOccurrence, eng, block);
+  const footer = /Classes carrying a schedule<\/td><td class="num">([^<]*)<\/td>/.exec(html);
+  assert.ok(footer, "Expected the 750.40 index footer");
+  assert.equal(footer[1], "2,048,500.00");
+  const leadTotal = block.accounts.reduce((s, a) => s + api.wpNum(a.cy), 0);
+  assert.equal(leadTotal, 2048500);
+  // With no classes the footer falls back to the stored lead sheet total.
+  const empty = { accounts: [], classes: [], totalCy: 1234 };
+  const emptyHtml = render(api, api.renderWpOccurrence, eng, empty);
+  const emptyFooter = /Classes carrying a schedule<\/td><td class="num">([^<]*)<\/td>/.exec(emptyHtml);
+  assert.equal(emptyFooter[1], "1,234.00");
+});
+
 test("750.30 analytical review uses the engagement confirmed PM (R72,000) and flags only account 5250", () => {
   const api = load();
   const { eng, block } = fixture();

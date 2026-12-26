@@ -7095,7 +7095,7 @@ let groupActorName = '';
               })
               .join("")}
           </tbody>
-          <tfoot><tr class="wp750-total"><td></td><td>Classes carrying a schedule</td><td class="num">${wpMoney(wpNum(block.totalCy))}</td><td colspan="4">agrees to the lead sheet ${esc(activeLeadSheet)}</td></tr></tfoot>
+          <tfoot><tr class="wp750-total"><td></td><td>Classes carrying a schedule</td><td class="num">${wpMoney(classes.length ? classes.reduce((sum, c) => sum + wpClassTotals(block, c).cy, 0) : wpNum(block.totalCy))}</td><td colspan="4">agrees to the lead sheet ${esc(activeLeadSheet)}</td></tr></tfoot>
         </table></div>
       </div>
       ${cls ? wpScheduleHtml(eng, block, def, cls) : ""}`;
