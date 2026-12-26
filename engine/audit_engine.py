@@ -4653,6 +4653,7 @@ def select_sample(payload: dict, *, final: bool = False) -> dict:
     else:
         base_prefix = raw_prefix
 
+    key_indices = {r["_popIndex"] for r in ordered_key}
     selected = []
     seq = 1
     for row in chosen:
@@ -4662,19 +4663,24 @@ def select_sample(payload: dict, *, final: bool = False) -> dict:
             candidate = f"{base_prefix}-{seq:03d}"
         used_ids.add(candidate)
         seq += 1
+        row_stratum = row["stratum"] or (
+            "Key item" if row["_popIndex"] in key_indices
+            else ("Full population" if approved_method == "full_population" else "Residual")
+        )
+        row_source = row["sourceRow"] or f"row-{row['_popIndex']}"
         selected.append({
             "section": row["section"],
             "paper": row["paper"],
             "docType": row["docType"],
             "sampleId": candidate,
             "populationVersion": row["populationVersion"],
-            "stratum": row["stratum"],
+            "stratum": row_stratum,
             "selectionVersion": row["selectionVersion"],
             "date": row["date"],
             "reference": row["reference"],
             "description": row["description"],
             "amount": _money(row["amount"]),
-            "sourceRow": row["sourceRow"],
+            "sourceRow": row_source,
             "stage": "Selected",
             "evidenceRef": "",
             "result": "",

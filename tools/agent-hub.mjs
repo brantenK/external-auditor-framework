@@ -48,6 +48,24 @@ function eventsFileFor(paths) {
   return paths.agentEventsFile || path.join(paths.dataRoot, "_engine", "agent-events.ndjson");
 }
 
+
+export function inferPhaseFromEvent(payload = {}, fallbackPhase = "00_setup") {
+  const explicit = String(payload.phase || "").trim();
+  if (explicit && explicit !== "00_setup") return explicit;
+  const hay = [payload.tool, payload.eventType, payload.summary, payload.targetRef].filter(Boolean).join(" ").toLowerCase();
+  if (!hay) return explicit || fallbackPhase || "00_setup";
+  if (/\b(seal|unseal|closeout|signoff|sign_off|senior_review|review_point|review_checklist|complete_agent_run|verify_archive)/.test(hay)) return "09_review_seal";
+  if (/\b(completion|subsequent_events|going_concern|representation|audit_opinion|reporting)/.test(hay)) return "08_completion";
+  if (/\b(export_working_paper|export_wp|working_paper|workbook|lead_sheet|leadsheet|wp_export)/.test(hay)) return "07_working_papers";
+  if (/\b(journal|exception|misstatement|finding|aje|pje|rcl)/.test(hay)) return "06_findings_journals";
+  if (/\b(save_section|substantive|vouch|assertion|procedure|test_sample|evidence|analytical|calculator)/.test(hay)) return "05_substantive_testing";
+  if (/\b(sample|sampling|isa_530|select_sample|save_samples|stratum)/.test(hay)) return "04_sampling";
+  if (/\b(reconcil|tb_gl|tie_out|tieout|subledger_recon)/.test(hay)) return "03_reconciliation";
+  if (/\b(materiality|planning|risk|acceptance|independence|scope|allocation)/.test(hay)) return "02_planning_materiality";
+  if (/\b(import_tb|import_gl|import_py|import_subledger|age_analysis|ingest|upload_source|stage_import)/.test(hay)) return "01_data_ingestion";
+  return explicit || fallbackPhase || "00_setup";
+}
+
 function appendEventRecord(paths, event) {
   const file = eventsFileFor(paths);
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -118,7 +136,21 @@ function foldRuns(events) {
     existing.model = evt.model || existing.model;
     existing.engagementId = evt.engagementId ?? existing.engagementId;
     existing.phase = evt.phase || existing.phase;
-    existing.status = evt.status || existing.status;
+    const isTerminalRunEvt = ["run_completed", "run_failed", "run_stopped"].includes(evt.eventType)
+      || evt.tool === "complete_agent_run";
+    const isRunLifecycleEvt = isTerminalRunEvt
+      || ["run_started", "pause_requested", "resumed", "awaiting_human"].includes(evt.eventType)
+      || evt.tool === "start_agent_run";
+    if (isTerminalRunEvt) {
+      existing.status = evt.status || "completed";
+      existing.completedAt = evt.at;
+    } else if (isRunLifecycleEvt) {
+      existing.status = evt.status || existing.status;
+    } else if (evt.status === "awaiting_human" || evt.status === "paused") {
+      existing.status = evt.status;
+    } else if (!existing.completedAt && !["paused", "awaiting_human"].includes(existing.status)) {
+      existing.status = "running";
+    }
     existing.heartbeatAt = evt.heartbeatAt || evt.at;
     existing.summary = evt.summary || existing.summary;
     existing.eventCount += 1;
@@ -126,9 +158,6 @@ function foldRuns(events) {
     if (evt.eventType === "pause_requested") existing.pauseRequested = true;
     else if (evt.eventType === "resumed") existing.pauseRequested = false;
     else if (typeof evt.pauseRequested === "boolean") existing.pauseRequested = evt.pauseRequested;
-    if (evt.status === "completed" || evt.status === "failed" || evt.status === "stopped") {
-      existing.completedAt = evt.at;
-    }
     existing.events.push(evt);
     byRun.set(evt.runId, existing);
   }
@@ -192,8 +221,8 @@ export function logAgentEvent(paths, runId, payload = {}, hub = null) {
     agentName: payload.agentName || existing?.agentName || "agent",
     model: payload.model || existing?.model || "",
     engagementId: payload.engagementId ?? existing?.engagementId ?? null,
-    phase: payload.phase || existing?.phase || "00_setup",
-    status: payload.status || (existing?.pauseRequested ? "paused" : existing?.status || "running"),
+    phase: inferPhaseFromEvent(payload, existing?.phase || "00_setup"),
+    status: payload.status || (existing?.pauseRequested ? "paused" : (["step", "tool_call"].includes(payload.eventType || "step") ? "completed" : (existing?.status || "running"))),
     pauseRequested: payload.pauseRequested !== undefined ? Boolean(payload.pauseRequested) : Boolean(existing?.pauseRequested),
     tool: payload.tool ?? null,
     summary: payload.summary || "",
@@ -217,7 +246,7 @@ export function completeAgentRun(paths, runId, payload = {}, hub = null) {
     agentName: payload.agentName || existing?.agentName || "agent",
     model: payload.model || existing?.model || "",
     engagementId: payload.engagementId ?? existing?.engagementId ?? null,
-    phase: payload.phase || existing?.phase || "09_review_seal",
+    phase: payload.phase || "09_review_seal",
     status: finalStatus,
     pauseRequested: false,
     tool: "complete_agent_run",

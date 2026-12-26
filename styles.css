@@ -2143,3 +2143,21 @@ th {
   .wp-detail-actions .btn { flex: 1 1 auto; justify-content: center; }
   .wp-detail-body { padding: 12px 12px 22px; }
 }
+
+/* Senior Review SR-01..SR-14 summary strip */
+.sr-chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.sr-gate-chip {
+  cursor: pointer;
+  border: 1px solid transparent;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  padding: 4px 8px;
+}
+.sr-gate-chip:hover {
+  filter: brightness(0.95);
+}

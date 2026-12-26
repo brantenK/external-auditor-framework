@@ -21,15 +21,22 @@
 
   const EPS = 0.005;
   let _activeCurSym = "$";
+  const CALC_CURRENCY_SYMBOLS = {
+    ZAR: "R", USD: "$", EUR: "€", GBP: "£", AUD: "A$", CAD: "C$",
+    NZD: "NZ$", JPY: "¥", CNY: "¥", INR: "₹", CHF: "CHF", NAD: "N$", BWP: "P",
+  };
   function curPrefix(sym) {
     const s = String(sym || _activeCurSym || "$").trim() || "$";
-    return /[A-Za-z]$/.test(s) ? s + " " : s;
+    return s.length > 1 && !s.endsWith("$") ? s + " " : s;
   }
   function resolveCurSym(eng, data) {
-    if (eng && typeof eng.currencySymbol === "string" && eng.currencySymbol.trim()) return eng.currencySymbol.trim();
+    const code = String((eng && eng.currency) || (data && data.currency) || (eng && eng.jurisdictionProfile && eng.jurisdictionProfile.currency) || "").trim().toUpperCase();
+    const explicit = (eng && typeof eng.currencySymbol === "string" && eng.currencySymbol.trim()) || (data && typeof data.currencySymbol === "string" && data.currencySymbol.trim()) || "";
+    if (explicit && (!code || code === "USD" || explicit !== "$")) return explicit;
+    if (code && CALC_CURRENCY_SYMBOLS[code]) return CALC_CURRENCY_SYMBOLS[code];
+    if (code) return code;
     if (eng && eng.preferences && typeof eng.preferences.currencySymbol === "string" && eng.preferences.currencySymbol.trim()) return eng.preferences.currencySymbol.trim();
     if (eng && eng.jurisdictionProfile && typeof eng.jurisdictionProfile.currencySymbol === "string" && eng.jurisdictionProfile.currencySymbol.trim()) return eng.jurisdictionProfile.currencySymbol.trim();
-    if (data && typeof data.currencySymbol === "string" && data.currencySymbol.trim()) return data.currencySymbol.trim();
     return "$";
   }
 
