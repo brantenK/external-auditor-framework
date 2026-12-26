@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "external-auditor-engine"
-version = "1.0.0"
+version = "1.1.0"
 description = "Deterministic Python audit engine for External Auditor Framework (imports, reconciliations, sampling, Excel working papers, workflow gates)."
 readme = "README.md"
 requires-python = ">=3.11"

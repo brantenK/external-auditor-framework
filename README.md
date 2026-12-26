@@ -137,7 +137,7 @@ Both screenshots show the fictional **Apex Widgets Ltd — FY2026** synthetic de
 - **Dual Reference Schemes (`caseware` | `international`)**: Switch displayed lead-sheet and working-paper references seamlessly (`720.40` ↔ `IS-20.40`, `305.10` ↔ `BS-10.10`). CaseWare formula references (`=CWDoc()`, `=CWLINK()`, `=CWEval()`) are preserved safely on CaseWare-linked engagements.
 - **Deterministic Engine & Audit Trail**: Decimal-safe arithmetic, optimistic concurrency revisions, cross-platform file locking (`msvcrt` on Windows, `fcntl.flock` on POSIX), append-only `audit.log`, and hash-chained revision history.
 - **Bidirectional TB ↔ GL Reconciliation**: Surfaces missing accounts, rounding differences, and offsetting opposite-sign variances explicitly.
-- **Reproducible Sampling (`ISA 530`)**: Key-item stratification (`key_plus_residual`), systematic count, and full-population selection with full design manifests and replay verification.
+- **Reproducible Sampling (`ISA 530`)**: Five implemented methods — key-item stratification (`key_plus_residual`), systematic count (`systematic_count`), monetary unit sampling (`monetary_unit`), seeded random selection (`random_seed`), and full-population selection (`full_population`) — with full design manifests and replay verification.
 - **10-Phase ISA Workflow Harness (`00_setup` → `09_review_seal`)**: Real-time state machine exposing blockers, prioritized `nextActions`, and mandatory human approval gates.
 - **Dual-Scheme Audit Catalog**: 27 canonical audit areas (`A01`–`A27`) and 131 working-paper schedules.
 - **Role Separation**: `preparer`, `reviewer`, and `partner` gates enforced in the engine. Connected AI agents via MCP are strictly restricted to `preparer` actions and can **never** self-approve reviewer/partner sign-offs or seal/unseal an engagement.
@@ -234,6 +234,11 @@ On Windows, copy the example with `copy workspace.example.json workspace.json`.
 
 Build the self-contained release bundle into `release/` with `npm run build` (or `node build.mjs --out <dir>`).
 
+**Synthetic demo fixtures:**
+
+- `examples/apex-widgets-fy2026/` is the bundled fictional Apex Widgets Ltd FY2026 demo used by `npm run demo` (17 trial-balance accounts and 38 general-ledger lines, plus a fixed asset register and sample evidence). It ships in the release ZIP.
+- `examples/apex-widgets-full-fy2026/` is a larger synthetic Apex Widgets Ltd FY2026 dataset in the source checkout: 65 accounts and 816 general-ledger lines, with prior trial balance, customer and supplier age analyses, and the generator script `generate_full_fixture.py`. Regenerate it from the repository root with `python examples/apex-widgets-full-fy2026/generate_full_fixture.py`. It is not included in the downloadable release ZIP.
+
 **CLI usage:**
 
 - **Windows:** `.\eaf.cmd doctor`, `.\eaf.cmd list`, `.\eaf.cmd workflow "Apex Widgets Ltd FY2026"`
@@ -296,4 +301,4 @@ External Auditor Framework is **dual-licensed**.
 > **Professional Audit Responsibility Disclaimer**
 > External Auditor Framework is an audit documentation and calculation aid. It does **not** perform professional judgment, issue audit opinions, verify external legal compliance, or substitute for qualified engagement-team review under **ISQM 1**, **ISA 220**, or applicable national auditing standards. The engagement partner and firm remain solely responsible for audit planning, materiality judgments, sample sufficiency, evidence evaluation, misstatements, going-concern conclusions, and the signed auditor's report.
 
-**Project:** version `1.0.0` — see [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), and [SECURITY.md](SECURITY.md).
+**Project:** version `1.1.0` — see [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), and [SECURITY.md](SECURITY.md).
