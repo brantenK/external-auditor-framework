@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-26
+
+### Added
+- **One-click Year-on-Year Engagement Rollforward (PR #7):** New `rollforward_engagement` engine command (CLI `roll-forward` / `rollforward-engagement`, `POST /api/engagements/:id/rollforward`, MCP `rollforward_engagement`, and **Roll forward** buttons in Home and Settings). The next-year engagement carries the source engagement's final adjusted trial balance as a committed read-only prior-year comparative, seeds the `OB` (ISA 510) opening-balance baseline, and keeps the client profile, framework, reference scheme, lead-sheet mappings, scoped optional sections, materiality benchmark choice, and recurring risk notes. Current-year TB/GL, samples, exceptions, journals, evidence, sign-offs, review gates, and seal state are reset. The source engagement is never modified (even when sealed), and `rolledForwardFrom` records its prior `sealHash`.
+- **`750.40` Substantive Invoice Vouching schedules (PR #8):** Opening the `750` Other expenses lead sheet now creates one expense-class vouching schedule per lead-sheet account (`750.40-A`, `750.40-B`, …), which previously stayed empty because TB import never created expense classes. Each class loads the selected `750` samples for its account (falling back to its imported GL lines), with a **Load remaining ledger lines** button. The 20-column table records the GL transaction, the supporting document (date, invoice number, supplier, description, excl/VAT/incl), and the work done: VAT treated correctly, recalculated VAT, invoice casts, capital in nature, in name of company, and classification. Captured and verified documents roll up live into the `750` header and into the `750.90` conclusion (`% verified`).
+- **MCP `update_schedule` vouching support (PR #8):** `update_schedule` accepts a `vouching` array for `750`; each entry identifies a row by `rowId`, `sampleId`, or `sourceRow` and records the supporting-document fields and/or work-done checks, deriving missing expense classes first. `read_engagement` now exposes the imported GL lines as a read-only `glLines` projection.
+- **README preview gallery (PR #6):** A **Preview** section near the top of `README.md` shows the Engagement Home, the `420`, `630`, and `750` lead sheets, and the senior review checklist and misstatement summary for the synthetic Karoo Industrial Supplies (Pty) Ltd engagement.
+
+### Fixed
+- **`750.30` Analytical PM (PR #8):** The analytical review now uses the engagement's confirmed performance materiality instead of `0.00`, so only movements above PM are flagged. If no PM is set, nothing is flagged.
+- **`750.50` Completeness GL pull (PR #8):** Ledger lines held and a new **GL lines** count are pulled from the imported general ledger (or the TB–GL reconciliation), compared with the trial balance before audit adjustments, and marked Agreed when the difference is below `0.01`. Manually entered ledger totals and statuses are kept.
+- **`750.40` class index footer (PR #8):** "Classes carrying a schedule" now totals the lead-sheet final balance instead of `0.00`.
+
+### Changed
+- **Version** bumped to `1.2.0` in `package.json`, `pyproject.toml`, the release manifest, and the server, CLI, doctor, and MCP server version constants.
+
 ## [1.1.1] - 2026-12-26
 
 ### Fixed
@@ -56,7 +72,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - No firm-specific, client-specific, or training-material provenance metadata.
 - No hardcoded personal paths, legacy migration scripts, or single-platform lock dependencies.
 
-[Unreleased]: https://github.com/brantenK/external-auditor-framework/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/brantenK/external-auditor-framework/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/brantenK/external-auditor-framework/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/brantenK/external-auditor-framework/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/brantenK/external-auditor-framework/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/brantenK/external-auditor-framework/releases/tag/v1.0.0
