@@ -30,7 +30,7 @@ import {
 } from "./command.mjs";
 
 const RELEASE_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const PACKAGE_VERSION = "1.1.0";
+const PACKAGE_VERSION = "1.1.1";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const REQUIRED_BUILD_FILES = [

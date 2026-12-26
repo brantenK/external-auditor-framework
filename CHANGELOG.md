@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-26
+
+### Fixed
+- **MCP `propose_journal` validation (`tools/mcp-server.mjs`):** Exposed `assertion`, `owner`, `basis`, `drAmount`, and `crAmount` on `propose_journal`'s input schema and mapped them cleanly onto journal records with sensible defaults so MCP callers no longer fail with `422 EVALIDATION`.
+- **Pure-MCP section coverage for close-out & seal (`tools/mcp-server.mjs`):** Extended `update_schedule` to mirror schedules into `leadSheet.schedules` and accept section-level coverage fields (`code`, `name`, `mode`, `scoped`, `linkedTo`, `assertions`, `procedures`, `leadSheet`, `accounts`, `leadSheetConclusion`, `notes`, `scopeNote`, `rationale`, `dormantTemplate`, `documentedZeroScope`) while keeping `expectedRev` and preparer-only guardrails enforced—enabling pure-MCP engagements plus human sign-offs to clear `coverageOpen` to `0` and complete `prepared` → `reviewed` → `final` → `seal`.
+- **Age-analysis subledger imports (`engine/audit_engine.py`):** Added age-analysis header detection and parsing (`Debtor`/`Customer`/`Supplier`/`Vendor`, `Current`, `30`/`60`/`90`/`120+` days, `Total`, `Recast`) for `kind="subledger"` in both CSV and XLSX, skipping summary `Total` rows and isolating debtors vs. creditors vs. GL subledger subtypes so multiple subledgers for the same fiscal period import without false overlap conflicts.
+- **Financial year normalization (`engine/audit_engine.py`, `tools/mcp-server.mjs`):** `create_engagement` / `init-engagement` now normalizes `"FY2026"`, `"fy2026"`, `"FY 2026"`, and `"2026"` to `"2026"` while continuing to reject invalid non-year strings.
+
 ## [1.1.0] - 2026-12-25
 
 ### Licensing
@@ -48,6 +56,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - No firm-specific, client-specific, or training-material provenance metadata.
 - No hardcoded personal paths, legacy migration scripts, or single-platform lock dependencies.
 
-[Unreleased]: https://github.com/brantenK/external-auditor-framework/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/brantenK/external-auditor-framework/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/brantenK/external-auditor-framework/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/brantenK/external-auditor-framework/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/brantenK/external-auditor-framework/releases/tag/v1.0.0

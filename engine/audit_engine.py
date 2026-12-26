@@ -2702,9 +2702,18 @@ def refresh_engagement_md(child: Path) -> None:
         path.write_text(previous, encoding="utf-8")
 
 
+def normalize_fy(value) -> str:
+    raw = str(value or "").strip()
+    match = re.fullmatch(r"(?:FY\s*[-_/]?\s*)?(\d{4})", raw, flags=re.I)
+    if not match:
+        raise ValueError("Choose a four-digit financial year (for example, 2026 or FY2026).")
+    return match.group(1)
+
+
 def init_engagement(args) -> dict:
-    if not re.fullmatch(r"[^\W_][\w .-]*", args.short_name) or not re.fullmatch(r"\d{4}", args.fy):
+    if not re.fullmatch(r"[^\W_][\w .-]*", str(args.short_name or "")):
         raise ValueError("Choose a short name starting with a letter or number and a four-digit financial year.")
+    args.fy = normalize_fy(args.fy)
     folder_name = slug_folder(args.short_name, args.fy)
     eng_dir = ROOT / folder_name
     if eng_dir.resolve().parent != ROOT.resolve():
@@ -5505,6 +5514,63 @@ def _match_import_header(row) -> dict:
     return found
 
 
+AGE_ANALYSIS_SYNONYMS = {
+    "entityCode": (
+        "debtorcode", "customercode", "suppliercode", "vendorcode", "creditorcode",
+        "accountcode", "code", "accno", "accountno", "accountnumber",
+    ),
+    "entityName": (
+        "debtor", "debtorname", "customer", "customername", "client", "clientname",
+        "supplier", "suppliername", "vendor", "vendorname", "creditor", "creditorname",
+        "payee", "counterparty", "party", "accountname", "account", "name",
+    ),
+    "current": ("current", "curr", "030", "0to30", "030days", "notdue"),
+    "days30": ("30days", "days30", "30d", "d30", "3060", "3160", "3160days", "30"),
+    "days60": ("60days", "days60", "60d", "d60", "6090", "6190", "6190days", "60"),
+    "days90": ("90days", "days90", "90d", "d90", "90120", "91120", "91120days", "90"),
+    "days120": (
+        "120days", "days120", "120d", "d120", "120plus", "120plusdays", "over120", "over120days", "120",
+        "90plus", "90plusdays", "over90", "over90days",
+    ),
+    "total": ("total", "totaldue", "totalbalance", "balance", "closingbalance", "amount", "outstanding", "netbalance"),
+    "recast": ("recast", "recastvariance", "variance", "diff", "difference"),
+    "date": IMPORT_SYNONYMS["date"],
+    "currency": IMPORT_SYNONYMS["currency"],
+    "period": IMPORT_SYNONYMS["period"],
+    "reference": IMPORT_SYNONYMS["reference"],
+    "sourceRow": IMPORT_SYNONYMS["sourceRow"],
+}
+AGE_BUCKET_FIELDS = ("current", "days30", "days60", "days90", "days120")
+_AGE_TOTAL_LABELS = {"total", "grand total", "totals", "subtotal", "sub-total"}
+
+
+def _match_age_analysis_header(row) -> tuple[dict, str]:
+    found = {}
+    entity_header = ""
+    for index, cell in enumerate(row):
+        raw_text = str(cell or "").strip()
+        key = re.sub(r"[^a-z0-9]", "", raw_text.casefold())
+        if not key:
+            continue
+        for field, names in AGE_ANALYSIS_SYNONYMS.items():
+            if field not in found and key in names:
+                found[field] = index
+                if field == "entityName":
+                    entity_header = raw_text.casefold()
+                break
+    buckets_found = sum(1 for b in AGE_BUCKET_FIELDS if b in found)
+    has_entity = "entityName" in found or "entityCode" in found
+    if not has_entity or not (buckets_found >= 2 or ("total" in found and buckets_found >= 1)):
+        return {}, ""
+    if any(tok in entity_header for tok in ("supplier", "vendor", "creditor", "payee")):
+        subtype = "age_analysis_creditors"
+    elif any(tok in entity_header for tok in ("debtor", "customer", "client")):
+        subtype = "age_analysis_debtors"
+    else:
+        subtype = "age_analysis"
+    return found, subtype
+
+
 def _read_tabular_source(source: Path) -> tuple[list[list], list[list]]:
     """Return (val_table, raw_table) from .csv or .xlsx/.xlsm; raw_table preserves Excel formulas."""
     suffix = source.suffix.casefold()
@@ -5661,14 +5727,33 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
     eff_mapping = str(mapping_version or "v1").strip() or "v1"
     period_bounds = _period_bounds(eff_period, year_end) if eff_period else None
     header_at, columns = None, {}
+    is_age_analysis = False
+    subledger_type = "gl_subledger" if norm_kind == "subledger" else ""
     for index, row in enumerate(val_table[:40]):
-        columns = _match_import_header(row)
-        if "accountCode" in columns or "accountName" in columns:
+        candidate = _match_import_header(row)
+        if ("accountCode" in candidate or "accountName" in candidate) and (
+            norm_kind != "subledger" or "balance" in candidate or {"debit", "credit"} <= set(candidate)
+        ):
             header_at = index
+            columns = candidate
             break
+    if header_at is None and norm_kind == "subledger":
+        for index, row in enumerate(val_table[:40]):
+            age_cols, detected_subtype = _match_age_analysis_header(row)
+            if age_cols:
+                header_at = index
+                columns = age_cols
+                is_age_analysis = True
+                subledger_type = detected_subtype
+                break
     if header_at is None:
+        if norm_kind == "subledger":
+            raise EngineError(
+                "No header row was found. Provide an account code/name with balance or debit/credit columns, "
+                "or an age-analysis header (e.g. Debtor/Supplier, Current, 30/60/90/120 days, Total)."
+            )
         raise EngineError("No header row was found. The sheet needs an account code or account name column.")
-    if "balance" not in columns and not {"debit", "credit"} <= set(columns):
+    if not is_age_analysis and "balance" not in columns and not {"debit", "credit"} <= set(columns):
         raise EngineError("The header needs a balance column, or both debit and credit columns.")
 
     errors: list[dict] = []
@@ -5679,7 +5764,133 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
     detected_explicit_conventions: set[str] = set()
     dates_seen: list[dt_date] = []
 
-    for offset, val_row in enumerate(val_table[header_at + 1:]):
+    if is_age_analysis:
+        for offset, val_row in enumerate(val_table[header_at + 1:]):
+            sheet_row = header_at + 2 + offset
+            raw_row = raw_table[header_at + 1 + offset] if (header_at + 1 + offset) < len(raw_table) else val_row
+            row_has_formula = False
+            for col_idx, raw_cell in enumerate(raw_row):
+                if isinstance(raw_cell, str) and raw_cell.lstrip().startswith("="):
+                    col_label = next((k for k, v in columns.items() if v == col_idx), f"col-{col_idx + 1}")
+                    errors.append({
+                        "row": sheet_row,
+                        "side": col_label,
+                        "message": f"Formula cells are not permitted ({raw_cell.strip()}).",
+                    })
+                    row_has_formula = True
+
+            def age_cell(field: str):
+                idx = columns.get(field)
+                return val_row[idx] if idx is not None and idx < len(val_row) else None
+
+            entity_code = str(age_cell("entityCode") or "").strip()
+            entity_name = str(age_cell("entityName") or "").strip()
+            if not entity_code and not entity_name and not row_has_formula:
+                if all(v is None or str(v).strip() == "" for v in val_row):
+                    continue
+            if row_has_formula:
+                continue
+            if not entity_code and entity_name.casefold() in _AGE_TOTAL_LABELS:
+                continue
+            if not entity_code and not entity_name:
+                errors.append({"row": sheet_row, "side": "entityName", "message": "Entity name or code is missing."})
+                continue
+
+            row_source_num = str(age_cell("sourceRow") or "").strip()
+            if row_source_num:
+                if row_source_num in seen_source_rows:
+                    errors.append({
+                        "row": sheet_row,
+                        "side": "sourceRow",
+                        "message": f"Duplicate sourceRow {row_source_num!r} in {norm_kind.upper()} batch.",
+                    })
+                seen_source_rows.add(row_source_num)
+            source_row_label = row_source_num or str(sheet_row)
+
+            raw_date = age_cell("date")
+            iso_date = ""
+            if raw_date is not None and str(raw_date).strip() != "":
+                try:
+                    parsed_d, iso_date = _parse_import_date(raw_date)
+                    dates_seen.append(parsed_d)
+                    if period_bounds and not (period_bounds[0] <= parsed_d <= period_bounds[1]):
+                        errors.append({
+                            "row": sheet_row,
+                            "side": "date",
+                            "message": f"Date {iso_date} is outside expected period {eff_period}.",
+                        })
+                except ValueError as exc:
+                    errors.append({"row": sheet_row, "side": "date", "message": str(exc)})
+
+            row_currency = str(age_cell("currency") or eff_currency).strip() or eff_currency
+            row_period = str(age_cell("period") or eff_period).strip()
+            buckets: dict[str, Decimal] = {}
+            row_numeric_ok = True
+            for bucket in AGE_BUCKET_FIELDS:
+                raw_val = age_cell(bucket) if bucket in columns else None
+                if raw_val is None or str(raw_val).strip() == "":
+                    buckets[bucket] = Decimal(0)
+                else:
+                    try:
+                        buckets[bucket] = _decimal(raw_val, f"Row {sheet_row} {bucket}")
+                    except EngineError as exc:
+                        errors.append({"row": sheet_row, "side": bucket, "message": str(exc)})
+                        row_numeric_ok = False
+            bucket_sum = sum(buckets.values(), Decimal(0))
+
+            balance_dec = bucket_sum
+            if "total" in columns:
+                raw_tot = age_cell("total")
+                if raw_tot is not None and str(raw_tot).strip() != "":
+                    try:
+                        balance_dec = _decimal(raw_tot, f"Row {sheet_row} total")
+                    except EngineError as exc:
+                        errors.append({"row": sheet_row, "side": "total", "message": str(exc)})
+                        row_numeric_ok = False
+
+            recast_dec = Decimal(0)
+            if "recast" in columns:
+                raw_rec = age_cell("recast")
+                if raw_rec is not None and str(raw_rec).strip() != "":
+                    try:
+                        recast_dec = _decimal(raw_rec, f"Row {sheet_row} recast")
+                    except EngineError as exc:
+                        errors.append({"row": sheet_row, "side": "recast", "message": str(exc)})
+                        row_numeric_ok = False
+
+            if not row_numeric_ok:
+                continue
+
+            debit_dec = balance_dec if balance_dec > 0 else Decimal(0)
+            credit_dec = -balance_dec if balance_dec < 0 else Decimal(0)
+            parsed_rows.append({
+                "sourceRow": source_row_label,
+                "date": iso_date,
+                "currency": row_currency,
+                "period": row_period,
+                "accountCode": entity_code,
+                "accountName": entity_name or entity_code,
+                "reference": str(age_cell("reference") or "").strip(),
+                "description": entity_name or entity_code,
+                "debit": _money(debit_dec),
+                "credit": _money(credit_dec),
+                "balance": _money(balance_dec),
+                "current": _money(buckets["current"]),
+                "days30": _money(buckets["days30"]),
+                "days60": _money(buckets["days60"]),
+                "days90": _money(buckets["days90"]),
+                "days120": _money(buckets["days120"]),
+                "recast": _money(recast_dec),
+                "bucketSum": _money(bucket_sum),
+                "recastVariance": _money(balance_dec - bucket_sum),
+                "rowType": "age_analysis",
+                "subledgerType": subledger_type,
+                "signConvention": "signed",
+                "fileSha256": file_sha256,
+                "mappingVersion": eff_mapping,
+            })
+
+    for offset, val_row in ([] if is_age_analysis else enumerate(val_table[header_at + 1:])):
         sheet_row = header_at + 2 + offset
         raw_row = raw_table[header_at + 1 + offset] if (header_at + 1 + offset) < len(raw_table) else val_row
 
@@ -5923,6 +6134,10 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
                     ),
                 })
                 break
+            if norm_kind == "subledger":
+                prev_subtype = str(prev_batch.get("subledgerType") or "gl_subledger")
+                if prev_subtype != subledger_type:
+                    continue
             prev_period = str(prev_batch.get("period") or "").strip()
             prev_range = (str(prev_batch.get("minDate") or ""), str(prev_batch.get("maxDate") or ""))
             overlaps = _periods_overlap(eff_period, (min_date, max_date), prev_period, prev_range, year_end)
@@ -5988,6 +6203,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
     batch_record = {
         "batchId": batch_id,
         "kind": norm_kind,
+        **({"subledgerType": subledger_type} if subledger_type else {}),
         "fileSha256": file_sha256,
         "sourceName": source_name,
         "coverageType": coverage_type,

@@ -301,4 +301,4 @@ External Auditor Framework is **dual-licensed**.
 > **Professional Audit Responsibility Disclaimer**
 > External Auditor Framework is an audit documentation and calculation aid. It does **not** perform professional judgment, issue audit opinions, verify external legal compliance, or substitute for qualified engagement-team review under **ISQM 1**, **ISA 220**, or applicable national auditing standards. The engagement partner and firm remain solely responsible for audit planning, materiality judgments, sample sufficiency, evidence evaluation, misstatements, going-concern conclusions, and the signed auditor's report.
 
-**Project:** version `1.1.0` — see [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), and [SECURITY.md](SECURITY.md).
+**Project:** version `1.1.1` — see [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), and [SECURITY.md](SECURITY.md).
