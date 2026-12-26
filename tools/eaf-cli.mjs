@@ -52,7 +52,7 @@ import {
 } from "./agent-hub.mjs";
 import { startStdioMcpServer } from "./mcp-server.mjs";
 
-const VERSION = "1.1.1";
+const VERSION = "1.2.0";
 
 const BOOLEAN_FLAGS = new Set([
   "json", "dry-run", "help", "quiet", "scan", "save", "apply", "launch", "strict",

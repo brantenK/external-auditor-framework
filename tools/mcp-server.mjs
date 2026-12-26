@@ -329,7 +329,7 @@ function mcpApplyVouching(lead, eng, updates) {
   return results;
 }
 
-const SERVER_INFO = { name: "external-auditor-mcp", version: "1.1.1" };
+const SERVER_INFO = { name: "external-auditor-mcp", version: "1.2.0" };
 const PROTOCOL_VERSION = "2024-11-05";
 
 async function loadAreaBridge() {
