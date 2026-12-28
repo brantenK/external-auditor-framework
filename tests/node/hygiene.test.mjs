@@ -176,3 +176,36 @@ test("hygiene-check allows official Branten Solutions company and contact string
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("hygiene-check allows only the exact M8ven badge URLs in README.md", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "eaf-hygiene-m8ven-"));
+  try {
+    const first = ["bran", "ten"].join("");
+    const slug = first + "k-external-auditor-framework-f68d7w";
+    const badge = "https://m8ven.ai/badge/mcp/" + slug + "?v=68131847ab71c00817e72d5cef6c45f4";
+    const listing = "https://m8ven.ai/mcp/" + slug + "?s=readme";
+    const markdown = "[![M8ven Score](" + badge + ")](" + listing + ")";
+    const check = (file, text, expected) => {
+      const target = path.join(tmp, file);
+      fs.writeFileSync(target, text + "\n", "utf8");
+      const res = runHygiene(tmp, ["--json"]);
+      fs.rmSync(target);
+      assert.equal(res.status, expected, text + "\n" + res.stdout + res.stderr);
+    };
+    check("README.md", markdown, 0);
+    check("README.md", '<a href="' + listing + '"><img src="' + badge + '"></a>', 0);
+    check("other.md", markdown, 1);
+    for (const leak of [
+      markdown + " " + first,
+      badge + "0",
+      listing + "&extra=1",
+      "https://example.com/?redirect=" + listing,
+      "https://m8ven.ai/mcp/" + slug,
+      badge.replace("68131847ab71c00817e72d5cef6c45f4", "00000000000000000000000000000000"),
+    ]) {
+      check("README.md", leak, 1);
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
