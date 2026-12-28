@@ -41,8 +41,20 @@ const PUBLIC_COMPANY_TOKENS = [
   /(?<![\w.-])(?:info@)?brantensolutions\.co\.za(?![\w-]|\.\w)/gi,
 ];
 
-function neutralizePublicIdentity(line) {
-  let scanLine = line.replace(PUBLIC_HANDLE_TOKEN, "public-handle");
+// Permit only the exact public M8ven listing URLs used by the README badge.
+const PUBLIC_M8VEN_URLS = [
+  /(?<![\w./:@%?=&-])https:\/\/m8ven\.ai\/badge\/mcp\/brantenk-external-auditor-framework-f68d7w\?v=68131847ab71c00817e72d5cef6c45f4(?![\w/?#&=%.@:-])/g,
+  /(?<![\w./:@%?=&-])https:\/\/m8ven\.ai\/mcp\/brantenk-external-auditor-framework-f68d7w\?s=readme(?![\w/?#&=%.@:-])/g,
+];
+
+function neutralizePublicIdentity(line, rel) {
+  let scanLine = line;
+  if (rel === "README.md") {
+    for (const url of PUBLIC_M8VEN_URLS) {
+      scanLine = scanLine.replace(url, "https://m8ven.ai/public-listing");
+    }
+  }
+  scanLine = scanLine.replace(PUBLIC_HANDLE_TOKEN, "public-handle");
   for (const token of PUBLIC_COMPANY_TOKENS) {
     scanLine = scanLine.replace(token, "public-company");
   }
@@ -184,7 +196,7 @@ function scanDirectory(rootDir) {
 
     for (let i = 0; i < lines.length; i += 1) {
       const line = lines[i];
-      const scanLine = neutralizePublicIdentity(line);
+      const scanLine = neutralizePublicIdentity(line, rel);
       for (const rule of TEXT_RULES) {
         if (rule.regex.test(scanLine)) {
           violations.push({
