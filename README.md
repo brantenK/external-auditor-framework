@@ -14,6 +14,8 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-2f5d50" alt="License: AGPL-3.0"></a>
 </p>
 
+[![M8ven Score](https://m8ven.ai/badge/mcp/brantenk-external-auditor-framework-f68d7w?v=68131847ab71c00817e72d5cef6c45f4)](https://m8ven.ai/mcp/brantenk-external-auditor-framework-f68d7w?s=readme)
+
 ---
 
 ## Preview
