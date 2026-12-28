@@ -1041,10 +1041,10 @@ export const MCP_TOOLS = [
  * engagement, or can mutate it depending on its arguments (reconcile_tb_gl / select_sample
  * with save: true, manage_allocation action "export", manage_exception raise/clear,
  * export_and_verify_workbook kinds other than "verify-archive"). Harness telemetry tools
- * (start_agent_run, log_agent_step, complete_agent_run, request_human_approval) only append
- * to the agent activity stream and are not treated as engagement mutations by the pause /
- * checkpoint guardrails, so they stay readOnlyHint: true; their idempotentHint still records
- * that repeated calls append new telemetry records.
+ * (start_agent_run, log_agent_step, complete_agent_run, request_human_approval) also have
+ * readOnlyHint: false because they write to the agent activity log or create checkpoint
+ * records. They remain outside isMutatingToolCall(), so the pause / checkpoint guardrails
+ * still allow this coordination activity.
  *
  * destructiveHint: no tool deletes records or files. Only update_schedule replaces a whole
  * stored schedule payload (and the lead-sheet accounts list) rather than merging fields.
@@ -1053,12 +1053,12 @@ export const MCP_TOOLS = [
  */
 export const MCP_TOOL_ANNOTATIONS = Object.freeze({
   // Harness & Coordination
-  start_agent_run: { title: "Start Agent Run", readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  log_agent_step: { title: "Log Agent Step", readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  complete_agent_run: { title: "Complete Agent Run", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  start_agent_run: { title: "Start Agent Run", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  log_agent_step: { title: "Log Agent Step", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  complete_agent_run: { title: "Complete Agent Run", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   get_workflow_status: { title: "Get Workflow Status", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   get_next_actions: { title: "Get Next Actions", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  request_human_approval: { title: "Request Human Approval", readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  request_human_approval: { title: "Request Human Approval", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   get_checkpoint_status: { title: "Get Checkpoint Status", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   // Workspace & Data
   list_engagements: { title: "List Engagements", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },

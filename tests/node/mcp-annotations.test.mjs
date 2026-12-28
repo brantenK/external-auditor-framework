@@ -122,7 +122,18 @@ test("tools/list returns all 29 tools with complete boolean MCP annotations", as
       }
     }
 
-    // readOnlyHint must not drift from the guardrail classifier isMutatingToolCall().
+    // readOnlyHint must match the guardrail classifier isMutatingToolCall(), plus the
+    // coordination tools that write activity logs or checkpoint records without being
+    // treated as engagement mutations by the pause / checkpoint guardrails.
+    const activityLogWriteTools = new Set([
+      "start_agent_run",
+      "log_agent_step",
+      "complete_agent_run",
+      "request_human_approval",
+    ]);
+    for (const name of activityLogWriteTools) {
+      assert.ok(names.has(name), `missing activity-log tool ${name}`);
+    }
     const argVariants = [
       {},
       { save: true },
@@ -138,10 +149,15 @@ test("tools/list returns all 29 tools with complete boolean MCP annotations", as
     ];
     for (const tool of tools) {
       const canMutate = argVariants.some((args) => isMutatingToolCall(tool.name, args));
+      const writesActivityLog = activityLogWriteTools.has(tool.name);
+      if (writesActivityLog) {
+        assert.equal(canMutate, false, `${tool.name}: coordination writes must remain available under pause / checkpoint guardrails`);
+        assert.equal(tool.annotations.destructiveHint, false, `${tool.name}: activity-log writes are non-destructive`);
+      }
       assert.equal(
         tool.annotations.readOnlyHint,
-        !canMutate,
-        `${tool.name}: readOnlyHint=${tool.annotations.readOnlyHint} disagrees with isMutatingToolCall (canMutate=${canMutate})`,
+        !(canMutate || writesActivityLog),
+        `${tool.name}: readOnlyHint=${tool.annotations.readOnlyHint} disagrees with isMutatingToolCall (canMutate=${canMutate}, writesActivityLog=${writesActivityLog})`,
       );
     }
 
