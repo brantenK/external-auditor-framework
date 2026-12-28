@@ -209,7 +209,7 @@ Both screenshots show the fictional **Apex Widgets Ltd — FY2026** synthetic de
 
 ## MCP setup (AI audit agents)
 
-External Auditor Framework ships a zero-dependency **MCP JSON-RPC 2.0 server** exposing **28 typed tools**, **5 resources**, and **5 prompts** over both **stdio** (`node tools/mcp-server.mjs`) and **HTTP** (`POST http://127.0.0.1:4175/mcp`).
+External Auditor Framework ships a zero-dependency **MCP JSON-RPC 2.0 server** exposing **29 typed tools**, **5 resources**, and **5 prompts** over both **stdio** (`node tools/mcp-server.mjs`) and **HTTP** (`POST http://127.0.0.1:4175/mcp`).
 
 Quick `.mcp.json` snippet (copy from [`.mcp.json.example`](.mcp.json.example)):
 

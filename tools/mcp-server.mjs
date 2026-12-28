@@ -330,7 +330,19 @@ function mcpApplyVouching(lead, eng, updates) {
 }
 
 const SERVER_INFO = { name: "external-auditor-mcp", version: "1.2.0" };
-const PROTOCOL_VERSION = "2024-11-05";
+/** Latest MCP protocol revision this server implements. */
+const PROTOCOL_VERSION = "2025-06-18";
+/** Protocol revisions accepted during `initialize` (newest first). */
+const SUPPORTED_PROTOCOL_VERSIONS = Object.freeze(["2025-06-18", "2025-03-26", "2024-11-05"]);
+
+/**
+ * MCP lifecycle negotiation: echo the client's requested revision when supported,
+ * otherwise respond with the latest revision this server supports.
+ */
+export function negotiateProtocolVersion(requested) {
+  const version = typeof requested === "string" ? requested.trim() : "";
+  return SUPPORTED_PROTOCOL_VERSIONS.includes(version) ? version : PROTOCOL_VERSION;
+}
 
 async function loadAreaBridge() {
   try {
@@ -360,7 +372,7 @@ function rejectNonPreparerRole(args) {
   }
 }
 
-function isMutatingToolCall(toolName, args = {}) {
+export function isMutatingToolCall(toolName, args = {}) {
   switch (toolName) {
     case "create_engagement":
     case "rollforward_engagement":
@@ -504,7 +516,7 @@ function inside(base, target) {
   return nt === path.resolve(base) || nt.startsWith(nb);
 }
 
-/* ---------------------------------------------------------- 28 MCP Tools */
+/* ---------------------------------------------------------- 29 MCP Tools */
 
 export const MCP_TOOLS = [
   // ---- Harness & Coordination (7) ----
@@ -1021,6 +1033,67 @@ export const MCP_TOOLS = [
     },
   },
 ];
+
+/*
+ * MCP tool annotations (spec: ToolAnnotations).
+ *
+ * readOnlyHint mirrors isMutatingToolCall(): false when the tool always mutates the
+ * engagement, or can mutate it depending on its arguments (reconcile_tb_gl / select_sample
+ * with save: true, manage_allocation action "export", manage_exception raise/clear,
+ * export_and_verify_workbook kinds other than "verify-archive"). Harness telemetry tools
+ * (start_agent_run, log_agent_step, complete_agent_run, request_human_approval) also have
+ * readOnlyHint: false because they write to the agent activity log or create checkpoint
+ * records. They remain outside isMutatingToolCall(), so the pause / checkpoint guardrails
+ * still allow this coordination activity.
+ *
+ * destructiveHint: no tool deletes records or files. Only update_schedule replaces a whole
+ * stored schedule payload (and the lead-sheet accounts list) rather than merging fields.
+ *
+ * openWorldHint: every tool operates on the local workspace only; none makes network calls.
+ */
+export const MCP_TOOL_ANNOTATIONS = Object.freeze({
+  // Harness & Coordination
+  start_agent_run: { title: "Start Agent Run", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  log_agent_step: { title: "Log Agent Step", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  complete_agent_run: { title: "Complete Agent Run", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  get_workflow_status: { title: "Get Workflow Status", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  get_next_actions: { title: "Get Next Actions", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  request_human_approval: { title: "Request Human Approval", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  get_checkpoint_status: { title: "Get Checkpoint Status", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  // Workspace & Data
+  list_engagements: { title: "List Engagements", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  create_engagement: { title: "Create Engagement", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  rollforward_engagement: { title: "Roll Forward Engagement", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  get_engagement: { title: "Get Engagement", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  import_dataset: { title: "Import Dataset", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  upload_and_index_evidence: { title: "Upload and Index Evidence", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  list_evidence: { title: "List Evidence", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  // Planning, Risk & Reconciliation
+  update_planning: { title: "Update Planning", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  propose_materiality: { title: "Propose Materiality", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  reconcile_tb_gl: { title: "Reconcile TB to GL", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  manage_allocation: { title: "Manage Allocation", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  // Sampling & Fieldwork
+  select_sample: { title: "Select Sample", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  reperform_sample: { title: "Reperform Sample", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  list_audit_areas: { title: "List Audit Areas", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  get_schedule_schema: { title: "Get Schedule Schema", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  update_schedule: { title: "Update Schedule", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+  evaluate_area_calculator: { title: "Evaluate Area Calculator", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  // Findings, Completion & Exports
+  manage_exception: { title: "Manage Exception", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  propose_journal: { title: "Propose Journal", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  update_completion: { title: "Update Completion", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  get_closeout_readiness: { title: "Get Close-out Readiness", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  export_and_verify_workbook: { title: "Export and Verify Workbook", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+});
+
+for (const tool of MCP_TOOLS) {
+  const annotations = MCP_TOOL_ANNOTATIONS[tool.name];
+  if (!annotations) throw new Error(`Missing MCP tool annotations for "${tool.name}".`);
+  tool.annotations = { ...annotations };
+}
+
 
 /* ----------------------------------------------------------- 5 Resources */
 
@@ -2207,7 +2280,7 @@ export async function dispatchMcpMessage(msg, { paths, hub = null }) {
         jsonrpc: "2.0",
         id,
         result: {
-          protocolVersion: params?.protocolVersion || PROTOCOL_VERSION,
+          protocolVersion: negotiateProtocolVersion(params?.protocolVersion),
           capabilities: {
             tools: { listChanged: false },
             resources: { subscribe: false, listChanged: false },
