@@ -7857,7 +7857,7 @@ def _export_figures(child: Path, eng: dict) -> dict:
     figures: dict = {"sources": [], "trialBalance": {}, "priorTrialBalance": {}}
     for kind, label in (("tb", "Trial balance"), ("py", "Prior-year trial balance"), ("gl", "General ledger"),
                         ("subledger", "Sub-ledger")):
-        store = load_json(_batches_path(child, kind), {})
+        store = _batch_store(child, kind)
         for batch in (store.get("batches") if isinstance(store, dict) else None) or []:
             if not isinstance(batch, dict):
                 continue
@@ -7938,16 +7938,20 @@ def export_wp(folder: str, section_code: str, out_path: str = "", template_mode:
 def paper_model(folder: str, section_code: str, payload: dict | None = None) -> dict:
     """One section's workbook as data for the screen, with work that is typed but not saved yet. Writes nothing."""
     payload = payload if isinstance(payload, dict) else {}
-    child = engagement_dir(folder)
-    eng = read_engagement(child)
     changes = payload.get("changes") if isinstance(payload.get("changes"), dict) else {}
-    if not eng.get("sealed"):
-        eng.update({key: value for key, value in changes.items() if key in {
-            "sections", "exceptions", "journals", "planning", "materiality", "clientName", "yearEnd", "framework", "completion"}})
-    firm_name, _, _ = _firm_and_other_clients(eng)
+    # The lock is held only while the files are read, so a save never waits for a paper to be drawn. A paper waits for a
+    # long save to finish: nothing is lost by waiting, and an error would stop the auditor.
+    with workspace_lock(45.0):
+        child = engagement_dir(folder)
+        eng = read_engagement(child)
+        if not eng.get("sealed"):
+            eng.update({key: value for key, value in changes.items() if key in {
+                "sections", "exceptions", "journals", "planning", "materiality", "clientName", "yearEnd", "framework", "completion"}})
+        firm_name, _, _ = _firm_and_other_clients(eng)
+        figures = _export_figures(child, eng)
     wp_export_mod = _load_wp_export()
     book = wp_export_mod.build_working_paper(eng, str(section_code or "").strip(), firm_name=firm_name, context=payload.get("context"),
-                                             figures=_export_figures(child, eng), live=True)
+                                             figures=figures, live=True)
     return {**wp_export_mod.sheet_model(book), "revision": eng["revision"]}
 
 
@@ -8590,9 +8594,11 @@ def main():
     args = p.parse_args()
     try:
         use_root(args.root)
-        # A paper opened on screen waits for a long save to finish. Nothing is lost by waiting, and an error would stop the auditor.
-        with workspace_lock(45.0 if args.cmd == "paper-model" else 5.0):
+        if args.cmd == "paper-model":
             run(args)
+        else:
+            with workspace_lock():
+                run(args)
     except (ValueError, KeyError, TypeError, OSError, AttributeError) as error:
         exit_map = {"validation": 2, "sealed": 2, "revision": 3, "locked": 4, "notfound": 5, "role": 6}
         p.exit(exit_map.get(getattr(error, "code", "validation"), 2), format_engine_error(error, args))
