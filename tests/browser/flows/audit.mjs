@@ -13,6 +13,7 @@ export default async function audit() {
   const { page, step, shot, time } = ui;
   const nav = (group) => page.click(`.nav-tab[data-group="${group}"]`);
   const hub = (tab) => page.click(`#hubBar [data-tab="${tab}"]`);
+  const quiet = () => page.evaluate(() => { document.getElementById("toast").textContent = ""; });
   const toast = async (re) => page.waitForFunction((src) => new RegExp(src, "i").test(document.getElementById("toast").textContent), re.source, { timeout: 60000 });
   const saved = async () => page.waitForFunction(() => document.getElementById("btnSendChanges").hidden, null, { timeout: 60000 });
   const save = async (label) => {
@@ -60,6 +61,7 @@ export default async function audit() {
       await page.fill("#impPeriod", period);
       await page.fill("#impSourceRef", file);
       await page.fill("#impRows", csv(file));
+      await quiet();
       await time(label, async () => { await page.click("#impSubmit"); await toast(/Batch .* added/); });
     };
     await step("import trial balance", () => importRows("tb", "trial-balance.csv", "import 65-account trial balance"));
@@ -88,7 +90,7 @@ export default async function audit() {
         await step(`${code} sheet ${sheet}`, async () => {
           await page.click(`[data-wp-sheet="${sheet}"]`);
           await page.waitForTimeout(150);
-          await page.locator("#wpSheetBody").screenshot({ path: path.join(ui.dir, `sheet-${code}-${sheet.replace(/\W/g, "_")}.png`) });
+          await page.locator("#wpSheetBody").screenshot({ path: path.join(ui.dir, `sheet-${code}-${sheet.replace(/\W/g, "_")}.jpg`), type: "jpeg", quality: 75 });
         });
       }
     }

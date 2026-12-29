@@ -78,8 +78,8 @@ export async function openBrowser(name, { width = 1366, height = 768 } = {}) {
   let shots = 0;
   const shot = async (label, options = {}) => {
     shots += 1;
-    const file = `${String(shots).padStart(3, "0")}-${label.replace(/[^\w]+/g, "-").slice(0, 60)}.png`;
-    await page.screenshot({ path: path.join(dir, file), ...options });
+    const file = `${String(shots).padStart(3, "0")}-${label.replace(/[^\w]+/g, "-").slice(0, 60)}.jpg`;
+    await page.screenshot({ path: path.join(dir, file), type: "jpeg", quality: 75, ...options });
     return file;
   };
   const step = async (label, fn) => {
