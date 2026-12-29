@@ -1,0 +1,12 @@
+{
+  "name": "eaf-screen-tests",
+  "private": true,
+  "description": "Development-only browser tests. Never part of the release bundle.",
+  "type": "module",
+  "scripts": {
+    "test": "node run.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

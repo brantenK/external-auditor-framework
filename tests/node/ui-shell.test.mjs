@@ -22,6 +22,7 @@ test("shell loads ui-routes.js before app.js in the required script order", () =
     "wp-templates.js",
     "area-calculators.js",
     "ui-routes.js",
+    "ui-kit.js",
     "file-records.js",
     "app.js",
   ]);

@@ -1,0 +1,57 @@
+name: Screens
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  screens:
+    name: Screens on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Install the pinned browser driver
+        working-directory: tests/browser
+        run: npm ci --ignore-scripts
+
+      - name: Drive the app through its screens
+        run: node tests/browser/run.mjs
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens-${{ matrix.os }}
+          path: tests/browser/output
+          retention-days: 14
+
+      - name: Write the screenshots into the log
+        if: always() && matrix.os == 'ubuntu-latest' && contains(github.event.pull_request.labels.*.name, 'print-screens')
+        run: node tests/browser/print-screens.mjs

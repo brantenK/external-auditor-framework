@@ -114,6 +114,7 @@ const STATIC_ALLOWLIST = new Map([
   ["/wp-templates.js", "wp-templates.js"],
   ["/area-calculators.js", "area-calculators.js"],
   ["/ui-routes.js", "ui-routes.js"],
+  ["/ui-kit.js", "ui-kit.js"],
   ["/file-records.js", "file-records.js"],
   ["/styles.css", "styles.css"],
   ["/disk-snapshot.js", "disk-snapshot.js"],
