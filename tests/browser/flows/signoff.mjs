@@ -1,6 +1,6 @@
 // One small client from an empty app to a sealed file and next year's draft, using only the screens.
 import { openBrowser, startApp } from "../harness.mjs";
-import { GL, PDF, TB, screens } from "../small-client.mjs";
+import { GL, PDF, TB, file, screens } from "../small-client.mjs";
 
 export default async function signoff() {
   const app = await startApp();
