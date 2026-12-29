@@ -16,7 +16,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Faster saving
 - **Large ledgers:** a save with 50,000 ledger lines takes about a third of the time it did, and a paper opens sooner. The app reads the ledger again only when it changed.
-- **Long engagements:** the history used to keep a full copy of every working paper with each save, so each save took longer than the last. It now records the papers that changed. Files saved by earlier versions open as before and carry on. An earlier version can't open an engagement saved by this one.
+- **Long engagements:** the history used to keep a full copy of every working paper with each save, so each save took longer than the last. It now records the papers that changed. Files saved by earlier versions open as before and carry on.
+- **Before you go back to an older version:** once this version has saved a change to an engagement, versions up to 1.2.0 can't open it. They list it as unavailable and say "The engagement records could not be read or verified." Nothing is lost: open it with this version again. Update every computer that shares a client folder at the same time. From this version on, the app says in plain words when a file was saved by a newer one.
 
 ### Fixed (Mac)
 - **A save that could hang:** now and then, filling the lead sheets or saving a large file on a Mac waited for minutes and then failed. The app now hands large work to the engine in a way that macOS can't stall.

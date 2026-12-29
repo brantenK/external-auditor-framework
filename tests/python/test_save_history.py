@@ -6,7 +6,9 @@ import json
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
+from random import Random
 
 ENGINE_DIR = Path(__file__).resolve().parents[2] / "engine"
 if str(ENGINE_DIR) not in sys.path:
@@ -91,6 +93,74 @@ class SaveHistoryTests(unittest.TestCase):
         self.assertEqual(eng["planning"]["topic7"], "Changed")
         self.assertEqual(eng["planning"]["topic8"], before["topic8"])
         self.assertNotIn("topic8", self.last_update()["planning"]["changed"])
+
+    def exact(self, value) -> str:
+        return json.dumps(value, sort_keys=True)
+
+    def test_the_same_amount_written_another_way_is_never_refused(self) -> None:
+        rows = sections()
+        rows[0].update(cy=11400.0, checked=1)
+        self.save(sections=rows)
+        for cy, checked in ((11400, 1), (11400, True), (11400.0, 1), (11400.0, True)):
+            rows[0].update(cy=cy, checked=checked)
+            rows[5]["name"] = f"Typed beside {cy!r} {checked!r}"
+            eng = self.save(sections=rows)
+            self.assertEqual(self.exact(eng["sections"]), self.exact(rows))
+            self.assertEqual(sorted(self.last_update()["sections"]["changed"]), ["700", "705"])
+
+    def test_the_whole_value_is_recorded_when_the_short_form_does_not_give_it_back(self) -> None:
+        rows = sections()
+        self.save(sections=rows)
+        rows[1]["name"] = "Changed"
+        with unittest.mock.patch.object(ae, "_changed_value", side_effect=KeyError("705")):
+            slim = ae._slim_update("sections", {"base": None, "value": rows}, sections())
+        self.assertEqual(slim, {"base": None, "value": rows})
+
+    def test_random_saves_read_back_exactly(self) -> None:
+        random = Random(7)
+        rows = sections(8)
+        figures = [0, 0.0, 1, 1.0, True, False, -0.0, 11400, 11400.0, 11400.5, None, "11400", "é"]
+        for _ in range(60):
+            for _ in range(random.randint(0, 3)):
+                random.choice(rows)[random.choice(["cy", "py", "mark"])] = random.choice(figures)
+            move = random.random()
+            if move < 0.15:
+                random.shuffle(rows)
+            elif move < 0.25 and len(rows) > 3:
+                rows.pop(random.randrange(len(rows)))
+            elif move < 0.35:
+                rows.append({"code": f"9{random.randint(100, 999)}{len(rows)}", "name": "Added", "cy": 5.0})
+            before = copy.deepcopy(ae._recorded_values(self.child).get("sections"))
+            slim = ae._slim_update("sections", {"base": None, "value": copy.deepcopy(rows)}, before)
+            self.assertEqual(self.exact(ae._changed_value(before, slim)), self.exact(rows))
+            self.assertNotIn("value", slim)
+            self.assertEqual(self.exact(self.save(sections=rows)["sections"]), self.exact(rows))
+
+    def test_a_starting_value_is_the_same_however_its_whole_amounts_are_written(self) -> None:
+        profile = self.child / "engagement.json"
+        stored = json.loads(profile.read_text(encoding="utf-8"))
+        stored["sections"] = sections()
+        stored["sections"][0]["cy"] = 11400.0
+        profile.write_text(json.dumps(stored), encoding="utf-8")
+        rows = copy.deepcopy(stored["sections"])
+        rows[1]["name"] = "From the app"
+        self.save(sections=rows)
+        stored["sections"][0]["cy"] = 11400
+        profile.write_text(json.dumps(stored), encoding="utf-8")
+        self.assertEqual(ae.read_engagement(self.child)["sections"][1]["name"], "From the app")
+
+    def test_a_file_saved_by_a_later_version_says_so(self) -> None:
+        rows = sections()
+        self.save(sections=rows)
+        self.assertNotIn("entryFormat", json.loads(self.history.read_text(encoding="utf-8").splitlines()[0]))
+        rows[0]["name"] = "Changed"
+        self.save(sections=rows)
+        self.assertEqual(json.loads(self.history.read_text(encoding="utf-8").splitlines()[-1])["entryFormat"], ae._ENTRY_FORMAT)
+        with unittest.mock.patch.object(ae, "_ENTRY_FORMAT", ae._ENTRY_FORMAT - 1):
+            with self.assertRaisesRegex(ae.NewerFileError, "Update the app"):
+                ae.read_engagement(self.child)
+            issues = ae.sync_all(self.root / "_app", self.root / "_sync")["syncIssues"]
+        self.assertIn("Update the app", issues[0]["reason"])
 
     def test_history_from_an_earlier_version_still_opens_and_carries_on(self) -> None:
         rows = sections()

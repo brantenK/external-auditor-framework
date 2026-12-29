@@ -1739,7 +1739,7 @@ let groupActorName = '';
     setWorkpapersMode(false);
     const eng = getActiveEngagement();
     if (syncIssue(eng)) {
-      main.innerHTML = syncIssueBanner() + '<p class="card-sub">This engagement will be available after its files are restored and the workspace refreshes.</p>';
+      main.innerHTML = syncIssueBanner() + '<p class="card-sub">This engagement opens again once this is put right and the workspace refreshes.</p>';
       return;
     }
     const remote = disk.get(eng.id);

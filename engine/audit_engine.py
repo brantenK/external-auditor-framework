@@ -138,6 +138,10 @@ class WorkspaceBusyError(WorkspaceLockedError):
     code = "locked"
 
 
+class NewerFileError(EngineError):
+    """The engagement was saved by a later version of the app, in a form this one can't follow."""
+
+
 class EngagementSealedError(EngineError):
     code = "sealed"
 DEFAULT_APP_DIR = Path(os.environ.get("EAF_APP_DIR") or (ROOT / "_app"))
@@ -317,6 +321,8 @@ def read_history(path: Path) -> list[dict]:
     previous = ""
     chained = False
     for record in records:
+        if isinstance(record.get("entryFormat"), int) and record["entryFormat"] > _ENTRY_FORMAT:
+            raise NewerFileError("A newer version of the app saved this engagement. Update the app on this computer to open it.")
         has_hash = "entryHash" in record or "prevHash" in record
         if chained or has_hash:
             hashed = {key: value for key, value in record.items() if key != "entryHash"}
@@ -397,7 +403,7 @@ def append_history(eng_dir: Path, entry: dict) -> dict:
     }
     for key in ("review", "appUpdate", "importedHistory", "checkRef", "checkSha256", "commandHash", "opexPack",
                 "substantiveGeneration", "reviewGeneration", "selectionId", "sampleSaveResult", "requestSaveResult",
-                "wpExport"):
+                "wpExport", "entryFormat"):
         if key in entry:
             record[key] = entry[key]
     record["prevHash"] = previous
@@ -713,6 +719,8 @@ def _import_totals(rows: list[dict]) -> dict:
 
 _ROW_KEYS = {"sections": "code", "exceptions": "id", "journals": "id"}
 _WHOLE_VALUE_LIMIT = 4000
+# Written on an entry that an earlier reader could not follow. Raise it whenever the way entries are kept changes.
+_ENTRY_FORMAT = 2
 
 
 def _parts(key: str, value) -> dict | None:
@@ -728,25 +736,43 @@ def _parts(key: str, value) -> dict | None:
     return dict(zip(ids, value))
 
 
+def _exact(value) -> str:
+    """The text the hashes are taken from. It tells 11400.0 from 11400 and 1 from true, which Python calls equal."""
+    return json.dumps(value, sort_keys=True, ensure_ascii=False)
+
+
+def _same_numbers(value):
+    """11400.0 as 11400, so a starting value counts as the same however its whole amounts were written."""
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, dict):
+        return {key: _same_numbers(part) for key, part in value.items()}
+    return [_same_numbers(part) for part in value] if isinstance(value, list) else value
+
+
 def _slim_update(key: str, change: dict, before) -> dict:
     """The same update, holding only the rows that changed when the whole is large.
 
     The app saves while the auditor types. A full copy of every working paper in each history entry would make
-    each save slower than the one before it.
+    each save slower than the one before it. Where the short form does not give back exactly the same value, the
+    whole value is recorded: work is never turned away because of how it is kept.
     """
     slim = dict(change)
-    if len(json.dumps(change["base"], ensure_ascii=False)) > _WHOLE_VALUE_LIMIT:
+    if len(_exact(change["base"])) > _WHOLE_VALUE_LIMIT:
         del slim["base"]
-        slim["baseSha256"] = digest(change["base"])
+        slim["baseSha256"] = digest(_same_numbers(change["base"]))
     old, new = _parts(key, before), _parts(key, change["value"])
-    if old is not None and new is not None and type(before) is type(change["value"]) \
-            and len(json.dumps(change["value"], ensure_ascii=False)) > _WHOLE_VALUE_LIMIT:
+    if old is None or new is None or type(before) is not type(change["value"]) or len(_exact(change["value"])) <= _WHOLE_VALUE_LIMIT:
+        return slim
+    short = {"kind": key, "order": list(new),
+             "changed": {name: part for name, part in new.items() if name not in old or _exact(old[name]) != _exact(part)}}
+    try:
+        same = _exact(_changed_value(before, short)) == _exact(change["value"])
+    except (KeyError, TypeError, ValueError):
+        same = False
+    if same:
         del slim["value"]
-        slim["order"] = list(new)
-        slim["changed"] = {name: part for name, part in new.items() if name not in old or old[name] != part}
-        slim["kind"] = key
-        if digest(_changed_value(before, slim)) != digest(change["value"]):
-            raise ValueError(f"The change to {key} could not be recorded.")
+        slim.update(short)
     return slim
 
 
@@ -757,7 +783,7 @@ def _apply_updates(base: dict, eng: dict, events) -> None:
         for key, change in event.get("appUpdate", {}).items():
             if "baseSha256" in change:
                 if key not in digests:
-                    digests[key] = digest(base.get(key))
+                    digests[key] = digest(_same_numbers(base.get(key)))
                 same = digests[key] == change["baseSha256"]
             else:
                 same = base.get(key) == change["base"]
@@ -1383,6 +1409,8 @@ def apply_app_update(child: Path, eng: dict, command: dict, role=None, approval_
         "sources": [f"Approval: {approval_source}"] if approval_source else [],
         "appUpdate": {key: _slim_update(key, change, recorded.get(key)) for key, change in updates.items()}, "importedHistory": imported, "commandHash": digest(command),
     }
+    if any("value" not in change or "base" not in change for change in entry["appUpdate"].values()):
+        entry["entryFormat"] = _ENTRY_FORMAT
     if updates:
         entry["substantiveGeneration"] = eng.get("substantiveGeneration", 0) + 1
         entry["reviewGeneration"] = eng.get("reviewGeneration", 0) + 1
@@ -4317,6 +4345,9 @@ def sync_all(app_dir: Path, sync_dir: Path) -> dict:
         child = ROOT / folder
         try:
             eng = read_engagement_for_sync(child, identity, checklist)
+        except NewerFileError as error:
+            issues[folder] = str(error)
+            continue
         except RECORD_READ_ERRORS:
             issues[folder] = "The engagement records could not be read or verified."
             continue
