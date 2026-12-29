@@ -814,7 +814,21 @@ let groupActorName = '';
     const sep = sym.length > 1 && !sym.endsWith("$") ? " " : "";
     const minFrac = opts.fixed2 ? 2 : 0;
     const absText = Math.abs(normalized).toLocaleString("en-US", { minimumFractionDigits: minFrac, maximumFractionDigits: 2 });
-    return (isNeg ? "-" : "") + sym + sep + absText;
+    const text = sym + sep + absText;
+    return isNeg ? `(${text})` : text;
+  }
+
+  // Accountants' figures: negatives in brackets, with the closing bracket hung outside so the digits still line up.
+  // Gives markup, for table cells only.
+  function figure(n, places = 0) {
+    const digits = Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: places, maximumFractionDigits: places });
+    return n < 0 ? `<span class="neg">(${digits}<span class="hang">)</span></span>` : digits;
+  }
+
+  function moneyCell(value) {
+    const n = Number(value);
+    if (value === "" || value == null || !isFinite(n)) return value == null ? "" : esc(value);
+    return Math.abs(n) < 0.005 ? "&ndash;" : figure(n, 2);
   }
 
   function formatMoney2(val, eng) {
@@ -2313,6 +2327,7 @@ let groupActorName = '';
     };
     const send = (commit) => apiFetch(url(commit), { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
     const amount = (value) => (value === undefined ? "" : formatMoney2(value, eng));
+    const cell = (value) => (value === undefined || value === "" || !Number(value) ? "" : figure(Number(value), 2));
     const preview = (result) => {
       const box = el("impPreview");
       const errors = result.errors || [];
@@ -2346,12 +2361,12 @@ let groupActorName = '';
         ...(ageing ? [["Total", amount(totals.total ?? totals.balance)]] : [["Debits", amount(totals.debit)], ["Credits", amount(totals.credit)]]),
         ...(["tb", "py"].includes(chosenKind()) && totals.balance !== undefined ? [["Adds up to", amount(totals.balance)]] : [])];
       const outBy = chosenKind() === "gl" ? Number(totals.debit || 0) - Number(totals.credit || 0) : Number(totals.balance || 0);
-      const cells = ageing ? [["Name", (r) => r.accountName || r.name || r.description || r.accountCode], ...buckets.map(([key, words]) => [words, (r) => amount(r[key]), 1]), ["Total", (r) => amount(r.total ?? r.balance), 1]]
+      const cells = ageing ? [["Name", (r) => r.accountName || r.name || r.description || r.accountCode], ...buckets.map(([key, words]) => [words, (r) => cell(r[key]), 1]), ["Total", (r) => cell(r.total ?? r.balance), 1]]
         : [...(chosenKind() === "gl" ? [["Date", (r) => r.date], ["Reference", (r) => r.reference]] : []),
           ["Account", (r) => [r.accountCode, r.accountName].filter(Boolean).join(" ")],
           ...(chosenKind() === "gl" ? [["Description", (r) => r.description]] : []),
-          ["Debit", (r) => amount(r.debit), 1], ["Credit", (r) => amount(r.credit), 1],
-          ...(chosenKind() === "gl" ? [] : [["Balance", (r) => amount(r.balance), 1]])];
+          ["Debit", (r) => cell(r.debit), 1], ["Credit", (r) => cell(r.credit), 1],
+          ...(chosenKind() === "gl" ? [] : [["Balance", (r) => cell(r.balance), 1]])];
       const otherMoney = rows.map((row) => String(row.currency || "").toUpperCase()).find((code) => code && code !== currencyCodeFor(eng).toUpperCase()) || "";
       const replacing = Boolean(el("impReplaceReason"));
       box.innerHTML = `${result.idempotent ? '<div class="banner banner-info" style="margin-top:14px">This exact file has already been brought in, so nothing will be added.</div>' : ""}
@@ -2360,8 +2375,8 @@ let groupActorName = '';
         ${!ageing && Math.abs(outBy) > 0.005 && !result.idempotent ? `<div class="banner banner-warn">${chosenKind() === "gl" ? "Debits and credits differ" : "The balances don't add up to nil. They differ"} by ${esc(amount(Math.abs(outBy)))}. You can still bring it in and follow up the difference.</div>` : ""}
         ${otherMoney ? `<div class="banner banner-warn">The file says its amounts are in ${esc(otherMoney)}, and this client's file is in ${esc(currencyCodeFor(eng))}. Nothing is converted, so check which is right.</div>` : ""}
         ${rows.length ? `<div class="table-scroll"><table class="review-table import-sample"><thead><tr>${cells.map(([name,, num]) => `<th scope="col" class="${num ? "num" : ""}">${esc(name)}</th>`).join("")}</tr></thead>
-          <tbody>${rows.slice(0, 5).map((row) => `<tr>${cells.map(([, get, num]) => `<td class="${num ? "num" : ""}">${esc(get(row) || "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
-          <p class="field-hint">First ${Math.min(5, rows.length)} lines. Check that the amounts are in the right columns.</p>` : ""}`;
+          <tbody>${rows.slice(0, 8).map((row) => `<tr>${cells.map(([, get, num]) => `<td class="${num ? "num" : ""}">${num ? get(row) : esc(get(row) || "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+          <p class="field-hint">First ${Math.min(8, rows.length)} lines. Check that the amounts are in the right columns.</p>` : ""}`;
       el("impSubmit").textContent = result.idempotent ? "Close" : replacing ? "Replace it" : `Bring in ${count}`;
       return true;
     };
@@ -2898,10 +2913,10 @@ let groupActorName = '';
           <thead><tr><th>Account</th><th class="num">Balance</th><th>Suggested</th><th>Add to section</th><th>Or reason for leaving it out</th></tr></thead>
           <tbody>${open.map((row) => `<tr>
             <td>${label(row)}</td>
-            <td class="num">${esc(formatMoney2(row.balance, eng))}</td>
+            <td class="num">${moneyCell(row.balance)}</td>
             <td>${suggestions.get(row.accountCode) ? `${esc(tbSectionLabel(suggestions.get(row.accountCode).section))}<div class="field-hint">${esc(suggestions.get(row.accountCode).basis)}</div>` : "Not clear from the name"}</td>
             <td><select class="select-input" data-map-account="${esc(row.accountCode)}" aria-label="Section for ${esc(row.accountCode)}"><option value="">Choose a section</option>${options}</select></td>
-            <td><div class="pill-row"><input class="input" data-exclude-reason="${esc(row.accountCode)}" aria-label="Reason for leaving out ${esc(row.accountCode)}" />
+            <td><div class="leave-out"><input class="input" placeholder="Reason" data-exclude-reason="${esc(row.accountCode)}" aria-label="Reason for leaving out ${esc(row.accountCode)}" />
               <button type="button" class="btn btn-sm" data-exclude-account="${esc(row.accountCode)}">Leave out</button></div></td>
           </tr>`).join("")}</tbody></table></div>`
         : '<div class="card-sub" style="margin-top:8px">Every account is now in a section or left out with a reason.</div>'}
@@ -3299,8 +3314,8 @@ let groupActorName = '';
             return [
               [r.accountCode || r.code, r.accountName || r.name].filter(Boolean).join(" "),
               inferReconSection(r, eng),
-              formatMoney2(r.tbBalance, eng), formatMoney2(r.glOpening, eng), formatMoney2(r.glMovement, eng), formatMoney2(r.glClosing, eng),
-              { html: Math.abs(v) > 0.005 ? `<strong class="is-out">${esc(formatMoney2(v, eng))}</strong>` : '<span class="is-agreed">Agrees</span>' },
+              ...[r.tbBalance, r.glOpening, r.glMovement, r.glClosing].map((value) => ({ html: moneyCell(value) })),
+              { html: Math.abs(v) > 0.005 ? `<strong class="is-out">${moneyCell(v)}</strong>` : '<span class="is-agreed">Agrees</span>' },
             ];
           }),
           [2, 3, 4, 5, 6],
@@ -3610,6 +3625,7 @@ let groupActorName = '';
       .replace(/^Final analytical procedures remain open.*$/, "Finish the final analytical review")
       .replace(/^Accounting estimates evaluation remains open.*$/, "Conclude on the accounting estimates")
       .replace(/^(\S+): the trial balance was replaced and this lead sheet .* balance of (.+); update the lead sheets$/, "Update lead sheet $1: the client replaced the trial balance ($2)")
+      .replace(/^Substantive-only walkthrough requires substantiveRationale.*$/, "Say why controls are not tested in the walkthrough")
       .replace(/^AFS /, "Financial statements: ").replace(/^TB-GL /, "Trial balance to ledger: ");
   }
 
@@ -3714,7 +3730,6 @@ let groupActorName = '';
     const passed = items.filter((item) => /^(pass|n\/a)/i.test(String(review.items?.[item.id]?.result || ""))).length;
     const canRun = !locked && adapter.mode === "server" && (eng.sections || []).length;
     container.innerHTML = `
-      ${approvalBanner(eng)}
       <div class="page-heading"><div><h1>Sign-off</h1><p>${eng.sealed ? "This file is sealed." : ready ? "Everything is in place. The sign-offs can go ahead." : known ? `${left} thing${left === 1 ? "" : "s"} to finish before a senior reviewer can approve it.` : "Working out what is left."}</p></div></div>
       ${eng.reviewStale ? '<div class="banner banner-warn">Work changed after the last sign-off, so that sign-off no longer counts. It is kept in the history.</div>' : ""}
       ${waiting && !eng.sealed ? '<div class="banner banner-warn">Save your changes before you record a review decision.</div>' : ""}
@@ -3723,7 +3738,7 @@ let groupActorName = '';
           <span class="step-mark" aria-hidden="true">${step.by ? "✓" : ""}</span>
           <div class="signoff-who"><h2>${esc(step.who)}</h2>${step.by ? `<div class="signoff-by">${record(step.by)}</div>` : `<p>${esc(step.hint)}</p>`}</div>
           ${step.by || eng.sealed ? "" : button(step.action, "", !step.can, reviewLabels[step.action], step === next && step.can ? "btn-primary" : "")}
-        </li>`).join("")}</ol>
+        </li>`).join("")}</ol>${approvalBanner(eng)}
         ${review.final || eng.sealed ? `<div class="pill-row">
           ${review.final && !eng.sealed ? button("seal", "", waiting, "Seal the file", "btn-primary") + button("reopen", "", waiting) : ""}
           ${eng.sealed ? button("verify", "", !connected || !disk.has(eng.id)) + button("unseal", "", !connected || !disk.has(eng.id)) : ""}
@@ -4019,7 +4034,7 @@ let groupActorName = '';
                   .map(
                     (s) => `
                   <button type="button" class="option-card ${wizard.sectionCode === s.code ? "selected" : ""}" data-sec="${esc(s.code)}">
-                    <div class="option-code">${s.areaId ? `${esc(s.areaId)} · ` : ""}SECTION ${esc(s.code)} · ${esc(s.type)}${s.mode === "linked" ? ` · Linked (${esc(s.linkedTo || "")})` : ""}</div>
+                    <div class="option-code">${esc(schemeRefForArea(s.areaId || s.code))}</div>
                     <div class="option-title">${esc(s.name)}</div>
                     <div class="option-desc">${esc(s.desc)}</div>
                   </button>`
@@ -4041,7 +4056,7 @@ let groupActorName = '';
               const activeMatch = (eng?.sections || []).find((sec) => !wpIsDormantSection(sec) && (sec.code === s.code || sec.areaId === s.areaId));
               return `
                 <div class="dormant-template-card">
-                  <div class="option-code">${esc(s.areaId || s.code)} · ${esc(s.stage || "P6")}</div>
+                  <div class="option-code">${esc(schemeRefForArea(s.areaId || s.code))}</div>
                   <div class="option-title">${esc(s.name)}</div>
                   <div class="option-desc">${esc(s.desc)}</div>
                   <div class="dormant-template-actions">
@@ -4056,7 +4071,7 @@ let groupActorName = '';
 
       <div style="margin-top:8px">
         <button type="button" class="option-card ${wizard.sectionCode === "CUSTOM" ? "selected" : ""}" data-sec="CUSTOM" style="width:100%">
-          <div class="option-code">YOUR OWN</div>
+          <div class="option-code"></div>
           <div class="option-title">A section of your own</div>
           <div class="option-desc">Give it a number and a name, and say which statement it belongs to.</div>
         </button>
@@ -4844,7 +4859,7 @@ let groupActorName = '';
         <button type="button" class="btn btn-primary" id="monthlyGo">Go to client records</button></div>`;
     }
     const name = (key) => new Date(`${key}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
-    const money = (value) => esc(formatMoney2(wpRound2(value), eng));
+    const money = (value) => moneyCell(wpRound2(value));
     const pct = (part, whole) => (Math.abs(whole) > 0.005 ? `${((part / whole) * 100).toFixed(1)}%` : "–");
     const total = (field) => months.reduce((sum, month) => sum + month[field], 0);
     const chosen = accounts.find((acct) => acct.key === monthlyAccount);
@@ -5522,7 +5537,7 @@ let groupActorName = '';
       <h3 class="card-sub">Consolidation adjustments &amp; eliminations</h3>${(consolidation.adjustments || []).length ? `<div class="table-scroll"><table class="review-table"><thead><tr><th>Reference</th><th>Description</th><th>Debit line</th><th>Credit line</th><th class="num">Amount</th><th>Owner</th><th>Reciprocal ref</th><th>Disposition</th></tr></thead><tbody>${consolidation.adjustments.map(row=>`<tr><td class="ctx-mono">${esc(row.reference)}</td><td>${esc(row.description)}</td><td>${esc(row.debitLine)}</td><td>${esc(row.creditLine)}</td><td class="num">${esc(fmt(row.amount))}</td><td>${esc(row.owner || '')}</td><td class="ctx-mono">${esc(row.reciprocalRef || '')}</td><td>${esc(row.disposition || '')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="card-sub">No adjustments recorded.</p>'}
       <h3 class="card-sub">Intercompany schedule</h3>${(consolidation.intercompany || []).length ? `<div class="table-scroll"><table class="review-table"><thead><tr><th>Companies</th><th>Reference</th><th>Status</th><th>Difference</th></tr></thead><tbody>${consolidation.intercompany.map(row=>`<tr><td>${esc((row.entities || []).join(' / '))}</td><td>${esc(row.reference)}</td><td>${esc(row.status)}</td><td>${esc(row.difference === null || row.difference === undefined ? '' : fmt(row.difference))}</td></tr>`).join('')}</tbody></table></div>` : '<p class="card-sub">No intercompany entries recorded.</p>'}` : '<p class="card-sub">No consolidation worksheet has been prepared for this group.</p>'}
       <div class="toolbar"><label class="card-sub" for="consolidationActor">Prepared by (name)<input id="consolidationActor" class="input" value=""></label><button type="button" class="btn btn-sm" id="consolidationPrepare">Prepare consolidation</button><button type="button" class="btn btn-sm" id="consolidationRefresh">Refresh</button></div></div>` : ''}
-      <p class="card-sub">Group planning records scope. The consolidation worksheet is a draft from component balances and recorded adjustments; group review and final group sign-off are not yet available.</p><button id="groupSend" class="btn btn-primary" type="button" ${!connected || groupSaveBlocked || missing.length ? 'disabled' : ''}>Send group changes</button>`;
+      <p class="card-sub">Group planning records scope. The consolidation worksheet is a draft from component balances and recorded adjustments; group review and final group sign-off are not yet available.</p><button id="groupSend" class="btn btn-primary" type="button" ${!connected || groupSaveBlocked || missing.length ? 'disabled' : ''}>Save group</button>`;
       container.querySelector('#groupSelect').addEventListener('change', event => {
         selected = groupRecords.find(item => item.record.id === event.target.value) || null;
         show();
@@ -5680,7 +5695,7 @@ let groupActorName = '';
       <td><select class="select-input" data-row="${i}" data-field="status" aria-label="Status ${i+1}">${options(statuses,r.status || 'Not started')}</select></td></tr>`).join('')}</tbody></table></div>` : '<p class="card-sub">No sections added yet.</p>'}</div>
       <div class="card"><h2 class="card-title">Workload by person</h2>${owners.length ? `<div class="table-scroll"><table class="review-table"><thead><tr><th>Person</th><th>Sole sections</th><th>Budgeted hours</th><th>Shared sections</th></tr></thead><tbody>${owners.map(owner=>{const sole=a.items.filter(r=>{const x=allocationOwners(r.assignedTo);return x.length===1&&x[0]===owner});const shared=a.items.filter(r=>{const x=allocationOwners(r.assignedTo);return x.length>1&&x.includes(owner)});const sharedHours=shared.reduce((n,r)=>n+Number(r.ownerHours?.[owner] || 0),0);return `<tr><td>${esc(owner)}</td><td>${sole.length}</td><td>${formatHours(sole.reduce((n,r)=>n+Number(r.budgetHours||0),0)+sharedHours)}</td><td>${shared.length}</td></tr>`}).join('')}</tbody></table></div><p class="card-sub">Shared hours count toward a person only when an hours split is entered and saved.</p>` : '<p class="card-sub">Add an owner to see the workload summary.</p>'}</div>
       <div class="card"><label for="allocationNotes">Notes</label><textarea id="allocationNotes" class="input" rows="3">${esc(a.notes || '')}</textarea></div>
-      <button type="button" class="btn btn-primary" id="allocSave">Save allocation draft</button>`;
+      <button type="button" class="btn btn-primary" id="allocSave">Save allocation</button>`;
       container.querySelectorAll('[data-row]').forEach(el=>el.addEventListener('input',()=>{const row=a.items[Number(el.dataset.row)]; row[el.dataset.field]=el.dataset.field==='budgetHours'?Number(el.value):el.value;}));
       container.querySelectorAll('[data-split-row]').forEach(el=>el.addEventListener('input',()=>splitDrafts.set(a.items[Number(el.dataset.splitRow)].id, el.value)));
       container.querySelectorAll('[data-alloc-budget]').forEach(el=>el.addEventListener('change',()=>{a.budget[el.dataset.allocBudget]=Number(el.value);show();}));
@@ -6011,20 +6026,13 @@ let groupActorName = '';
 
   function renderMisstatementsSummaryHtml(eng, mis, includeTable = true) {
     const rawMat = (eng && eng.materiality) || {};
-    const cmpChip = (label, cmp, draftRaw) => {
-      if (!cmp.confirmed) {
-        const draftVal = parseMoney(draftRaw);
-        if (draftVal !== null && draftVal > 0) {
-          return `<div class="misstatement-threshold is-neutral"><span class="kpi-label">${esc(label)}</span><strong>Draft ${esc(formatMoney(draftVal, eng))}</strong><span class="card-sub">Waiting for a partner or reviewer to confirm</span></div>`;
-        }
-        return `<div class="misstatement-threshold is-neutral"><span class="kpi-label">${esc(label)}</span><strong>Not confirmed</strong><span class="card-sub">Set it in Settings</span></div>`;
-      }
-      return `<div class="misstatement-threshold ${cmp.exceeded ? "is-exceeded" : "is-ok"}">
-        <span class="kpi-label">${esc(label)}</span>
-        <strong>${esc(formatMoney(cmp.limit, eng))}</strong>
-        <span class="card-sub">${cmp.exceeded ? `Exceeded (${cmp.pct}% of ${label})` : `Within limit (${cmp.pct}% of ${label})`}</span>
-      </div>`;
+    const limitRow = (label, cmp, draftRaw) => {
+      const draftVal = cmp.confirmed ? null : parseMoney(draftRaw);
+      const amount = cmp.confirmed ? formatMoney(cmp.limit, eng) : draftVal > 0 ? formatMoney(draftVal, eng) : "Not set";
+      const words = cmp.confirmed ? `${cmp.pct}% used` : draftVal > 0 ? "Waiting for a partner or reviewer to confirm" : "Set it in Settings";
+      return `<tr class="${cmp.exceeded ? "is-exceeded" : ""}"><th scope="row">${esc(label)}</th><td class="num">${esc(amount)}</td><td>${esc(cmp.exceeded ? `Exceeded, ${words}` : words)}</td></tr>`;
     };
+    const sumRow = (label, amount, count) => `<tr><th scope="row">${esc(label)}</th><td class="num">${esc(formatMoney(amount || 0, eng))}</td><td>${count ? `${count} item${count === 1 ? "" : "s"}` : ""}</td></tr>`;
     const bucketBadge = (bucket) => {
       if (bucket === "corrected") return '<span class="badge badge-verified">Corrected</span>';
       if (bucket === "projected") return '<span class="badge badge-draft">Projected</span>';
@@ -6034,23 +6042,25 @@ let groupActorName = '';
       return '<span class="badge badge-open">Uncorrected</span>';
     };
     return `
-      <div class="misstatement-kpis">
-        <div class="misstatement-kpi"><span class="kpi-label">Corrected (${mis.correctedRows.length})</span><strong>${esc(formatMoney(mis.corrected, eng))}</strong></div>
-        <div class="misstatement-kpi"><span class="kpi-label">Uncorrected (${mis.uncorrectedRows.length})</span><strong>${esc(formatMoney(mis.uncorrected, eng))}</strong></div>
-        <div class="misstatement-kpi"><span class="kpi-label">Projected (${mis.projectedRows.length})</span><strong>${esc(formatMoney(mis.projected, eng))}</strong></div>
-        <div class="misstatement-kpi"><span class="kpi-label">Reclassified (${mis.reclassificationRows ? mis.reclassificationRows.length : 0})</span><strong>${esc(formatMoney(mis.reclassification || 0, eng))}</strong></div>
-        <div class="misstatement-kpi is-total"><span class="kpi-label">Uncorrected and projected</span><strong>${esc(formatMoney(mis.uncorrectedPlusProjected, eng))}</strong></div>
-      </div>
-      <div class="misstatement-thresholds">
-        ${cmpChip("Clearly trivial", mis.comparisons.ct, rawMat.ct)}
-        ${cmpChip("Performance materiality", mis.comparisons.pm, rawMat.pm)}
-        ${cmpChip("Overall materiality", mis.comparisons.om, rawMat.om)}
+      <div class="misstatement-sums">
+        <table class="file-table"><caption class="file-sr">Misstatements found</caption><tbody>
+          ${sumRow("Uncorrected", mis.uncorrected, mis.uncorrectedRows.length)}
+          ${sumRow("Projected from samples", mis.projected, mis.projectedRows.length)}
+          <tr class="sum"><th scope="row">Uncorrected and projected</th><td class="num">${esc(formatMoney(mis.uncorrectedPlusProjected, eng))}</td><td></td></tr>
+          ${sumRow("Corrected by the client", mis.corrected, mis.correctedRows.length)}
+          ${sumRow("Reclassified", mis.reclassification, mis.reclassificationRows ? mis.reclassificationRows.length : 0)}
+        </tbody></table>
+        <table class="file-table"><caption class="file-sr">Materiality limits</caption><tbody>
+          ${limitRow("Clearly trivial", mis.comparisons.ct, rawMat.ct)}
+          ${limitRow("Performance materiality", mis.comparisons.pm, rawMat.pm)}
+          ${limitRow("Overall materiality", mis.comparisons.om, rawMat.om)}
+        </tbody></table>
       </div>
       <div class="banner ${mis.comparisons.om.exceeded ? "banner-danger" : (mis.comparisons.pm.exceeded || mis.comparisons.ct.exceeded) ? "banner-warn" : mis.comparisons.ct.confirmed ? "banner-ok" : "banner-info"}" style="margin-top:8px">
         <div>${esc(mis.conclusion)}</div>
       </div>
       ${includeTable ? (mis.rows.length ? `<div class="table-scroll"><table class="review-table"><thead><tr>
-          <th>Ref</th><th>Source</th><th>Assertion</th><th>Detail</th><th class="num">Amount (${esc(currencySymbolFor(eng))})</th><th>Bucket</th><th>Status</th><th>Posting / Evidence Ref</th></tr></thead><tbody>
+          <th>Ref</th><th>Source</th><th>Assertion</th><th>Detail</th><th class="num">Amount (${esc(currencySymbolFor(eng))})</th><th>Kind</th><th>Status</th><th>Proof</th></tr></thead><tbody>
         ${mis.rows.map((r) => `<tr>
           <td class="ctx-mono">${esc(r.ref)}</td>
           <td>${esc(r.source)}</td>
@@ -6799,29 +6809,30 @@ let groupActorName = '';
     const pending = alerts.length || pendingStatus;
     const badgeText = blockers.length ? `${blockers.length} blocker(s)` : open ? "Open differences"
       : pendingStatus ? status : alerts.length ? `${alerts.length} alert(s)` : status || "Clear";
-    if (!alerts.length && !blockers.length && !metrics && !variances.length && !rf) return "";
     const metricEntries = [];
+    const skip = new Set(["dormant", "rowCount"]);
+    const metricWords = (key) => wpHumanLabel(key).replace(/\bgl\b/gi, "ledger").replace(/\bafs\b/gi, "statements");
     const formatMetricValue = (key, value) => {
       if (typeof value !== "number") return String(value);
       const isCount = /(count|rows?)$/i.test(key);
-      return isCount && Number.isInteger(value) ? String(value) : wpMoney(value);
+      return isCount && Number.isInteger(value) ? String(value) : value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     };
     if (metrics) {
-      Object.entries(metrics).forEach(([k, v]) => metricEntries.push({ label: k, value: formatMetricValue(k, v) }));
+      Object.entries(metrics).filter(([k]) => !skip.has(k)).forEach(([k, v]) => metricEntries.push({ label: metricWords(k), value: formatMetricValue(k, v) }));
     }
     if (rf) {
-      Object.entries(rf).forEach(([k, v]) => metricEntries.push({ label: k, value: formatMetricValue(k, v) }));
+      Object.entries(rf).forEach(([k, v]) => metricEntries.push({ label: metricWords(k), value: formatMetricValue(k, v) }));
     }
+    if (!alerts.length && !blockers.length && !metricEntries.length && !variances.length) return "";
     return `
       <div class="card wp750-card area-calc-strip" data-area-calc="${esc((schedDef && schedDef.ref) || "")}">
         <div class="wp750-schedule-title">
           <div>
-            <h3 class="card-title">Domain Calculator &amp; Validation (${esc(formatWpRefForScheme((schedDef && schedDef.ref) || "", typeof wpSchemeAreaDef === "function" ? wpSchemeAreaDef(activeLeadSheet) : null))})</h3>
-            <div class="card-sub">Live roll-forward, variance, and completion blocker evaluation.</div>
+            <h3 class="card-title">What the figures show</h3>
           </div>
           <span class="badge ${open ? "badge-open" : pending ? "badge-draft" : recorded ? "badge-neutral" : "badge-verified"}">${esc(badgeText)}</span>
         </div>
-        ${metricEntries.length ? `<div class="area-calc-metrics">${metricEntries.map((m) => `<div class="area-calc-metric"><span>${esc(m.label)}</span><strong>${esc(m.value)}</strong></div>`).join("")}</div>` : ""}
+        ${metricEntries.length ? `<div class="area-calc-metrics">${metricEntries.map((m) => `<div class="area-calc-metric"><span>${esc(m.label)}</span><strong>${m.html || esc(m.value)}</strong></div>`).join("")}</div>` : ""}
         ${variances.length ? `<div class="area-calc-alerts">${variances.map((v) => `<div class="banner banner-info"><span>${esc(typeof v === "string" ? v : JSON.stringify(v))}</span></div>`).join("")}</div>` : ""}
         ${alerts.length ? `<div class="area-calc-alerts">${alerts.map((a) => `<div class="banner banner-warn"><span>${esc(typeof a === "string" ? a : (a.message || JSON.stringify(a)))}</span></div>`).join("")}</div>` : ""}
         ${blockers.length ? `<div class="area-calc-blockers">${blockers.map((b) => `<div class="banner banner-danger"><strong>Blocker:</strong> <span>${esc(typeof b === "string" ? b : (b.message || JSON.stringify(b)))}</span></div>`).join("")}</div>` : ""}
@@ -7030,7 +7041,7 @@ let groupActorName = '';
     let n = Number(value);
     if (!isFinite(n)) return esc(value);
     if (Math.abs(n) < 0.005) n = 0;
-    return n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return figure(n, 2);
   }
 
   function wpPct(value) {
@@ -7170,6 +7181,21 @@ let groupActorName = '';
       </details>`;
   }
 
+  // The sheets of the open paper are listed under it in the index, like the contents page of a file.
+  function sheetsIntoIndex(container) {
+    const nav = container.querySelector(".wp750-sheetnav");
+    const item = document.querySelector(".wp-index-section.is-selected");
+    document.querySelectorAll(".wp-index .wp750-sheetnav").forEach((old) => old.remove());
+    if (!nav || !item) return;
+    nav.setAttribute("aria-orientation", "vertical");
+    item.after(nav);
+    const scroller = item.closest(".wp-index-scroll");
+    const active = nav.querySelector('[aria-selected="true"]') || item;
+    if (!scroller) return;
+    const box = scroller.getBoundingClientRect();
+    if (item.getBoundingClientRect().top < box.top || active.getBoundingClientRect().bottom > box.bottom - 60) scroller.scrollTop += item.getBoundingClientRect().top - box.top - 60;
+  }
+
   function renderLeadSheetsTab(container, opts = {}) {
     const eng = getActiveEngagement();
     const embedded = Boolean(opts.embedded);
@@ -7289,13 +7315,16 @@ let groupActorName = '';
         ${rail
           .map(
             (sheet) => `<button type="button" role="tab" aria-selected="${sheet.key === activeLeadSheetSheet}" class="wp750-sheetlink ${sheet.key === activeLeadSheetSheet ? "active" : ""}" data-wp-sheet="${esc(sheet.key)}">
-              ${sheet.key === "procedures" ? `<span>Work to do</span>${progress.total ? `<span class="tab-count">${progress.done}/${progress.total}</span>` : ""}` : `<span class="wp750-sheetref">${esc(formatWpRefForScheme(sheet.ref, refAreaDef))}</span><span>${esc(sheet.name)}</span>`}
+              ${sheet.key === "procedures" ? `<span>Work to do</span>${progress.total ? `<span class="tab-count">${progress.done}/${progress.total}</span>` : ""}` : `<span class="wp750-sheetref">${esc(formatWpRefForScheme(sheet.ref, refAreaDef).replace(/^[A-Z]+-\d+(?=\.)/, ""))}</span><span>${esc(sheet.name)}</span>`}
             </button>`
           )
           .join("")}
       </div>
       <div id="wpSheetBody"></div>
       ${wpRenderDormantDrawerHtml(eng)}`;
+
+    if (embedded) sheetsIntoIndex(container);
+    document.querySelector(".wp-detail")?.classList.toggle("is-wide", !["lead", "procedures", "conclusion"].includes(activeLeadSheetSheet));
 
     const body = container.querySelector("#wpSheetBody");
     const activeRailItem = rail.find((s) => s.key === activeLeadSheetSheet);
@@ -7434,7 +7463,7 @@ let groupActorName = '';
     const ref = formatWpRefForScheme(rawRef || activeLeadSheet, refAreaDef);
     const leadLabel = schemeRefForArea(areaDef || activeLeadSheet);
     const prepared = [block.preparedBy, String(block.preparedAt || "").trim()].filter(Boolean).join(", ") || wpSignoffText(eng, "prepared");
-    const signCell = (stage) => esc(wpSignoffText(eng, stage)) || "____ &middot; ____ / ____ / ____";
+    const signCell = (stage) => esc(wpSignoffText(eng, stage)) || "Not yet";
     return `
       <div class="wp750-head">
         <table class="wp750-headtable">
@@ -7571,8 +7600,9 @@ let groupActorName = '';
     const adjTotals = wpLeadAdjustmentTotals(block);
     const pyTotal = (block.accounts || []).reduce((s, a) => s + wpNum(a.py), 0);
     const afsPy = block.totalPy === undefined || block.totalPy === null || block.totalPy === "" ? pyTotal : block.totalPy;
+    const oneBranch = branches.length < 2;
     const accountsHtml = adjCols
-      ? `<thead><tr><th>Account</th><th>Account name</th><th class="num">Unadjusted</th><th class="num">Adjustments</th><th class="num">Final (current year)</th><th class="num">Prior year</th><th class="num">Variance</th><th class="num">Var %</th><th>Trial balance</th></tr></thead>
+      ? `<thead><tr><th>Account</th><th>Account name</th><th class="num">Unadjusted</th><th class="num">Adjustments</th><th class="num">Final (current year)</th><th class="num">Prior year</th><th class="num">Variance</th><th class="num">Var %</th><th>Agreed</th></tr></thead>
           <tbody>
             ${(block.accounts || [])
               .map((a) => {
@@ -7585,31 +7615,31 @@ let groupActorName = '';
               .join("")}
           </tbody>
           <tfoot>
-            <tr class="wp750-total"><td colspan="2">${(block.accounts || []).length} accounts per the trial balance</td><td class="num">${wpMoney(adjTotals.unadjusted)}</td><td class="num">${wpMoney(adjTotals.adjustments)}</td><td class="num">${wpMoney(adjTotals.final)}</td><td class="num">${wpMoney(adjTotals.py)}</td><td class="num">${wpMoney(adjTotals.variance)}</td><td class="num"></td><td class="num">${wpTick("TB", activeLeadSheet)}</td></tr>
+            <tr class="wp750-total"><td colspan="2">${(block.accounts || []).length} accounts per the trial balance</td><td class="num">${wpMoney(adjTotals.unadjusted)}</td><td class="num">${wpMoney(adjTotals.adjustments)}</td><td class="num">${wpMoney(adjTotals.final)}</td><td class="num">${wpMoney(adjTotals.py)}</td><td class="num">${wpMoney(adjTotals.variance)}</td><td class="num"></td><td class="num">${wpTick("TB", leadLabel)}</td></tr>
             <tr><td colspan="4">Rounding to the figure carried to the statements</td><td class="num">${wpMoney(totals.rounding)}</td><td class="num" colspan="4"></td></tr>
             ${displayAdj ? `<tr><td colspan="4">Display adjustment (separate from branch/class totals)</td><td class="num">${wpMoney(displayAdj)}</td><td class="num" colspan="4"></td></tr>` : ""}
-            <tr class="wp750-total"><td colspan="4">${esc(block.totalLabel || leadName || "Lead sheet")} per the annual financial statements</td><td class="num">${wpMoney(totals.total)}</td><td class="num">${wpMoney(afsPy)}</td><td class="num">${wpMoney(wpNum(totals.total) - wpNum(afsPy))}</td><td class="num"></td><td class="num">${wpTick("AFS", activeLeadSheet)}</td></tr>
+            <tr class="wp750-total"><td colspan="4">${esc(block.totalLabel || leadName || "Lead sheet")} per the annual financial statements</td><td class="num">${wpMoney(totals.total)}</td><td class="num">${wpMoney(afsPy)}</td><td class="num">${wpMoney(wpNum(totals.total) - wpNum(afsPy))}</td><td class="num"></td><td class="num">${wpTick("AFS", leadLabel)}</td></tr>
           </tfoot>`
-      : `<thead><tr><th>Account</th><th>Account name</th><th>Branch</th><th class="num">Current year</th><th class="num">Prior year</th><th class="num">Movement</th><th>Trial balance</th></tr></thead>
+      : `<thead><tr><th>Account</th><th>Account name</th>${oneBranch ? "" : "<th>Branch</th>"}<th class="num">Current year</th><th class="num">Prior year</th><th class="num">Movement</th><th>Agreed</th></tr></thead>
           <tbody>
             ${(block.accounts || [])
               .map(
-                (a) => `<tr><td class="wp750-mono">${esc(a.code || a.accountCode || a.account || a.acct || "")}</td><td>${esc(a.name || a.accountName || a.description || a.label || "")}</td><td>${esc(a.branch || "Main")}</td><td class="num">${wpMoney(a.cy)}</td><td class="num">${wpMoney(a.py)}</td><td class="num">${wpMoney(wpNum(a.cy) - wpNum(a.py))}</td><td class="num">${wpTick("TB", leadLabel)}</td></tr>`
+                (a) => `<tr><td class="wp750-mono">${esc(a.code || a.accountCode || a.account || a.acct || "")}</td><td>${esc(a.name || a.accountName || a.description || a.label || "")}</td>${oneBranch ? "" : `<td>${esc(a.branch || "Main")}</td>`}<td class="num">${wpMoney(a.cy)}</td><td class="num">${wpMoney(a.py)}</td><td class="num">${wpMoney(wpNum(a.cy) - wpNum(a.py))}</td><td class="num">${wpTick("TB", leadLabel)}</td></tr>`
               )
               .join("")}
           </tbody>
           <tfoot>
-            <tr class="wp750-total"><td colspan="3">${(block.accounts || []).length} accounts per the trial balance</td><td class="num">${wpMoney(totals.accountsCy)}</td><td class="num">${wpMoney(pyTotal)}</td><td class="num"></td><td class="num">${wpTick("TB", activeLeadSheet)}</td></tr>
-            <tr><td colspan="3">Rounding to the figure carried to the statements</td><td class="num">${wpMoney(totals.rounding)}</td><td class="num"></td><td class="num"></td><td class="num">&reg;</td></tr>
-            ${displayAdj ? `<tr><td colspan="3">Display adjustment (separate from branch/class totals)</td><td class="num">${wpMoney(displayAdj)}</td><td class="num"></td><td class="num"></td><td class="num">&reg;</td></tr>` : ""}
-            <tr class="wp750-total"><td colspan="3">${esc(block.totalLabel || leadName || "Lead sheet")} per the annual financial statements</td><td class="num">${wpMoney(totals.total)}</td><td class="num">${wpMoney(afsPy)}</td><td class="num">${wpMoney(wpNum(totals.total) - wpNum(afsPy))}</td><td class="num">${wpTick("AFS", activeLeadSheet)}</td></tr>
+            <tr class="wp750-total"><td colspan="${oneBranch ? 2 : 3}">${(block.accounts || []).length} accounts per the trial balance</td><td class="num">${wpMoney(totals.accountsCy)}</td><td class="num">${wpMoney(pyTotal)}</td><td class="num"></td><td class="num">${wpTick("TB", leadLabel)}</td></tr>
+            <tr><td colspan="${oneBranch ? 2 : 3}">Rounding to the figure carried to the statements</td><td class="num">${wpMoney(totals.rounding)}</td><td class="num"></td><td class="num"></td><td class="num">&reg;</td></tr>
+            ${displayAdj ? `<tr><td colspan="${oneBranch ? 2 : 3}">Display adjustment (separate from branch/class totals)</td><td class="num">${wpMoney(displayAdj)}</td><td class="num"></td><td class="num"></td><td class="num">&reg;</td></tr>` : ""}
+            <tr class="wp750-total"><td colspan="${oneBranch ? 2 : 3}">${esc(block.totalLabel || leadName || "Lead sheet")} per the annual financial statements</td><td class="num">${wpMoney(totals.total)}</td><td class="num">${wpMoney(afsPy)}</td><td class="num">${wpMoney(wpNum(totals.total) - wpNum(afsPy))}</td><td class="num">${wpTick("AFS", leadLabel)}</td></tr>
           </tfoot>`;
     container.innerHTML = `
       ${wpHeader(eng, block, def, null)}
       <div class="card wp750-card">
         <div class="wp750-schedule-title">
           <div>
-            <h2>${esc(leadLabel)} &middot; Lead sheet &mdash; ${esc(leadName)}</h2>
+            <h2>Lead sheet</h2>
             <div class="card-sub">Account list, current and prior year, agreed to the trial balance. Branch/class totals remain separate from rounding or display adjustments.</div>
           </div>
           <span class="wp750-draft">STRUCTURE</span>
@@ -7622,7 +7652,7 @@ let groupActorName = '';
           <input class="wp750-input" style="width:100%" data-wp-block-prop="roundingNote" value="${esc(block.roundingNote || "")}" placeholder="Optional rounding or lead sheet note" aria-label="Lead sheet rounding note" />
         </div>
       </div>
-      <div class="card wp750-card">
+      <div class="card wp750-card" ${oneBranch ? "hidden" : ""}>
         <h2 class="card-title">Branch allocation</h2>
         <div class="table-scroll"><table class="wp750-table">
           <thead><tr><th>Branch</th><th class="num">Accounts</th><th class="num">Current year</th><th class="num">Prior year</th><th class="num">Movement</th></tr></thead>
@@ -8959,7 +8989,7 @@ let groupActorName = '';
 
   function wpWorkPaperTitle(def, key, title, sub) {
     const wp = def.workingPapers.find((w) => w.key === key) || {};
-    return `<div class="wp750-schedule-title"><div><h2>${esc(wp.ref || "")} &middot; ${esc(title)}</h2><div class="card-sub">${sub}</div></div><span class="wp750-draft">STRUCTURE</span></div>`;
+    return `<div class="wp750-schedule-title"><div><h2>${esc(title)}</h2><div class="card-sub">${sub}</div></div><span class="wp750-draft">STRUCTURE</span></div>`;
   }
 
   function renderWpSalesAnalysis(container, eng, block, def) {
@@ -9331,7 +9361,7 @@ let groupActorName = '';
     const declared = totalSales - sum("outputVat");
     const wpt = wpTemplatesLib();
     const reconHtml = wpt && typeof wpt.renderTurnoverReconItems === "function"
-      ? wpt.renderTurnoverReconItems(block)
+      ? wpt.renderTurnoverReconItems(block, { currencySymbol: currencySymbolFor(eng) })
       : wpFallbackTurnoverReconItems(block);
     container.innerHTML = `
       ${wpHeader(eng, block, def, null)}
@@ -12120,6 +12150,72 @@ let groupActorName = '';
     });
   }
 
+  // ---- The file as a bound document: a contents page, and a margin beside each paper. ----
+  const refOrder = (a, b) => String(a).localeCompare(String(b), "en", { numeric: true });
+  const fileGo = (to) => `data-file-go="${esc(JSON.stringify(to))}"`;
+
+  function filePaperRows(eng) {
+    return wpActiveScopedSections(eng).map((sec) => {
+      const block = sec.leadSheet || {};
+      const has = Array.isArray(block.accounts) && block.accounts.length > 0;
+      const cy = has ? wpTotals(block).total : null;
+      const py = has ? block.accounts.reduce((sum, a) => sum + wpNum(a.py), 0) : null;
+      return { code: sec.code, ref: schemeRefForArea(sec.areaId || sec.code), name: sec.name || sec.code, cy, py, work: sectionProgress(sec) };
+    });
+  }
+
+  function filePapersTable(eng) {
+    const pm = wpNum(eng.materiality?.pm);
+    const rows = new Map(filePaperRows(eng).map((row) => [row.code, row]));
+    if (!rows.size) return "";
+    const whole = (value) => (value === null ? "" : Math.round(value) ? figure(Math.round(value)) : "&ndash;");
+    const line = (row) => {
+      const change = row.cy === null ? null : row.cy - row.py;
+      const big = row.cy !== null && pm > 0 && Math.abs(row.cy) >= pm;
+      const jump = change !== null && pm > 0 && Math.abs(change) >= pm;
+      return `<tr><td class="ref">${esc(row.ref)}</td><td><button type="button" ${fileGo(["paper", row.code])}>${esc(row.name)}</button></td><td class="num${big ? " is-big" : ""}">${whole(row.cy)}</td><td class="num">${whole(row.py)}</td><td class="num${jump ? " is-big" : ""}">${whole(change)}</td><td class="num">${change && row.py ? figure(change / row.py * 100, 1) : ""}</td><td class="num work${row.work.total && row.work.done === row.work.total ? " is-done" : ""}">${row.work.total ? (row.work.done === row.work.total ? "Done" : `${row.work.done} of ${row.work.total}`) : ""}</td></tr>`;
+    };
+    return `<div class="table-scroll"><table class="file-table file-papers">
+      <thead><tr><th scope="col">Ref</th><th scope="col">Paper</th><th scope="col" class="num">${esc(yearLabel(eng, 0))}</th><th scope="col" class="num">${esc(yearLabel(eng, -1))}</th><th scope="col" class="num">Change</th><th scope="col" class="num">Change %</th><th scope="col" class="num">Procedures</th></tr></thead>
+      <tbody>${wpGroupIndexSections(wpActiveScopedSections(eng)).map(({ area, items }) => `<tr class="file-group"><th scope="rowgroup" colspan="7">${esc(area)}</th></tr>${items.map((sec) => rows.get(sec.code)).sort((x, y) => refOrder(x.ref, y.ref)).map(line).join("")}`).join("")}</tbody></table></div>
+      ${pm ? `<p class="file-key">Bold figures are above performance materiality of ${esc(formatMoney(pm, eng))}.</p>` : ""}`;
+  }
+
+  function fileHomeHtml(eng, stages, now, next) {
+    const m = eng.materiality || {};
+    const mis = misstatements(eng);
+    const words = (item) => [item.name, item.text].filter(Boolean).join(": ");
+    const set = !materialityProblem(m);
+    const nextHtml = `<section class="file-next" aria-label="Next step"><span>${eng.sealed ? "Finished" : "Next"}</span><h2>${esc(next.title)}</h2>${next.text ? `<p>${esc(next.text)}</p>` : ""}<button type="button" class="btn btn-primary" id="btnHomeNext" ${next.act}>${esc(next.button)}</button></section>`;
+    const figures = `<section class="file-figures"><h2>Materiality</h2>${set ? `<table class="file-table"><tbody>
+        <tr><th scope="row">Overall</th><td class="num">${esc(formatMoney(m.om, eng))}</td></tr><tr><th scope="row">Performance</th><td class="num">${esc(formatMoney(m.pm, eng))}</td></tr>
+        <tr><th scope="row">Clearly trivial</th><td class="num">${esc(formatMoney(m.ct, eng))}</td></tr><tr class="sum"><th scope="row">Errors not corrected</th><td class="num">${esc(formatMoney(mis.uncorrectedPlusProjected, eng))}</td></tr></tbody></table>
+        <p>${materialityReady(eng) ? `Confirmed by ${esc(eng.materialityConfirmedBy || "the approver")}` : "Waiting for a partner or reviewer to confirm it."}</p>` : '<p>Not set yet.</p><button type="button" class="btn btn-sm" data-home-goto="setup">Set materiality</button>'}</section>`;
+    const items = (stage, count) => `<ul>${stage.items.slice(0, count).map((item) => `<li><button type="button" ${fileGo(item.to)}>${esc(words(item))}</button></li>`).join("")}${stage.left > count ? `<li><button type="button" data-home-goto="review">${stage.left - count} more</button></li>` : ""}</ul>`;
+    const state = (stage) => (stage.done ? "is-done" : stage === now ? "is-now" : "");
+    return `<div class="file-home"><article class="file-main"><header><h1>${esc(eng.clientName)}</h1><p>Audit file for the year ended ${esc(longDate(eng.yearEnd) || "to be confirmed")}${eng.framework ? `, prepared under ${esc(eng.framework)}` : ""}</p></header>
+      <ol class="file-contents">${stages.map((stage, index) => `<li class="${state(stage)}"><h2><button type="button" data-home-stage="${index}">${esc(stage.title)}</button><span>${stage.done ? "Done" : `${stage.left} left`}</span></h2>${stage.id === "papers" ? filePapersTable(eng) || items(stage, 3) : stage.done ? "" : items(stage, 3)}</li>`).join("")}</ol></article>
+      <aside class="file-side">${nextHtml}${figures}</aside></div>`;
+  }
+
+  function fileMarginHtml(eng, sec) {
+    const gaps = signoffGaps(eng).flatMap((gap) => gap.items).filter((item) => item.to[0] === "paper" && item.to[1] === sec.code);
+    const m = eng.materiality || {};
+    const signed = [["prepared", "Prepared"], ["reviewed", "Reviewed"], ["final", "Partner"]];
+    const area = wpFindAreaDef(sec.code) || {};
+    const standards = [...(area.isaRefs || []), ...(area.accountingRefs || [])];
+    return `<aside class="file-margin" aria-label="About this paper">
+      <section><h2>Signatures</h2><dl>${signed.map(([key, label]) => `<div><dt>${label}</dt><dd class="${wpSignoffText(eng, key) ? "" : "is-blank"}">${esc(wpSignoffText(eng, key)) || "Not yet"}</dd></div>`).join("")}</dl></section>
+      <section><h2>Left on this paper</h2>${gaps.length ? `<ul>${gaps[0].text.split(", ").map((part) => `<li>${esc(part)}</li>`).join("")}</ul>` : "<p>Nothing.</p>"}</section>
+      <section><h2>Materiality</h2><dl class="figures"><div><dt>Overall</dt><dd>${esc(formatMoney(m.om, eng))}</dd></div><div><dt>Performance</dt><dd>${esc(formatMoney(m.pm, eng))}</dd></div><div><dt>Trivial</dt><dd>${esc(formatMoney(m.ct, eng))}</dd></div></dl></section>
+      ${standards.length ? `<section><h2>Standards</h2><p>${esc(standards.join(", "))}</p></section>` : ""}</aside>`;
+  }
+
+  document.addEventListener("click", (event) => {
+    const to = event.target.closest?.("[data-file-go]");
+    if (to) goTo(JSON.parse(to.dataset.fileGo));
+  });
+
   function homeOverviewHtml(eng) {
     const stages = homeStages(eng);
     const now = stages.find((stage) => !stage.done);
@@ -12129,30 +12225,7 @@ let groupActorName = '';
       ? { title: "This file is signed off and sealed", text: "You can read every paper. Next year's file starts from this one.", button: "Start next year's file", act: 'data-home-roll=""' }
       : first ? { title: words(first), text: `${now.title}: ${now.left} thing${now.left === 1 ? "" : "s"} left in this part.`, button: "Go there", act: 'data-home-item="0"' }
         : { title: "Everything is ready", text: "", button: "Open sign-off", act: 'data-home-goto="review"' };
-    const mis = misstatements(eng);
-    const m = eng.materiality || {};
-    const ready = materialityReady(eng) && !materialityProblem(m);
-    const rest = now ? now.items.slice(1, 7) : [];
-    return `<header class="page-heading"><div><h1>${esc(eng.clientName)}</h1>
-        <p>${esc([longDate(eng.yearEnd) && `Year ended ${longDate(eng.yearEnd)}`, eng.framework].filter(Boolean).join(" · "))}</p></div></header>
-      <section class="home-next" aria-label="Next step">
-        <div><span class="home-next-label">${eng.sealed ? "Finished" : "Next step"}</span><h2>${esc(next.title)}</h2>${next.text ? `<p>${esc(next.text)}</p>` : ""}</div>
-        <button type="button" class="btn btn-primary btn-large" id="btnHomeNext" ${next.act}>${esc(next.button)}</button>
-      </section>
-      <ol class="home-stages" aria-label="Progress">${stages.map((stage, index) => `<li class="${stage.done ? "is-done" : stage === now ? "is-now" : ""}">
-          <button type="button" data-home-stage="${index}" ${stage === now ? 'aria-current="step"' : ""}>
-            <span class="home-stage-mark" aria-hidden="true">${stage.done ? "✓" : index + 1}</span>
-            <span><strong>${esc(stage.title)}</strong><span class="home-stage-note">${esc(stage.note)}</span></span></button></li>`).join("")}</ol>
-      <div class="home-cols">
-        <section class="card"><h2 class="card-title">${now ? `Also left in ${esc(now.title.charAt(0).toLowerCase() + now.title.slice(1))}` : "Nothing is left"}</h2>
-          ${rest.length ? `<ul class="home-todo">${rest.map((item, index) => `<li><button type="button" data-home-item="${index + 1}">${esc(words(item))}</button></li>`).join("")}</ul>` : `<p class="card-sub">${now ? "Only the next step above." : "Every part of the file is done."}</p>`}
-          ${now && now.left > 7 ? `<button type="button" class="btn btn-sm" data-home-goto="review">See all ${stages.reduce((n, stage) => n + stage.left, 0)} things left</button>` : ""}</section>
-        <section class="card"><h2 class="card-title">Materiality</h2>
-          ${materialityProblem(m) ? '<p class="card-sub">Not set yet.</p><button type="button" class="btn btn-sm" data-home-goto="setup">Set materiality</button>' : `<dl class="home-figures">
-            <div><dt>Overall</dt><dd>${esc(formatMoney(m.om, eng))}</dd></div><div><dt>Performance</dt><dd>${esc(formatMoney(m.pm, eng))}</dd></div>
-            <div><dt>Clearly trivial</dt><dd>${esc(formatMoney(m.ct, eng))}</dd></div><div><dt>Uncorrected errors so far</dt><dd>${esc(formatMoney(mis.uncorrectedPlusProjected, eng))}</dd></div></dl>
-            <p class="card-sub">${ready ? `Confirmed by ${esc(eng.materialityConfirmedBy || "the approver")}` : "A partner or reviewer still has to confirm it."}</p>`}</section>
-      </div>`;
+    return fileHomeHtml(eng, stages, now, next);
   }
 
   function renderHomeTab(container) {
@@ -12321,12 +12394,13 @@ let groupActorName = '';
     const selected = selectedKey === sec.code;
     const progress = sectionProgress(sec);
     const sub = !progress.total ? "" : progress.done === progress.total ? "Work done" : progress.done ? `${progress.done} of ${progress.total} done` : "Not started";
+    const words = !progress.total ? "" : progress.done === progress.total ? "Done" : `${progress.done}/${progress.total}`;
     const searchText = [name, sec.code, sec.areaId || "", ref, area, stage, status].join(" ").toLowerCase();
     return `<button type="button" class="wp-index-item wp-index-section${selected ? " is-selected" : ""}" data-wp-select="${esc(sec.code)}"${selected ? ' aria-current="page"' : ""} data-wp-filter-item data-wp-search-text="${esc(searchText)}">
       <span class="wp-index-ref">${esc(ref)}</span>
       <span class="wp-index-text">
         <span class="wp-index-title">${esc(name)}</span>
-        ${sub ? `<span class="wp-index-sub">${esc(sub)}</span>` : ""}
+        ${words ? `<span class="wp-index-sub${words === "Done" ? " is-done" : ""}">${esc(words)}</span>` : ""}
       </span>
       ${progress.total ? `<span class="wp-ring${progress.done === progress.total ? " is-done" : ""}" style="--part:${Math.round((progress.done / progress.total) * 100)}%" aria-hidden="true"></span>` : ""}
     </button>`;
@@ -12399,7 +12473,7 @@ let groupActorName = '';
     const sectionGroupsHtml = sectionGroups
       .map(({ area, items }) => `<div class="wp-index-group" data-wp-filter-group>
         <div class="wp-index-label"><span>${esc(area)}</span><span class="wp-index-count">${items.length}</span></div>
-        ${items.map((sec) => wpIndexSectionItemHtml(sec, selectedKey)).join("")}
+        ${[...items].sort((x, y) => refOrder(wpIndexSectionRef(x), wpIndexSectionRef(y))).map((sec) => wpIndexSectionItemHtml(sec, selectedKey)).join("")}
       </div>`)
       .join("");
     const emptySectionsHtml = sections.length ? "" : `<div class="wp-index-empty" data-wp-empty-sections>
@@ -12425,7 +12499,7 @@ let groupActorName = '';
     } else if (selectedSec) {
       const area = wpIndexSectionArea(selectedSec);
       const ref = wpIndexSectionRef(selectedSec);
-      detailEyebrow = `Workpapers · ${ref}`;
+      detailEyebrow = ref;
       detailTitle = selectedSec.name || selectedSec.code || "Lead sheet";
       detailSub = area;
       detailActionsHtml = `<button type="button" class="btn btn-sm" id="wpDetailAreaLib">Add a section</button>
@@ -12474,13 +12548,14 @@ let groupActorName = '';
         <section class="wp-detail" aria-label="Workpapers detail">
           <header class="wp-detail-head" id="wpDetailHead">
             <div class="wp-detail-heading">
-              <div class="wp-detail-eyebrow">${esc(detailEyebrow)}</div>
+              ${selectedSec ? `<div class="wp-detail-eyebrow">${esc(detailEyebrow)}</div>` : ""}
               <h1 class="wp-detail-title">${esc(detailTitle)}</h1>
               ${detailSub ? `<div class="wp-detail-sub">${esc(detailSub)}</div>` : ""}
             </div>
             <div class="wp-detail-actions" id="wpDetailActions">${detailActionsHtml}</div>
           </header>
           <div class="wp-detail-body" id="wpDetailBody"></div>
+          ${selectedSec ? fileMarginHtml(eng, selectedSec) : ""}
         </section>
       </div>`;
 

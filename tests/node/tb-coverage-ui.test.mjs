@@ -21,7 +21,7 @@ function extractFn(name) {
 }
 
 const FUNCTIONS = [
-  "esc", "wpTemplatesLib", "plainAmountText", "parseMoney", "currencySymbolFor", "formatMoney", "formatMoney2", "wpNum",
+  "esc", "wpTemplatesLib", "plainAmountText", "parseMoney", "currencySymbolFor", "formatMoney", "figure", "moneyCell", "formatMoney2", "wpNum",
   "wpNormalizeAccountKey", "tbAccountExclusions", "tbUnmappedAccounts", "tbCoverageHtml", "tbMapAccount",
   "tbSectionLabel", "tbSectionOptions", "tbSectionFor", "tbPlacedByName", "tbMoveAccount",
   "tbExcludeAccount", "afsTrialBalanceTotal", "computeAfsTieOutVariance", "afsTieOutState",
@@ -63,7 +63,7 @@ test("accounts in no section can be added to a lead sheet or left out with a rea
   const eng = engagement();
   const html = ui.tbCoverageHtml(eng);
   assert.match(html, /2300 · Bank &lt;loan&gt;/);
-  assert.match(html, /-R548,000/);
+  assert.match(html, /\(548,000\.00/);
   assert.match(html, /<option value="550">/);
   assert.doesNotMatch(html, /<option value="GC">/);
 

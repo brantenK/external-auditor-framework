@@ -74,7 +74,7 @@ function loadAppHelpers(extraGlobals = {}) {
   return sandbox.helpers;
 }
 
-test("currency formatting puts minus sign before symbol and respects engagement currency", () => {
+test("negative amounts are shown in brackets, as accountants write them, and respects engagement currency", () => {
   const { currencySymbolFor, formatMoney, formatMoney2 } = loadAppHelpers();
   assert.equal(currencySymbolFor({ currency: "ZAR" }), "R");
   assert.equal(currencySymbolFor({ currency: "ZAR", currencySymbol: "$" }), "R");
@@ -83,12 +83,12 @@ test("currency formatting puts minus sign before symbol and respects engagement 
   assert.equal(currencySymbolFor({ currency: "GBP" }), "£");
   assert.equal(currencySymbolFor({ currency: "CHF" }), "CHF");
 
-  assert.equal(formatMoney2(-42000, { currency: "USD" }), "-$42,000.00");
-  assert.equal(formatMoney2(-42000, { currency: "ZAR" }), "-R42,000.00");
+  assert.equal(formatMoney2(-42000, { currency: "USD" }), "($42,000.00)");
+  assert.equal(formatMoney2(-42000, { currency: "ZAR" }), "(R42,000.00)");
   assert.equal(formatMoney(42000, { currency: "ZAR" }), "R42,000");
-  assert.equal(formatMoney2(-42000, { currency: "EUR" }), "-€42,000.00");
-  assert.equal(formatMoney2(-42000, { currency: "GBP" }), "-£42,000.00");
-  assert.equal(formatMoney2(-42000, { currency: "CHF" }), "-CHF 42,000.00");
+  assert.equal(formatMoney2(-42000, { currency: "EUR" }), "(€42,000.00)");
+  assert.equal(formatMoney2(-42000, { currency: "GBP" }), "(£42,000.00)");
+  assert.equal(formatMoney2(-42000, { currency: "CHF" }), "(CHF 42,000.00)");
   assert.equal(formatMoney2(-0.0, { currency: "ZAR" }), "R0.00");
 });
 

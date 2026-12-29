@@ -89,7 +89,13 @@ const REQUIRED = [
   ["ui-routes.js", "the UI route map"],
   ["ui-kit.js", "the shared interface behaviour"],
   ["file-records.js", "the whole-file records and letters"],
-  ["styles.css", "the theme"],
+  ["styles.css", "the layout"],
+  ["theme.css", "the look"],
+  ["fonts/stix-two-text.woff2", "the paper typeface"],
+  ["fonts/stix-two-text-italic.woff2", "the paper typeface, italic"],
+  ["fonts/sofia-sans-semi-condensed.woff2", "the control typeface"],
+  ["fonts/stix-two-text-OFL.txt", "the paper typeface licence"],
+  ["fonts/sofia-sans-semi-condensed-OFL.txt", "the control typeface licence"],
   ["eaf-logo.png", "the brand mark"],
   ["server.mjs", "the local API server"],
   ["tools/startup.mjs", "the start-up helper"],
@@ -282,6 +288,8 @@ function buildRelease() {
   emitCopy("ui-kit.js");
   emitCopy("file-records.js");
   emitCopy("styles.css");
+  emitCopy("theme.css");
+  for (const [file] of REQUIRED) if (file.startsWith("fonts/")) emitCopy(file);
   emitCopy("eaf-logo.png");
   emit("disk-snapshot.js", neutralSnapshot());
   emitCopy("server.mjs");
