@@ -22,7 +22,7 @@ Follow the deterministic workflow state machine reported by `get_workflow_status
 | Phase | Name | Primary MCP Tools | Typical Gate / Checkpoint |
 | ----- | ---- | ----------------- | ------------------------- |
 | `00_setup` | Engagement Setup & Profile | `create_engagement`, `get_engagement` | Reference scheme (`caseware` / `international`), currency, `continuanceOrAcceptance` |
-| `01_imports` | Source Data Imports | `import_dataset`, `upload_and_index_evidence`, `list_evidence` | Validated TB, GL, PY CSV/XLSX (no formula cells, clean dates) |
+| `01_imports` | Source Data Imports | `import_dataset`, `upload_and_index_evidence`, `list_evidence` | Validated TB, GL, PY CSV/XLSX (no formula cells, clean dates). Set `fillLeadSheets: true` on the TB import to put accounts on lead sheets by name, then place every account returned as `unplaced` and have the auditor check the rest |
 | `02_planning_materiality` | Planning & Materiality | `update_planning`, `propose_materiality` | **HITL:** `materiality_proposal` |
 | `03_risk_walkthroughs` | Risk & Control Walkthroughs | `update_planning` | `designImplemented`, `relianceDecision` recorded |
 | `04_tb_gl_recon` | TB ↔ GL Reconciliation | `reconcile_tb_gl`, `manage_allocation` | Zero unexplained/offsetting variances |

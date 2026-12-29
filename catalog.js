@@ -900,6 +900,169 @@
     { id: "SR-14", allowNA: true, code: "ADV-04", severity: "Advisory", title: "Human-readable Audit History complete & archived", detail: "Append-only audit history reflects all prompts, decisions, sources, checks, and exports cleanly to 07_Review_Closeout/." },
   ];
 
+  // --- Placing trial balance accounts on lead sheets -----------------------------------
+
+  // Read top to bottom: the first rule that fits the account name decides. `side` limits a rule to
+  // debit or credit balances. A rule without a section means the name can't settle where the account
+  // belongs. Account numbers are not used, because every client numbers its accounts differently.
+  // Linked areas keep their balances on the lead sheet they link to.
+  const ACCOUNT_RULES = [
+    { section: null, words: /suspense|clearing|unallocated|to be allocated|difference|opening balance (control|equity)/ },
+    { section: "795", words: /(income|current|deferred|normal|corporate) tax(ation)?\b.*\b(expense|charge)|tax(ation)? expense/ },
+    { section: "720", words: /cost of (sales|goods)|purchases|direct (labour|labor|cost)s?/ },
+    { section: "630", words: /accru\w+|leave pay|payroll tax\w*.*(payable|liabilit|control)|\bpaye\b|\buif\b|\bsdl\b|(salar\w+|wages|bonus\w*).*(payable|provision|control)|deferred (revenue|income)|(revenue|income|deposits?) received in advance|contract liabilit/, side: "credit" },
+    { section: "750", words: /salar(y|ies)|\bwages\b|bonus(es)?\b|(staff|employee|payroll) costs?|(employer|staff) contribution/, side: "debit" },
+    { section: "750", words: /finance costs?|interest (paid|expense)|foreign exchange loss|bank charges/, side: "debit" },
+    { section: "A26", words: /investment income|interest (received|income)|dividends? (received|income)|finance income/, side: "credit" },
+    { section: "700", words: /other income|sundry income|\brent(al)? (received|income)|\b(profit|gain) on\b|scrap (sales|income)/, side: "credit" },
+    { section: "430", words: /prepaid|prepayment/, side: "debit" },
+    { section: "750", words: /\bexpenses?\b|expenditure/, side: "debit" },
+    { section: "305", words: /accum\w*\.? dep\w*|dep\w*\.? accum\w*/ },
+    { section: "A27", words: /intangible|goodwill|accum\w*\.? amort\w*|software.*\bcost\b/ },
+    { section: "750", words: /^(audit|accounting|legal|consulting|professional) fees?|^rent( paid)?$|^repairs|^insurance|^depreciation|^amorti[sz]ation|^bad debts?|^(advertising|marketing|travel|telephone|electricity|stationery|fuel|subscriptions|security|cleaning|donations|training)\b/, side: "debit" },
+    { section: "430", words: /\bvat\b|\bgst\b|value.added tax|(indirect|sales|output|input) tax/ },
+    { section: "700", words: /\brevenue\b|\bsales\b|turnover|fee income|fees received/, side: "credit" },
+    { section: "700", words: /(sales|customer)\b.*\b(returns?|rebates?|discounts?|credit notes?)|discounts? allowed/, side: "debit" },
+    { section: "A24", words: /investment propert/ },
+    { section: "A23", words: /inventor(y|ies)|\bstock\b|work in progress|finished goods|raw materials?/ },
+    { section: "395", words: /deferred tax/ },
+    { section: "695", words: /(income|current|provisional|normal|corporate) tax/ },
+    { section: "347", words: /subsidiar|inter-?company|group (loan|compan)|associated? compan|joint venture/ },
+    { section: "620", words: /overdraft|revolving|bank facility/ },
+    { section: "550", words: /\bloans?\b|borrowing|lease liabilit|mortgage|instalment sale|hire purchase|debenture/, side: "credit" },
+    { section: "348", words: /loans? (receivable|to\b)|loan debtor/, side: "debit" },
+    { section: null, words: /\bloans?\b|borrowing/ },
+    { section: "A25", words: /financial assets?|listed (bond|share|invest)|unit trust|bond portfolio/ },
+    { section: "430", words: /credit loss|doubtful|(provision|allowance)\b.*\bbad debt/ },
+    { section: "420", words: /\bcash\b|\bbank\b|savings account|call (account|deposit)|money market/, side: "debit" },
+    { section: null, words: /\bbank\b/ },
+    { section: "430", words: /receivables?|\bdebtors?\b|\bdeposits?\b/, side: "debit" },
+    { section: "630", words: /payables?|\bcreditors?\b|provision/, side: "credit" },
+    { section: null, words: /\bhire\b|\brentals?\b|\btax(es)?\b/ },
+    { section: "305", words: /\bppe\b|property, plant|\bland\b|buildings?|\bplant\b|machinery|vehicles?|furniture|equipment|computers?|right-of-use/, side: "debit" },
+    { section: "805", words: /(share|stated) capital|share premium/ },
+    { section: "810", words: /retained|\breserves?\b|accumulated (loss|profit)|dividends? (paid|declared)/ },
+  ];
+
+  const sectionByRef = (ref) => SECTIONS.find((s) => s.code === ref || s.areaId === ref) || null;
+
+  /**
+   * Where an account most likely belongs, with the words that say so, or null when its name doesn't settle it.
+   * This is a suggestion for the auditor to check, never a conclusion.
+   */
+  function suggestSectionForAccount(account) {
+    const name = String((account && (account.accountName || account.name)) || "").trim().toLowerCase();
+    const balance = Number(account && (account.unadjustedBalance || account.balance || account.priorBalance)) || 0;
+    if (!name) return null;
+    for (const rule of ACCOUNT_RULES) {
+      const found = rule.words.exec(name);
+      if (!found || (rule.side && (rule.side === "debit" ? balance < 0 : balance > 0))) continue;
+      const meta = rule.section && sectionByRef(rule.section);
+      return meta ? { section: meta.code, name: meta.name, basis: `Placed by its name: "${found[0].trim()}"` } : null;
+    }
+    return null;
+  }
+
+  /** A new section for a catalogue area, with its assertions and planned procedures. */
+  function createSection(ref, options = {}) {
+    const meta = sectionByRef(ref);
+    if (!meta) return null;
+    const { fy = "", yearEnd = "", materiality = {}, now = "", scopeNote = "", idSuffix = "new" } = options;
+    const mode = meta.mode || "lead";
+    const assertions = (ASSERTIONS_BY_TYPE[meta.type] || ASSERTIONS_BY_TYPE.BS).map((a) => a.id);
+    return {
+      id: `sec-${meta.code}-${idSuffix}`, code: meta.code, areaId: meta.areaId || meta.code, name: meta.name, type: meta.type,
+      phase: meta.stage || "P4", stage: meta.stage || "P4", mode, linkedTo: meta.linkedTo || null, scoped: true, dormantTemplate: false,
+      scopeNote, status: "DRAFT", assertions, sheetLayout: "combined", deliveryMode: "standalone_xlsx",
+      workbookName: `${fy} ${meta.code} ${meta.name} - Testing.xlsx`.trim(),
+      sampling: { risk: "Moderate", approach: "key_plus_residual", threshold: "", creditsHandling: "Separate pool & reconcile", unit: "Item / Document", clientRequestWorkbook: true },
+      procedures: getProceduresForSection(meta.code, assertions),
+      leadSheet: {
+        ref: meta.code, areaId: meta.areaId || meta.code, name: meta.name, mode, linkedTo: meta.linkedTo || null, yearEnd,
+        accounts: [], classes: [], totalCy: 0, totalPy: 0, fields: {}, schedules: {},
+        materiality: JSON.parse(JSON.stringify(materiality || {})), openItems: [], conclusion: "", dormantTemplate: false, scoped: true,
+      },
+      updatedAt: now,
+    };
+  }
+
+  const accountKey = (value) => {
+    const text = String(value == null ? "" : value).trim();
+    return /^\d+$/.test(text) ? text.replace(/^0+(?=\d)/, "") : text.toLowerCase();
+  };
+  const given = (value) => value !== undefined && value !== null && value !== "";
+  const cents = (value) => Math.round((Number(value) || 0) * 100) / 100;
+
+  /** Add one trial balance account to a lead sheet. The engine adds any posted journals when the file is saved. */
+  function addAccountToLeadSheet(section, row, basis = "") {
+    const lead = section.leadSheet = section.leadSheet || { accounts: [], schedules: {}, conclusion: "" };
+    if (!Array.isArray(lead.accounts)) lead.accounts = [];
+    const account = { code: row.accountCode, name: row.accountName || "", cy: cents(row.unadjustedBalance) };
+    if (given(row.priorBalance)) account.py = cents(row.priorBalance);
+    if (basis) account.mappingBasis = basis;
+    lead.accounts.push(account);
+    if (given(lead.totalCy)) lead.totalCy = cents(Number(lead.totalCy) + account.cy);
+    if (given(lead.totalPy)) lead.totalPy = cents(Number(lead.totalPy) + (account.py || 0));
+    return account;
+  }
+
+  /**
+   * Fill the lead sheets from the imported trial balance.
+   *
+   * Accounts already on a lead sheet stay where they are, and get their balance if none is recorded yet, as after a
+   * roll-forward. Others go to the section their name points to, marked with the reason. An account whose name doesn't
+   * settle it is returned in `unplaced` and changes nothing. Returns new sections; the engagement passed in is not changed.
+   */
+  function fillLeadSheets(engagement, options = {}) {
+    const eng = engagement || {};
+    const tb = eng.adjustedTb || {};
+    const sections = JSON.parse(JSON.stringify(eng.sections || []));
+    const imported = new Map((tb.accounts || []).map((row) => [accountKey(row.accountCode), row]));
+    const placed = [], unplaced = [], updated = [], created = [];
+    sections.forEach((section) => {
+      const lead = section && section.leadSheet;
+      ((lead && lead.accounts) || []).forEach((account) => {
+        const row = account && imported.get(accountKey(account.code || account.accountCode));
+        if (!row) return;
+        let changed = false;
+        if (!given(account.unadjusted) && !Number(account.cy) && !given(account.final) && Number(row.unadjustedBalance)) {
+          account.cy = cents(row.unadjustedBalance);
+          if (given(lead.totalCy)) lead.totalCy = cents(Number(lead.totalCy) + account.cy);
+          changed = true;
+        }
+        if (![account.py, account.priorYear, account.pyBalance].some(given) && given(row.priorBalance)) {
+          account.py = cents(row.priorBalance);
+          if (given(lead.totalPy)) lead.totalPy = cents(Number(lead.totalPy) + account.py);
+          changed = true;
+        }
+        if (changed) updated.push({ accountCode: row.accountCode, section: section.code });
+      });
+    });
+    const settled = new Set(((eng.planning && eng.planning.accountExclusions) || []).map((item) => item && accountKey(item.accountCode)));
+    sections.filter((s) => s && s.scoped !== false).forEach((s) => ((s.leadSheet && s.leadSheet.accounts) || [])
+      .forEach((account) => account && settled.add(accountKey(account.code || account.accountCode))));
+    (tb.unmappedAccounts || []).filter((row) => !settled.has(accountKey(row.accountCode))).forEach((row) => {
+      const suggestion = suggestSectionForAccount(row);
+      if (!suggestion) {
+        unplaced.push({ accountCode: row.accountCode, accountName: row.accountName || "", balance: row.balance });
+        return;
+      }
+      let section = sections.find((s) => s && s.code === suggestion.section);
+      if (section && (section.scoped === false || (section.dormantTemplate === true && section.scoped !== true))) {
+        unplaced.push({ accountCode: row.accountCode, accountName: row.accountName || "", balance: row.balance, note: `Suggested section ${section.code} is out of scope` });
+        return;
+      }
+      if (!section) {
+        section = createSection(suggestion.section, { ...eng, ...options, idSuffix: `${options.idSuffix || "tb"}${created.length + 1}` });
+        sections.push(section);
+        created.push(section.code);
+      }
+      addAccountToLeadSheet(section, row, suggestion.basis);
+      placed.push({ accountCode: row.accountCode, accountName: row.accountName || "", section: section.code, basis: suggestion.basis });
+    });
+    return { sections, placed, unplaced, updated, created, changed: placed.length + updated.length > 0 };
+  }
+
   function createDefaultChecklist() {
     return SENIOR_REVIEW_CHECKLIST.map((item) =>
       Object.assign({}, item, {
@@ -961,6 +1124,10 @@
     SENIOR_REVIEW_CHECKLIST,
     createDefaultChecklist,
     getProceduresForSection,
+    suggestSectionForAccount,
+    createSection,
+    addAccountToLeadSheet,
+    fillLeadSheets,
     createInitialState,
   };
 });

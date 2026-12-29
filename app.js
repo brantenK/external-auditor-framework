@@ -2250,24 +2250,35 @@ let groupActorName = '';
     if (!eng.adjustedTb || eng.sealed) return "";
     const open = tbUnmappedAccounts(eng);
     const excluded = tbAccountExclusions(eng);
-    if (!open.length && !excluded.length) return "";
+    const guessed = tbPlacedByName(eng);
+    if (!open.length && !excluded.length && !guessed.length) return "";
     const balances = new Map((eng.adjustedTb.accounts || []).map((row) => [wpNormalizeAccountKey(row.accountCode), row.balance]));
-    const options = wpActiveScopedSections(eng)
-      .filter((s) => s.code && (s.mode || (s.leadSheet && s.leadSheet.mode) || "lead") === "lead")
-      .map((s) => `<option value="${esc(s.code)}">${esc(wpReconSectionLabel(s))}</option>`).join("");
+    const suggestions = new Map(open.map((row) => [row.accountCode, CAT.suggestSectionForAccount(row)]));
+    const ready = [...suggestions.values()].filter(Boolean).length;
+    const options = tbSectionOptions(eng);
+    const label = (row) => esc([row.accountCode || row.code, row.accountName || row.name].filter(Boolean).join(" · "));
     return `<div class="card review-card" id="tbCoverageCard">
         <h3 class="card-title">Accounts in no section</h3>
         <div class="card-sub">Every trial balance account needs a lead sheet, or a recorded reason for leaving it out. The file can't be sealed until then.</div>
+        ${ready ? `<div class="pill-row" style="margin:8px 0"><button type="button" class="btn btn-primary btn-sm" id="tbFillLeadSheets">Fill lead sheets with the ${ready} suggested</button></div>
+        <div class="field-hint">Suggestions come from the account names only. Any section that isn't in the file yet is added with its standard procedures. Accounts without a suggestion stay on this list.</div>` : ""}
         ${open.length ? `<div class="table-scroll"><table class="review-table">
-          <thead><tr><th>Account</th><th class="num">Balance</th><th>Add to section</th><th>Or reason for leaving it out</th></tr></thead>
+          <thead><tr><th>Account</th><th class="num">Balance</th><th>Suggested</th><th>Add to section</th><th>Or reason for leaving it out</th></tr></thead>
           <tbody>${open.map((row) => `<tr>
-            <td>${esc([row.accountCode, row.accountName].filter(Boolean).join(" · "))}</td>
+            <td>${label(row)}</td>
             <td class="num">${esc(formatMoney2(row.balance, eng))}</td>
+            <td>${suggestions.get(row.accountCode) ? `${esc(tbSectionLabel(suggestions.get(row.accountCode).section))}<div class="field-hint">${esc(suggestions.get(row.accountCode).basis)}</div>` : "Not clear from the name"}</td>
             <td><select class="select-input" data-map-account="${esc(row.accountCode)}" aria-label="Section for ${esc(row.accountCode)}"><option value="">Choose a section</option>${options}</select></td>
             <td><div class="pill-row"><input class="input" data-exclude-reason="${esc(row.accountCode)}" aria-label="Reason for leaving out ${esc(row.accountCode)}" />
               <button type="button" class="btn btn-sm" data-exclude-account="${esc(row.accountCode)}">Leave out</button></div></td>
           </tr>`).join("")}</tbody></table></div>`
         : '<div class="card-sub" style="margin-top:8px">Every account is now in a section or left out with a reason.</div>'}
+        ${guessed.length ? `<h4 style="margin-top:12px">Placed by name, to be checked</h4>
+          <div class="table-scroll"><table class="review-table">
+          <thead><tr><th>Account</th><th>On lead sheet</th><th>Why</th><th>Move to</th></tr></thead>
+          <tbody>${guessed.map(({ section, account }) => `<tr><td>${label(account)}</td><td>${esc(tbSectionLabel(section.code))}</td><td>${esc(account.mappingBasis)}</td>
+            <td><select class="select-input" data-move-account="${esc(account.code)}" aria-label="Move ${esc(account.code)} to another section"><option value="">Keep here</option>${options}</select></td></tr>`).join("")}</tbody></table></div>
+          <div class="pill-row" style="margin-top:8px"><button type="button" class="btn btn-sm" id="tbPlacementsChecked">I've checked these ${guessed.length}</button></div>` : ""}
         ${excluded.length ? `<h4 style="margin-top:12px">Left out with a reason</h4>
           <ul>${excluded.map((item) => {
             const balance = balances.get(wpNormalizeAccountKey(item.accountCode));
@@ -2277,16 +2288,60 @@ let groupActorName = '';
       </div>`;
   }
 
+  function tbSectionLabel(code) {
+    const meta = (CAT.SECTIONS || []).find((s) => s.code === code);
+    return meta ? wpReconSectionLabel(meta) : code;
+  }
+
+  // Lead sheets in the file first, then the catalogue sections that can hold accounts and aren't in it yet.
+  function tbSectionOptions(eng) {
+    const holds = (s) => ["lead", "template"].includes(s.mode || (s.leadSheet && s.leadSheet.mode) || "lead");
+    const option = (s) => `<option value="${esc(s.code)}">${esc(wpReconSectionLabel(s))}</option>`;
+    const inFile = wpActiveScopedSections(eng).filter((s) => s.code && holds(s));
+    const known = new Set((eng.sections || []).map((s) => s && s.code));
+    const more = (CAT.SECTIONS || []).filter((s) => holds(s) && !known.has(s.code));
+    return inFile.map(option).join("") + (more.length ? `<optgroup label="Not in this file yet">${more.map(option).join("")}</optgroup>` : "");
+  }
+
+  function tbSectionFor(eng, sectionCode) {
+    let sec = (eng.sections || []).find((s) => s && s.code === sectionCode);
+    if (!sec) {
+      sec = CAT.createSection(sectionCode, { ...eng, now: nowLocal(), idSuffix: Date.now().toString(36).slice(-4) });
+      if (sec) eng.sections = [...(eng.sections || []), sec];
+    }
+    return sec;
+  }
+
   function tbMapAccount(eng, accountCode, sectionCode) {
     const row = tbUnmappedAccounts(eng).find((item) => item.accountCode === accountCode);
-    const sec = (eng.sections || []).find((s) => s && s.code === sectionCode);
-    if (!row || !sec) return false;
-    if (!sec.leadSheet) sec.leadSheet = { accounts: [], schedules: {}, conclusion: "" };
-    if (!Array.isArray(sec.leadSheet.accounts)) sec.leadSheet.accounts = [];
-    // The engine adds any posted journals when the file is saved.
-    sec.leadSheet.accounts.push({ code: row.accountCode, name: row.accountName || "", cy: row.unadjustedBalance });
-    const total = sec.leadSheet.totalCy;
-    if (total !== undefined && total !== null && total !== "") sec.leadSheet.totalCy = Math.round((wpNum(total) + wpNum(row.unadjustedBalance)) * 100) / 100;
+    const sec = row && tbSectionFor(eng, sectionCode);
+    if (!sec) return false;
+    CAT.addAccountToLeadSheet(sec, row);
+    return true;
+  }
+
+  // Accounts placed by their name alone that nobody has checked yet.
+  function tbPlacedByName(eng) {
+    return wpActiveScopedSections(eng).flatMap((section) => ((section.leadSheet && section.leadSheet.accounts) || [])
+      .filter((account) => account && account.mappingBasis && !account.mappingCheckedBy).map((account) => ({ section, account })));
+  }
+
+  function tbMoveAccount(eng, accountCode, sectionCode) {
+    const from = tbPlacedByName(eng).find((item) => item.account.code === accountCode);
+    const to = from && from.section.code !== sectionCode && tbSectionFor(eng, sectionCode);
+    if (!to) return false;
+    const old = from.section.leadSheet;
+    old.accounts = old.accounts.filter((account) => account !== from.account);
+    const { mappingBasis, ...account } = from.account;
+    to.leadSheet = to.leadSheet || { schedules: {}, conclusion: "" };
+    to.leadSheet.accounts = [...(to.leadSheet.accounts || []), account];
+    [["totalCy", "cy"], ["totalPy", "py"]].forEach(([total, key]) => {
+      const move = (lead, sign) => {
+        if (lead[total] !== undefined && lead[total] !== null && lead[total] !== "") lead[total] = Math.round((wpNum(lead[total]) + sign * wpNum(account[key])) * 100) / 100;
+      };
+      move(old, -1);
+      move(to.leadSheet, 1);
+    });
     return true;
   }
 
@@ -2314,6 +2369,21 @@ let groupActorName = '';
       saveState();
       renderMainContent();
     };
+    document.getElementById("tbFillLeadSheets")?.addEventListener("click", () => {
+      const filled = CAT.fillLeadSheets(eng, { now: nowLocal(), idSuffix: Date.now().toString(36).slice(-4) });
+      if (!filled.changed) return;
+      eng.sections = filled.sections;
+      saved("sections", `Filled the lead sheets from the trial balance: ${filled.placed.length} account(s) placed by name, ${filled.unplaced.length} left to place`);
+    });
+    document.getElementById("tbPlacementsChecked")?.addEventListener("click", () => {
+      const placed = tbPlacedByName(eng);
+      placed.forEach(({ account }) => Object.assign(account, { mappingCheckedBy: effectiveInitials("AUD"), mappingCheckedAt: nowLocal() }));
+      saved("sections", `Checked the lead sheets of ${placed.length} account(s) placed by name`);
+    });
+    card.querySelectorAll("[data-move-account]").forEach((select) => select.addEventListener("change", () => {
+      const code = select.dataset.moveAccount;
+      if (select.value && tbMoveAccount(eng, code, select.value)) saved("sections", `Moved account ${code} to section ${select.value}`);
+    }));
     card.querySelectorAll("[data-map-account]").forEach((select) => select.addEventListener("change", () => {
       const code = select.dataset.mapAccount;
       if (select.value && tbMapAccount(eng, code, select.value)) saved("sections", `Added account ${code} to section ${select.value}`);
@@ -5737,53 +5807,13 @@ let groupActorName = '';
       return null;
     }
     const secCode = areaDef.mode === "lead" && areaDef.leadRef ? areaDef.leadRef : areaDef.areaId;
-    const secMeta = (CAT.SECTIONS || []).find((s) => s.code === secCode || s.areaId === areaDef.areaId) || {};
-    const type = secMeta.type || (areaDef.mode === "file-wide" ? "CC" : "BS");
     eng.sections = eng.sections || [];
     let sec = eng.sections.find((s) => s.code === secCode || s.areaId === areaDef.areaId);
-    const allAssertions = (CAT.ASSERTIONS_BY_TYPE[type] || CAT.ASSERTIONS_BY_TYPE.BS).map((a) => a.id);
     if (!sec) {
-      sec = {
-        id: `sec-${secCode}-${Date.now().toString(36).slice(-4)}`,
-        code: secCode,
-        areaId: areaDef.areaId,
-        name: areaDef.title,
-        type,
-        phase: areaDef.stage || "P4",
-        stage: areaDef.stage || "P4",
-        mode: areaDef.mode || "lead",
-        linkedTo: areaDef.linkedTo || null,
-        scoped: true,
-        dormantTemplate: false,
-        scopeNote: options.scopeNote || "",
-        status: "DRAFT",
-        assertions: allAssertions,
-        sheetLayout: "combined",
-        deliveryMode: "standalone_xlsx",
-        workbookName: `${eng.fy || ""} ${secCode} ${areaDef.title} - Testing.xlsx`.trim(),
-        sampling: { risk: "Moderate", approach: "key_plus_residual", threshold: "", creditsHandling: "Separate pool & reconcile", unit: "Item / Document", clientRequestWorkbook: true },
-        procedures: CAT.getProceduresForSection ? CAT.getProceduresForSection(secCode, allAssertions) : [],
-        leadSheet: {
-          ref: secCode,
-          areaId: areaDef.areaId,
-          name: areaDef.title,
-          mode: areaDef.mode || "lead",
-          linkedTo: areaDef.linkedTo || null,
-          yearEnd: eng.yearEnd || "",
-          accounts: [],
-          classes: [],
-          totalCy: 0,
-          totalPy: 0,
-          fields: {},
-          schedules: {},
-          materiality: clone(eng.materiality || {}),
-          openItems: [],
-          conclusion: "",
-          dormantTemplate: false,
-          scoped: true,
-        },
-        updatedAt: nowLocal(),
-      };
+      const suffix = Date.now().toString(36).slice(-4);
+      sec = CAT.createSection(secCode, { ...eng, now: nowLocal(), scopeNote: options.scopeNote || "", idSuffix: suffix })
+        || CAT.createSection(areaDef.areaId, { ...eng, now: nowLocal(), scopeNote: options.scopeNote || "", idSuffix: suffix });
+      if (!sec) return null;
       eng.sections.push(sec);
     } else {
       sec.scoped = true;

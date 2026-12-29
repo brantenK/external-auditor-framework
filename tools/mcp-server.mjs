@@ -708,6 +708,10 @@ export const MCP_TOOLS = [
           description: "How the file writes amounts. Leave out to work it out from the file; the import is refused when it can't tell.",
         },
         commit: { type: "boolean" },
+        fillLeadSheets: {
+          type: "boolean",
+          description: "After a committed TB or PY import, put each trial balance account on a lead sheet by its name and create the sections needed. Accounts whose name doesn't settle it come back as unplaced for you to map with update_schedule.",
+        },
         agentRunId: { type: "string" },
       },
       required: ["engagementId", "kind", "filePath"],
@@ -1454,6 +1458,22 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
         hub?.emit("engagement_updated", { engagementId: meta.id, folderName: meta.folderName });
       }
       summary = `${input.commit ? "Committed" : "Validated"} ${input.kind.toUpperCase()} import`;
+      if (args.fillLeadSheets && input.commit && payload.committed && ["tb", "py"].includes(input.kind)) {
+        const bridge = await loadAreaBridge();
+        if (bridge.__error) throw new Error(bridge.__error);
+        const current = fullEngagement(readLive(paths.liveFile), meta.id);
+        const filled = bridge.catalog.fillLeadSheets(current, { now: new Date().toISOString(), idSuffix: randomUUID().slice(0, 4) });
+        payload.leadSheets = { placed: filled.placed, unplaced: filled.unplaced, updated: filled.updated, created: filled.created };
+        if (filled.changed) {
+          const outcome = await handleCommand(paths, meta.id, {
+            role: "preparer", by: actor, agentRunId, expectedRev: current.revision,
+            command: { id: `CMD-${randomUUID()}`, action: "sync", actor, changes: { sections: filled.sections }, history: [] },
+          }, { source: "mcp", enforcePreparerOnly: true, agentRunId });
+          if (outcome.error) throwCommandError(outcome);
+          payload.revision = outcome.body?.revision || outcome.body?.rev || payload.revision;
+        }
+        summary += `, ${filled.placed.length} account(s) placed on lead sheets, ${filled.unplaced.length} left to place`;
+      }
       break;
     }
 
