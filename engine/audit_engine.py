@@ -26,6 +26,7 @@ import re
 import shutil
 import uuid
 import zipfile
+from functools import lru_cache
 from datetime import date as dt_date, datetime, timezone, timedelta
 try:
     from zoneinfo import ZoneInfo
@@ -179,7 +180,10 @@ def save_json(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     with temporary.open("x", encoding="utf-8") as handle:
-        json.dump(data, handle, indent=2, ensure_ascii=False)
+        # Indenting tens of thousands of ledger lines takes longer than reading them.
+        rows = data if isinstance(data, list) else data.get("rows") if isinstance(data, dict) else None
+        large = isinstance(rows, list) and len(rows) > 2000
+        handle.write(json.dumps(data, indent=None if large else 2, ensure_ascii=False))
         handle.flush()
         os.fsync(handle.fileno())
     os.replace(temporary, path)
@@ -599,7 +603,16 @@ def replaced_source_effects(eng: dict, child: Path | None) -> dict:
                 now[_account_key(code)] = now.get(_account_key(code), Decimal(0)) + _tb_row_balance(row, code)
             except EngineError:
                 continue
-        before = {_account_key(row.get("accountCode")) for batch in stores["tb"]["replacedBatches"] for row in batch.get("rows") or []}
+        before: dict[str, Decimal] = {}
+        for batch in stores["tb"]["replacedBatches"]:
+            totals: dict[str, Decimal] = {}
+            for row in batch.get("rows") or []:
+                key = _account_key(row.get("accountCode"))
+                try:
+                    totals[key] = totals.get(key, Decimal(0)) + _tb_row_balance(row, key)
+                except EngineError:
+                    continue
+            before.update(totals)  # the last one replaced is the one the lead sheets were filled from
         shown_on: dict[str, list] = {}
         for section in eng.get("sections") or []:
             lead = section.get("leadSheet") if isinstance(section.get("leadSheet"), dict) else {}
@@ -618,30 +631,45 @@ def replaced_source_effects(eng: dict, child: Path | None) -> dict:
                 except EngineError:
                     continue
                 shown_on.setdefault(key, []).append((str(section.get("code") or ""), _lead_account_code(acct), shown))
+        # Most lead sheets hold debits as positive and credits as negative, but some hold credits as positive. The
+        # accounts whose side did not change show which, so an account that did change side is never mistaken for one.
+        votes: dict[str, int] = {}
+        credit: dict[str, Decimal] = {}
+        for key, places in shown_on.items():
+            balance = now.get(key, Decimal(0))
+            for section_code, _code, shown in places:
+                credit[section_code] = credit.get(section_code, Decimal(0)) + balance
+                if shown and balance and before.get(key, balance) * balance > 0:
+                    votes[section_code] = votes.get(section_code, 0) + (1 if shown * balance > 0 else -1)
+        credit_vote = sum(vote for code, vote in votes.items() if credit[code] < 0)
+
+        def sign(section_code: str) -> int:
+            vote = votes.get(section_code) or (credit_vote if credit[section_code] < 0 else 0)
+            return -1 if vote < 0 else 1
+
         by_section: dict[str, list[str]] = {}
         for key, places in shown_on.items():
             # An account can be split over lead sheets, so it is the total that has to agree.
-            if abs(abs(sum((place[2] for place in places), Decimal(0))) - abs(now.get(key, Decimal(0)))) > Decimal("0.005"):
+            if abs(sum((place[2] * sign(place[0]) for place in places), Decimal(0)) - now.get(key, Decimal(0))) > Decimal("0.005"):
                 for section_code, code, _shown in places:
                     by_section.setdefault(section_code, []).append(code)
-        effects["leadSheets"] = [{"section": code, "accounts": accounts} for code, accounts in by_section.items()]
+        effects["leadSheets"] = [{"section": code, "accounts": accounts, "sign": sign(code)} for code, accounts in by_section.items()]
     replaced = stores["gl"].get("replacedBatches") if isinstance(stores["gl"], dict) else None
     if replaced:
         current = {str(batch.get("batchId") or "") for batch in stores["gl"].get("batches") or []}
         gone = {str(batch.get("batchId") or "") for batch in replaced} - current
-        lines = {line["sourceKey"]: line for line in imported_gl_lines(child)}
-        retired = {str(batch.get("sourceName") or "") for batch in replaced}
+        retired = {str(batch.get("sourceName") or "").strip() for batch in replaced}
+        chosen_from = {
+            (str(design.get("section") or ""), str(design.get("paper") or ""), str(key.get("sourceRow") or "")): set(design.get("ledgerBatches") or [])
+            for design in load_json(selection_manifests_path(child), []) if isinstance(design, dict) and design.get("active")
+            for key in design.get("selectedKeys") or []}
         for sample in eng.get("samples") or []:
-            used = set(str(sample.get("populationVersion") or "").removeprefix("Ledger ").split("+"))
-            stale = bool(used & gone)
             key = str(sample.get("sourceRow") or "")
-            if not stale and not used & current and key.rpartition(":")[0] in retired:
-                line = lines.get(key)
-                try:
-                    stale = line is None or abs(abs(_decimal(line.get("debit") or 0, "Debit") - _decimal(line.get("credit") or 0, "Credit"))
-                                                - abs(_decimal(sample.get("amount") or 0, "Sample"))) > Decimal("0.005")
-                except EngineError:
-                    stale = True
+            used = set(str(sample.get("populationVersion") or "").removeprefix("Ledger ").split("+"))
+            used |= chosen_from.get((str(sample.get("section") or ""), str(sample.get("paper") or ""), key), set())
+            # Without a record of the ledger it came from, a line of a replaced file is not known to be current: the
+            # line can be the same while the rest of the population changed.
+            stale = bool(used & gone) or (not used & current and key.rpartition(":")[0] in retired)
             if stale:
                 effects["samples"].append(str(sample.get("sampleId") or ""))
     return effects
@@ -1624,6 +1652,24 @@ def check_output(child: Path, reference: str) -> Path:
     return resolved
 
 
+def _require_current_check(output: Path, eng: dict) -> None:
+    """A result the app wrote itself says which version of the papers it looked at, and counts only for that one."""
+    if output.suffix.lower() != ".json":
+        return
+    try:
+        result = json.loads(output.read_text(encoding="utf-8"))
+    except ValueError:
+        return  # another tool's output, which the reviewer reads
+    if not isinstance(result, dict) or result.get("check") not in {"cast", "stale_name"}:
+        return
+    if result.get("engagementId") != eng["id"]:
+        raise ValueError("This check result belongs to another client's file.")
+    if result.get("revision") != eng["revision"]:
+        raise ValueError("The papers changed after this check was run. Check totals and names again, then record the result.")
+    if result.get("ok") is not True:
+        raise ValueError("This check found problems. Fix them and run it again, or record the item as Open.")
+
+
 def has_reference(value) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
@@ -1887,6 +1933,15 @@ def _sample_coverage(eng: dict, child: Path | None, sections_by_code: dict, exce
                         or not has_reference(doc.get("date")) or not has_reference(doc.get("docNumber"))
                         or not any(abs(amt - sample_amt) <= Decimal("0.005") for amt in candidates)):
                     issues.append(f"{label}: independently captured document does not support the agreed result")
+            except ValueError as exc:
+                issues.append(f"{label}: {exc}")
+        if result == "verified" and section != "700":
+            # A document that shows another amount contradicts "agrees", whatever else is on the row.
+            try:
+                shown = [_decimal(doc[field], "Document amount") for field in ("amount", "excl", "incl") if _has_value(doc.get(field))]
+                ledger_amount = _decimal(sample.get("amount") or 0, "Sample amount")
+                if shown and not any(abs(abs(amount) - abs(ledger_amount)) <= Decimal("0.005") for amount in shown):
+                    issues.append(f"{label}: the document shows a different amount, so it does not agree; record an exception or correct the amount")
             except ValueError as exc:
                 issues.append(f"{label}: {exc}")
         if not refs:
@@ -2560,7 +2615,9 @@ def apply_review(child: Path, eng: dict, command: dict, role: str, approval_sour
             raise ValueError("Confirm materiality for this engagement before passing the check.")
         if definition.get("requiresCheck") and result == "Passed":
             ref = required_text(command, "checkRef")
-            extra.update(checkRef=ref, checkSha256=file_hash(check_output(child, ref)))
+            output = check_output(child, ref)
+            _require_current_check(output, eng)
+            extra.update(checkRef=ref, checkSha256=file_hash(output))
         items[item_id] = dict(recorded, result=result, **extra)
         review.pop("reviewed", None)
         summary = f"{definition['title']} - {result}. {reference}"
@@ -5696,6 +5753,12 @@ def select_sample(payload: dict, *, final: bool = False) -> dict:
         "createdAt": now_local(),
     }
 
+    if folder:
+        ledger = imported_gl_lines(engagement_dir(folder))
+        chosen = {str(row.get("sourceRow") or "") for row in selected}
+        if any(line["sourceKey"] in chosen for line in ledger):
+            design_manifest["ledgerBatches"] = sorted({line["batchId"] for line in ledger})
+
     method_desc = {
         "systematic_count": "Systematic by count: highest amount first, then every nth row.",
         "key_plus_residual": "Key items (100% above threshold) plus systematic selection from residual population.",
@@ -6591,11 +6654,11 @@ def _sheet_rows(sheet) -> list[list]:
         if all(value is None for value in row):
             empty += 1
             continue
+        if len(rows) + empty >= _SHEET_ROWS:  # before the gap is filled in, so one cell far below costs nothing
+            raise EngineError(f"This sheet has figures below row {_SHEET_ROWS:,}. Delete stray cells under the table, or bring the file in as separate periods.")
         rows.extend([] for _ in range(empty))
         empty = 0
         rows.append(list(row))
-        if len(rows) > _SHEET_ROWS:
-            raise EngineError(f"This sheet has more than {_SHEET_ROWS:,} rows. Bring the file in as separate periods.")
     return rows
 
 
@@ -6642,7 +6705,11 @@ def _parse_import_date(raw) -> tuple[dt_date, str]:
         return d, d.isoformat()
     if isinstance(raw, dt_date):
         return raw, raw.isoformat()
-    txt = str(raw or "").strip()
+    return _parse_date_text(str(raw or "").strip())
+
+
+@lru_cache(maxsize=4096)
+def _parse_date_text(txt: str) -> tuple[dt_date, str]:
     for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%d/%m/%Y", "%d-%m-%Y"):
         try:
             d = datetime.strptime(txt[:10] if len(txt) >= 10 and txt[4] in "-/" and txt[10:11] in ("", "T", " ") else txt, fmt).date()
@@ -7206,6 +7273,13 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
                 continue
             carried = str(prev_batch.get("batchId") or "").startswith("PY-RF-")
             if norm_kind == "py" and replace and not carried:
+                before = str(prev_batch.get("period") or "").strip()
+                if before and eff_period and not _periods_overlap(
+                        eff_period, (min_date, max_date), before,
+                        (str(prev_batch.get("minDate") or ""), str(prev_batch.get("maxDate") or "")), year_end):
+                    errors.append({"row": 0, "side": "period", "message": (
+                        f"This file is for {eff_period} and the one on file is for {before}, so it can't take its place. Check the period.")})
+                    break
                 replaced.append(prev_batch)
                 continue
             if norm_kind == "py" and prev_batch.get("readOnly") is True:

@@ -177,7 +177,7 @@ test("sample fallback helpers and review/switcher UI invariants are present in a
   assert.match(appSource, /refreshSeq \+= 1;\s*saveState\(\);\s*refreshDisk\(true\);\s*renderAll\(\);/);
   // Review landing tab surfaces SR-01..SR-14 summary card
   assert.match(appSource, /id="srChecklistSummaryCard"/);
-  assert.match(appSource, /Senior Review Checklist \(SR-01–SR-/);
+  assert.match(appSource, /id="srChecklistSummaryCard"[^`]*\$\{srDone\} of \$\{srItems\.length\} review checks recorded/);
 });
 
 function extractConst(source, name) {

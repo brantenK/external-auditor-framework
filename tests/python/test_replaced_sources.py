@@ -41,12 +41,12 @@ def bring_in(child, kind, text, **options):
     return engine.stage_import(child.name, f"{kind}.csv", kind=kind, period="FY2026", currency="", csv_text=text, commit=True, **options)
 
 
-def choose(child, reason=""):
+def choose(child, reason="", version=None):
     batches = "+".join(item["batchId"] for item in engine.imported_files(child) if item["kind"] == "gl")
     rows = [{"reference": line["reference"], "amount": str(line["debit"]), "date": line["date"], "description": "5300", "sourceRow": line["sourceKey"]}
             for line in engine.imported_gl_lines(child) if line["accountCode"] == "5300"]
     return engine.select_sample({"folder": child.name, "section": "750", "paper": "750.4", "approvedMethod": "full_population", "population": rows,
-                                 "save": True, "populationVersion": f"Ledger {batches}", "replacementReason": reason}, final=True)
+                                 "save": True, "populationVersion": f"Ledger {batches}" if version is None else version, "replacementReason": reason}, final=True)
 
 
 def coverage(child):
@@ -84,6 +84,108 @@ def test_an_account_split_over_two_lead_sheets_is_compared_as_a_whole(folder):
     assert len(about(folder, "trial balance was replaced")) == 2
     split(40, 25)
     assert not about(folder, "trial balance was replaced")
+
+
+ACCOUNTS = {"1100": "430", "1150": "430", "2000": "630", "2100": "630", "4000": "700", "4100": "700"}
+
+
+@pytest.mark.parametrize("credits_positive", [False, True])
+@pytest.mark.parametrize("flipped", ["1100", "2000", "4000"])
+def test_a_balance_that_changes_side_is_seen(folder, credits_positive, flipped):
+    before = {"1100": 100, "1150": 40, "2000": -100, "2100": -30, "4000": -100, "4100": -20}
+    after = {**before, flipped: -before[flipped]}
+
+    def table(balances):
+        balances = {**balances, "3000": -sum(balances.values())}
+        return "accountCode,accountName,debit,credit\n" + "".join(
+            f"{code},Account {code},{max(value, 0)},{max(-value, 0)}\n" for code, value in balances.items())
+
+    path = folder / "engagement.json"
+
+    def fill(balances):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["sections"] = [{"code": section, "name": section, "scoped": True, "assertions": [], "procedures": [], "leadSheet": {"accounts": [
+            {"code": code, "cy": -balances[code] if credits_positive and section != "430" else balances[code]}
+            for code in balances if ACCOUNTS[code] == section]}} for section in ("430", "630", "700")]
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+    bring_in(folder, "tb", table(before), replace=True, replace_reason="First full trial balance")
+    fill(before)
+    assert not about(folder, "trial balance was replaced")
+    bring_in(folder, "tb", table(after), replace=True, replace_reason="Corrected by the client")
+    [reason] = about(folder, "trial balance was replaced")
+    assert reason.startswith(f"{ACCOUNTS[flipped]}:") and flipped in reason
+    [effect] = engine.read_engagement(folder)["replacedSourceEffects"]["leadSheets"]
+    assert effect["sign"] == (-1 if credits_positive and flipped != "1100" else 1)
+    fill(after)
+    assert not about(folder, "trial balance was replaced")
+
+
+GROWN = LINES + "2026-04-01,P3,5300,Repairs,c,15,0\n2026-04-01,P3,1000,Bank,c,0,15\n"
+TURNED = LINES.replace("P1,5300,Repairs,a,30,0", "P1,5300,Repairs,a,0,30").replace("P1,1000,Bank,a,0,30", "P1,1000,Bank,a,30,0")
+
+
+@pytest.mark.parametrize("ledger", [GROWN, TURNED])
+@pytest.mark.parametrize("designs_kept", [True, False])
+def test_a_sample_that_names_no_ledger_is_not_taken_as_current(folder, ledger, designs_kept):
+    choose(folder, version="")  # as the command line and older versions of the screens send it
+    designs = folder / "03_Sampling" / "selection-manifests.json"
+    if not designs_kept:
+        designs.write_text(json.dumps([{key: value for key, value in row.items() if key != "ledgerBatches"}
+                                       for row in json.loads(designs.read_text(encoding="utf-8"))]), encoding="utf-8")
+    bring_in(folder, "gl", ledger, replace=True, replace_reason="Corrected by the client")
+    assert len(about(folder, "ledger it was chosen from")) == 2
+    choose(folder, "The ledger was replaced", version="")
+    assert not about(folder, "ledger it was chosen from")
+
+
+def test_a_document_with_another_amount_does_not_agree(folder):
+    choose(folder)
+    path = folder / "engagement.json"
+
+    def record(amount):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        first = engine.read_engagement(folder)["samples"][0]
+        data["sections"][0]["leadSheet"]["testingRows"] = {first["sampleId"]: {
+            "sampleId": first["sampleId"], "section": "750", "paper": "750.4", "result": "Verified", "evidenceRef": "EV-1", "doc": {"amount": amount}}}
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+    record("29.00")
+    assert len(about(folder, "shows a different amount")) == 1
+    record("30.00")
+    assert not about(folder, "shows a different amount")
+
+
+def test_a_check_result_counts_only_for_the_papers_it_looked_at(folder):
+    ref = engine.run_review_checks(folder.name)["cast"]["checkRef"]
+    output = engine.check_output(folder, ref)
+    engine._require_current_check(output, engine.read_engagement(folder))
+    path = folder / "engagement.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["sections"][0]["leadSheet"]["accounts"][0]["cy"] = 51
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with mock.patch.object(engine, "require_clear"), pytest.raises(ValueError, match="changed after this check was run"):
+        engine.apply_review(folder, engine.read_engagement(folder), {
+            "id": "CMD-check-0001", "action": "check", "item": "SR-03", "result": "Passed", "checkRef": ref, "reference": "Looked at it", "actor": "Sipho Senior"},
+            "reviewer", "Meeting note")
+
+
+def test_a_check_that_found_problems_is_not_a_pass(folder):
+    ref = engine.run_review_checks(folder.name)["cast"]["checkRef"]
+    output = engine.check_output(folder, ref)
+    output.write_text(json.dumps({**json.loads(output.read_text(encoding="utf-8")), "ok": False}), encoding="utf-8")
+    with pytest.raises(ValueError, match="found problems"):
+        engine._require_current_check(output, engine.read_engagement(folder))
+
+
+def test_last_years_figures_are_only_replaced_by_the_same_year(folder):
+    prior = lambda period, text, **options: engine.stage_import(  # noqa: E731
+        folder.name, "py.csv", kind="py", period=period, currency="", csv_text=text, commit=True, **options)
+    prior("FY2025", TB)
+    with pytest.raises(engine.EngineError, match="for FY2024 and the one on file is for FY2025"):
+        prior("FY2024", TB.replace("50", "40"), replace=True, replace_reason="Corrected")
+    assert [item["period"] for item in engine.imported_files(folder) if item["kind"] == "py"] == ["FY2025"]
+    prior("FY2025", TB.replace("50", "45"), replace=True, replace_reason="Corrected")
 
 
 def test_a_sample_from_a_replaced_ledger_has_to_be_chosen_again(folder):
@@ -164,6 +266,14 @@ def test_a_stray_cell_in_the_last_corner_of_the_sheet_does_not_hang_the_app(fold
     started = time.monotonic()
     assert read(path)["rowCount"] == 2
     assert time.monotonic() - started < 30
+
+
+def test_a_figure_far_below_the_table_is_refused_without_filling_the_gap(folder, tmp_path):
+    read.folder = folder.name
+    path = tmp_path / "sparse.xlsx"
+    workbook(path, [*GOOD, '<row r="1048576"><c r="A1048576"><v>5</v></c></row>'])
+    with pytest.raises(engine.EngineError, match="below row 400,000"):
+        read(path)
 
 
 def test_entities_that_multiply_are_refused(folder, tmp_path):

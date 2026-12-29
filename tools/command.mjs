@@ -332,6 +332,19 @@ export function summaries(model) {
   return [...model.engagements.values()];
 }
 
+/**
+ * The same record without its ledger lines, which can be most of a large file. The key says which lines
+ * they are, so a screen that already holds them doesn't have to read them again.
+ */
+export function withoutLedger(engagement, heldKey = null) {
+  const lines = engagement?.glLines;
+  if (!Array.isArray(lines) || !lines.length) return engagement;
+  const ledgerKey = createHash("sha256").update(JSON.stringify(lines)).digest("hex").slice(0, 24);
+  if (heldKey !== null && heldKey !== ledgerKey) return { ...engagement, ledgerKey };
+  const { glLines: _held, ...rest } = engagement;
+  return { ...rest, ledgerKey, ledgerHeld: true };
+}
+
 /** Shapes every read payload must carry. */
 export function stamp(model) {
   return { rev: revisionOf(model), syncedAt: model.syncedAt, sourcePath: model.sourcePath };

@@ -39,7 +39,7 @@ const FUNCTIONS = [
   "wpHasCaptured", "wpSampleLedgerRow", "wpGlLedgerRow", "wpRowKeys", "wpClassLetter", "wpClassAccountCodes",
   "wpSyncExpenseClasses", "wpClassGlLines", "wpClassStatus", "wpPerformanceMateriality",
   "wpLedgerForAccount", "wpCompletenessTb",
-  "renderWpAnalytical", "renderWpCompleteness", "renderWpOccurrence", "wpScheduleHtml", "renderWpConclusion",
+  "yearLabel", "renderWpAnalytical", "renderWpCompleteness", "renderWpOccurrence", "wpScheduleHtml", "renderWpConclusion",
 ];
 
 function load() {

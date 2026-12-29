@@ -19,6 +19,9 @@ _SPACED = re.compile(rf"\d{{1,3}}(?:{_SPACE}\d{{3}})+")
 # Allows 1,234,567 and the lakh grouping 12,34,567.
 _COMMA_GROUPED = re.compile(r"\d{1,3}(?:,\d{2,3})*,\d{3}")
 _POINT_GROUPED = re.compile(r"\d{1,3}(?:\.\d{3})+")
+# The usual way an amount is exported. It reads one way only, and a ledger holds tens of thousands of them.
+_PLAIN = re.compile(r"[0-9]+\.[0-9]{1,2}")
+_WHOLE = re.compile(r"[0-9]+")
 
 
 class AmbiguousAmount(ValueError):
@@ -38,6 +41,8 @@ def amount_style(value) -> str | None:
     """Classify written text: POINT, COMMA, "ambiguous", "invalid", or None when no separator decides it."""
     if value is None or isinstance(value, (int, float, Decimal)):
         return None
+    if isinstance(value, str) and _PLAIN.fullmatch(value):
+        return POINT
     body, _ = _split(value)
     body = body.lstrip("+-")
     if not body or re.fullmatch(r"\d+", body) or _SPACED.fullmatch(body):
@@ -80,6 +85,8 @@ def parse_amount(value, amount_format: str | None = None) -> Decimal:
     """
     if isinstance(value, bool):
         raise ValueError("not an amount")
+    if isinstance(value, str) and (_WHOLE.fullmatch(value) or (amount_format != COMMA and _PLAIN.fullmatch(value))):
+        return Decimal(value)
     body, negative = _split(value)
     if body in {"", "-"}:
         return Decimal(0)

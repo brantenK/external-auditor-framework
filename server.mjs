@@ -31,6 +31,7 @@ import {
   runEngine,
   stamp,
   summaries,
+  withoutLedger,
   syncAll,
   withFileLock,
   writeAtomic,
@@ -467,7 +468,7 @@ async function route(req, res) {
     const model = readLive(PATHS.liveFile);
     return sendJson(res, 200, {
       ...stamp(model),
-      engagements: summaries(model),
+      engagements: url.searchParams.has("ledger") ? summaries(model).map((eng) => withoutLedger(eng)) : summaries(model),
       groups: model.groups,
       consolidations: [...model.consolidations],
       groupIssues: model.groupIssues,
@@ -602,8 +603,7 @@ async function route(req, res) {
         error: {
           code: "ENOTFOUND",
           message:
-            "No local IFRS for SMEs PDF was found. Place your own licensed copy at " +
-            `${file} to view it inside External Auditor Framework.`,
+            `Save your own copy of the IFRS for SMEs standard as ${file}, then press Look again to read it here.`,
           byoPath: file,
           officialLinks: {
             ifrsFoundation: "https://www.ifrs.org/issued-standards/ifrs-for-smes/",
@@ -839,7 +839,8 @@ async function route(req, res) {
     if (!meta) return fail(res, 404, "ENOTFOUND", "Engagement not found in the workspace.");
 
     if (rest === "" && req.method === "GET") {
-      return sendJson(res, 200, { ...stamp(model), engagement: fullEngagement(model, meta.id) });
+      return sendJson(res, 200, { ...stamp(model), engagement: url.searchParams.has("ledger")
+        ? withoutLedger(fullEngagement(model, meta.id), url.searchParams.get("ledger")) : fullEngagement(model, meta.id) });
     }
 
     if (rest === "/rollforward" && req.method === "POST") {
@@ -1312,6 +1313,16 @@ async function route(req, res) {
       if (!file) return fail(res, 404, "ENOTFOUND", "Evidence file not found.");
       const type = CONTENT_TYPES.get(path.extname(file).toLowerCase()) || "application/octet-stream";
       return streamFile(req, res, file, type);
+    }
+
+    // A copy of a document the app wrote. Records the engine keeps, such as the engagement itself, are not served.
+    if (rest.startsWith("/documents/") && req.method === "GET") {
+      const ref = decodeURIComponent(rest.slice("/documents/".length));
+      const allowed = /^0\d_[A-Za-z_]+\/[^\0]+\.(xlsx|docx|pdf|csv|md)$/i.test(ref) && !ref.split("/").includes("..");
+      const file = allowed && safeFile(path.join(PATHS.dataRoot, meta.folderName), encodeURIComponent(ref));
+      if (!file) return fail(res, 404, "ENOTFOUND", "That document is not in this client's folder.");
+      res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(file))}`);
+      return streamFile(req, res, file, CONTENT_TYPES.get(path.extname(file).toLowerCase()) || "application/octet-stream");
     }
 
     if (rest === "/export" && req.method === "POST") {

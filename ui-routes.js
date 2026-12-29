@@ -66,8 +66,8 @@
       defaultTab: "data",
       icon: "data",
       hub: [
-        { id: "data", label: "TB-to-GL" },
-        { id: "monthly", label: "Monthly" },
+        { id: "data", label: "Client records" },
+        { id: "monthly", label: "Month by month" },
       ],
     },
     {
@@ -76,7 +76,7 @@
       defaultTab: "setup",
       icon: "settings",
       hub: [
-        { id: "setup", label: "Engagement profile" },
+        { id: "setup", label: "Client and firm" },
         { id: "standards", label: "Standards library" },
       ],
     },
