@@ -595,7 +595,7 @@ def build_working_paper(
                 number, acct.get("name") or acct.get("accountName"), unadjusted, adjustments if adjustments is not None or template_mode else 0,
                 Formula("={Per trial balance}+{Journals}") if unadjusted is not None or template_mode else final,
                 tick("B^TB") if _agrees(unadjusted, tb_value) else "", py, tick("B^PYTB") if number in prior and _agrees(py, prior[number]) else "",
-                Formula("={Final CY}-{Prior year}"), Formula('=IF(N({Prior year})=0,"n/a",({Final CY}-{Prior year})/ABS({Prior year}))'),
+                Formula("={Final CY}-{Prior year}"), Formula('=IF(N({Prior year})=0,"n/a",({Final CY}-{Prior year})/{Prior year})'),
                 Link("Ledger tie-out", "Ledger tie-out") if has_ledger else "", "; ".join(filter(None, notes)),
             ])
         used.add("^")
@@ -605,7 +605,7 @@ def build_working_paper(
             Column("Movement", "money", total=True), Column("Movement %", "percent"), Column("Ref"), Column("Notes", span=2),
         ], body, total="Total lead sheet", totals={
             "CY tick": Tick("^"), "PY tick": Tick("^"),
-            "Movement %": Formula('=IF(N({Prior year})=0,"n/a",({Final CY}-{Prior year})/ABS({Prior year}))')})
+            "Movement %": Formula('=IF(N({Prior year})=0,"n/a",({Final CY}-{Prior year})/{Prior year})')})
         lead_total = placed["total"]
         if untied:
             sheet.note(f"Not agreed to the trial balance: {', '.join(untied)}. Resolve before relying on this lead sheet.", warn=True)

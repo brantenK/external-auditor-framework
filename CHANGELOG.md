@@ -40,6 +40,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **A save that could hang:** now and then, filling the lead sheets or saving a large file on a Mac waited for minutes and then failed. The app now hands large work to the engine in a way that macOS can't stall.
 
 ### Fixed (working papers)
+- **A question about two versions that nobody made:** when the app read the file at the moment it saved, and you typed in the same cell again, it could say the file was changed in two places. It now waits for its own save before it compares.
+- **The direction of income:** the movement % on lead sheets showed more income as a fall, because income is held as a credit. More income now shows as a rise. The sales analysis also shows the movement % of the whole year.
+- **Words that were cut off:** the forms for sales tests, cut-off, number sequence and tax reconciliation show the whole text, and the sales tests keep the item in view while you scroll sideways.
 - **Tax periods in order:** the turnover reconciliation lists the two-month periods from the first month of the client's year.
 - **A February year-end:** the paper for expenses could not be exported for a year ending on 28 February in a leap year, and a few checks started the year on 29 February or 2 March. The year now starts on 1 March, and the next year of a February year-end ends on the last day of February.
 - **An invoice that differs from the ledger:** section 5 of the Excel paper could show its amount with VAT beside a ledger amount without. It now shows the amount before VAT, so the variance is the real one. The class schedules also show the invoice's description, the ledger amount including tax and the tax recalculation, as on screen.

@@ -1068,7 +1068,7 @@ def fixed_papers(code: str, lead: dict, eng: dict, context: dict, section: dict 
             cy, py = to_float(row.get("cy"), 0.0), to_float(row.get("py"), 0.0)
             number = number_of(row)
             body.append([number, row.get("name") or row.get("accountName"), cy, py, Formula("={Current year}-{Prior year}"),
-                         Formula('=IF({Prior year}=0,"n/a",({Current year}-{Prior year})/ABS({Prior year}))'),
+                         Formula('=IF({Prior year}=0,"n/a",({Current year}-{Prior year})/{Prior year})'),
                          "PM not set" if not pm else "Yes" if abs(cy - py) > pm else "No", Edit(comments.get(number), ["lead", "commentary", number])])
         paper("analytical", "Analytical review", "Compare each account with last year and explain movements above performance materiality.", [
             Table("CURRENT AGAINST PRIOR YEAR", [
@@ -1176,8 +1176,8 @@ def fixed_papers(code: str, lead: dict, eng: dict, context: dict, section: dict 
             Table("SALES BY MONTH", [Column("Month", width=16), Column("Current year", "money", total=True), Column("Prior year", "money", total=True),
                                      Column("Movement", "money", total=True), Column("Movement %", "percent"), Column("Explanation", width=46)],
                   [type(row)([row[0], row[1], row[2], Formula("={Current year}-{Prior year}"),
-                    Formula('=IF(N({Prior year})=0,"n/a",({Current year}-{Prior year})/ABS({Prior year}))'), row[3]]) for row in sales],
-                  total="Total", spare=not filled_in(sales))], against_lead_sheet(sales, 1))
+                    Formula('=IF(N({Prior year})=0,"n/a",({Current year}-{Prior year})/{Prior year})'), row[3]]) for row in sales],
+                  total="Total", totals={"Movement %": Formula('=IF(N({Prior year})=0,"n/a",({Current year}-{Prior year})/{Prior year})')}, spare=not filled_in(sales))], against_lead_sheet(sales, 1))
     margin = _by_period(fields, "gp", months, ("turnover", "cost", "note"))
     journals = [field_cell("gp.journals.turnover", "money"), field_cell("gp.journals.cost", "money"), field_cell("gp.journals.note")]
     if recorded(journals) or live:
@@ -1185,7 +1185,7 @@ def fixed_papers(code: str, lead: dict, eng: dict, context: dict, section: dict 
     paper("gross_profit", "Gross profit analysis", "Recalculate the gross margin by month and investigate unusual months.", [
         Table("GROSS PROFIT BY MONTH", [Column("Month", width=16), Column("Turnover", "money", total=True), Column("Cost of sales", "money", total=True),
                                         Column("Gross profit", "money", total=True), Column("Margin", "percent"), Column("Comment", width=46)],
-              [type(row)([row[0], row[1], row[2], Formula("={Turnover}-{Cost of sales}"),
+              [type(row)([row[0], row[1], row[2], Formula("={Turnover}-{Cost of sales}"), None if row[0] == "Journals" else
                 Formula('=IF(N({Turnover})=0,"n/a",({Turnover}-{Cost of sales})/ABS({Turnover}))'), row[3]]) for row in margin],
               total="Total", totals={"Margin": Formula('=IF({Turnover}=0,"n/a",({Turnover}-{Cost of sales})/ABS({Turnover}))')}, spare=not filled_in(margin))], against_lead_sheet(margin, 1))
     for kind, word in (("invoice", "Sales invoice"), ("credit", "Credit note")):

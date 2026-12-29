@@ -7,7 +7,9 @@ export const { TB, PRIOR_TB, GL } = books((code) => (/^[45]/.test(code) ? null :
   : code === "3000" ? ["3000", "Share Capital"] : /^3/.test(code) ? ["3100", "Retained Earnings"] : ["1000", "Cash at Bank - Current Account"]));
 
 const lines = GL.trim().split("\n").slice(1).map(cellsOf).map(([date, reference, account, , details, debit, credit]) => ({ date, reference, account, details, amount: Number(credit) - Number(debit) }));
-const revenue = lines.filter((line) => line.account.startsWith("4"));
+// Interest and dividends have a section of their own.
+const revenue = lines.filter((line) => /^4[0-2]/.test(line.account));
+const interest = lines.filter((line) => line.account === "4300" && !line.reference.startsWith("INV-DIV"));
 const cents = (value) => Math.round(value * 100) / 100;
 const say = (value) => Math.abs(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const total = (rows) => cents(rows.reduce((sum, line) => sum + line.amount, 0));
@@ -79,9 +81,8 @@ export function cutoffBefore(reference) {
     return { docDate: doc.date, deliveryDate: doc.deliveryDate, correctPeriod: late ? "N" : "Y", evidenceRef: "Delivery notes and bills of lading 2025",
       comments: late ? `Invoice ${doc.docNumber}. Shipped on 4 January 2026, so it is a 2026 sale. See EXC-0001 and journal AUD01.` : `Invoice ${doc.docNumber}. ${doc.deliveryNo} is signed in December.` };
   }
-  const other = { "FV-IP": ["2025-12-31", "Property valuation 31 December 2025", "The valuer's report is at 31 December 2025."], "INT-INC": ["2025-12-31", "Bank statements 2025", "Interest for December, on the December statement."],
-    "IC-INT": ["2025-12-31", "Loan agreements", "Interest for October to December, recalculated."], "CP-INT": ["2025-12-31", "Loan agreements", "Interest for October to December, recalculated."] };
-  const [date, evidenceRef, comments] = other[Object.keys(other).find((start) => reference.startsWith(start))];
+  if (!reference.startsWith("FV-IP")) throw new Error(`Nothing is written for the entry ${reference}.`);
+  const [date, evidenceRef, comments] = ["2025-12-31", "Property valuation 31 December 2025", "The valuer's report is at 31 December 2025."];
   return { docDate: date, deliveryDate: date, correctPeriod: "Y", evidenceRef, comments };
 }
 
@@ -100,11 +101,11 @@ export const CREDITS_AFTER = [
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const inMonth = (rows, at) => rows.filter((line) => Number(line.date.slice(5, 7)) === at + 1);
-const usual = named("INV-", "CRN", "INT-INC", "IC-INT", "CP-INT").filter((line) => !/^INV-(KEY|DIV)/.test(line.reference));
-const oneOff = { 7: "a gain of 6,500.00 on the old lathe", 8: "a dividend of 6,800.00", 10: "the special export order of 95,000.00 and scrap of 9,400.00", 11: "the property's rise in value of 35,000.00" };
+const usual = named("INV-", "CRN").filter((line) => !line.reference.startsWith("INV-KEY"));
+const oneOff = { 7: "a gain of 6,500.00 on the old lathe", 10: "the special export order of 95,000.00 and scrap of 9,400.00", 11: "the property's rise in value of 35,000.00" };
 /** Last year by month, from the client's 2024 sales report, and why each month moved. */
 export const PRIOR_MONTHS = (() => {
-  const all = 3048500, base = total(usual), values = MONTHS.map((_, at) => Math.round((total(inMonth(usual, at)) / base) * all));
+  const all = 3024000, base = total(usual), values = MONTHS.map((_, at) => Math.round((total(inMonth(usual, at)) / base) * all));
   values[11] += all - values.reduce((sum, value) => sum + value, 0);
   return Object.fromEntries(MONTHS.map((name, at) => {
     const rise = Math.round((total(inMonth(revenue, at)) / values[at] - 1) * 1000) / 10;
@@ -113,9 +114,9 @@ export const PRIOR_MONTHS = (() => {
   }));
 })();
 export const MARGIN = {
-  June: "Aerospace alloy of 120,000.00 was bought in June for stock and for the November export order. Without it the margin is 41.8%. What was left is in the year-end count.",
-  November: "The export order of 95,000.00 used alloy that was expensed in June. Without the order and the scrap the margin is 41.0%.",
-  December: "Includes the property's rise in value of 35,000.00 and the year-end stock increase of 47,500.00. Without them the margin is 42.0%.",
+  June: "Aerospace alloy of 120,000.00 was bought in June for stock and for the November export order. Without it the margin is 41.0%. What was left is in the year-end count.",
+  November: "The export order of 95,000.00 used alloy that was expensed in June. Without the order and the scrap the margin is 40.8%.",
+  December: "Includes the property's rise in value of 35,000.00 and the year-end stock increase of 47,500.00. Without them the margin is 41.2%.",
 };
 /** The one correction the client made, outside the ledger that was brought in. */
 export const JOURNAL = { amount: 53760, debit: "4020 Revenue - Export Widget Sales", credit: "1000 Cash at Bank - Current Account", evidence: "Adjusted trial balance 2025",
@@ -127,12 +128,12 @@ export const TOTAL = total(revenue);
 export const RETURNS = Object.fromEntries([0, 2, 4, 6, 8, 10].map((at) => {
   const both = (...starts) => total(named(...starts).filter((line) => [at + 1, at + 2].includes(Number(line.date.slice(5, 7)))));
   const standard = cents(both("INV-DOM", "INV-SVC", "OI-SCRAP", "CRN") + (at === 6 ? 14000 : 0));
-  return [`${MONTHS[at]}/${MONTHS[at + 1]}`, { sales: cents(standard + both("INV-EXP", "INV-KEY")), exempt: both("INT-INC", "IC-INT", "CP-INT"), outputVat: vat(standard), tick: "Return and payment seen" }];
+  return [`${MONTHS[at]}/${MONTHS[at + 1]}`, { sales: cents(standard + both("INV-EXP", "INV-KEY")), exempt: total(interest.filter((line) => [at + 1, at + 2].includes(Number(line.date.slice(5, 7))))), outputVat: vat(standard), tick: "Return and payment seen" }];
 }));
 export const RECONCILING = [
   { item: "Export declared in December, shipped in January 2026", amount: 53760, treatment: "Timing difference", ref: "Delivery notes and bills of lading 2025" },
   { item: "Rise in value of the investment property, not a supply", amount: -35000, treatment: "Other income / recoveries", ref: "Property valuation 31 December 2025" },
-  { item: "Dividend received, not a supply", amount: -6800, treatment: "Other income / recoveries", ref: "Bank statements 2025" },
+  { item: "Interest, exempt and shown in investment income (IS-60)", amount: 21600, treatment: "Exempt / zero-rated supply", ref: "Bank statements 2025" },
   { item: "Gain on the old lathe, declared at its price instead", amount: -6500, treatment: "Proceeds on asset disposal", ref: "Fixed asset register 2025" },
   { item: "Price of the old lathe, declared for VAT", amount: 14000, treatment: "Proceeds on asset disposal", ref: "Fixed asset register 2025" },
 ];
@@ -143,25 +144,25 @@ export const SEQUENCE = {
 };
 export const VOIDED = { condition: "Void", docNo: String(VOID), date: "2025-06-20", details: "Cancelled before it was sent", explanation: `Wrong customer. The cancelled copy is on file, and ${VOID + 1} replaced it.` };
 
-export const RISK = { response: "Agree every large sale and a sample of the rest to a signed delivery note, the order and the price list. Test all December and January sales for the right year" };
+export const RISK = { description: "Sales recorded before the goods are delivered, or that never happened, to show higher revenue", response: "Agree every large sale and a sample of the rest to a signed delivery note, the order and the price list. Test all December and January sales for the right year" };
 
 export function procedures(sales, credits) {
   const value = (list) => say(list.reduce((sum, reference) => sum + revenue.find((line) => line.reference === reference).amount, 0));
   return {
-    L1: ["Agreed all six accounts to the trial balance and the ledger, one at a time. No differences. Last year's column agreed to the signed 2024 financial statements.", "Prior year signed financial statements 2024"],
-    L2: ["Compared the six accounts and all twelve months with last year. After the correction revenue rose 10.3%. The reasons are on the Sales analysis sheet and each was agreed to a document.", "Monthly sales report 2024"],
-    L3: ["Added the lead sheet, the monthly totals and the ledger listing down and across. All come to 3,417,270.00, and to 3,363,510.00 after journal AUD01.", "Client documents"],
+    L1: ["Agreed all five accounts to the trial balance and the ledger, one at a time. No differences. Last year's column agreed to the signed 2024 financial statements.", "Prior year signed financial statements 2024"],
+    L2: ["Compared the five accounts and all twelve months with last year. After the correction revenue rose 10.3%. The reasons are on the Sales analysis sheet and each was agreed to a document.", "Monthly sales report 2024"],
+    L3: ["Added the lead sheet, the monthly totals and the ledger listing down and across. All come to 3,388,870.00, and to 3,335,110.00 after journal AUD01.", "Client documents"],
     O1: [`Chose ${sales.length} sales worth ${value(sales)} from 37 entries on the three sales accounts: every one of 51,000 or more, and others by value. Agreed each to its invoice, a signed delivery note, bill of lading or job card, and the order or contract.`, "Delivery notes and bills of lading 2025"],
     O2: ["Agreed quantities, prices and discounts to the order and the 2025 price list, added each invoice, recalculated VAT and traced it to the receivables ledger. One invoice has a discount of 1,200.00 that the ledger leaves out (EXC-0002).", "Customer orders and price list 2025"],
     O3: ["Every sale chosen has signed proof of delivery or service. None is recorded as unsupported.", "Delivery notes and bills of lading 2025"],
     C4: [`Followed invoices 2201 to ${LAST} and credit notes CN-301 to CN-312 from last year's last numbers. One invoice, ${VOID}, was cancelled and the copy is on file. None is missing or used twice.`, "Sales invoices 2025"],
-    C5: ["Agreed the six VAT returns to revenue. They declare 19,460.00 more, made up of five items that are each explained. Nothing is left unexplained.", "VAT returns 2025"],
+    C5: ["Agreed the six VAT returns to revenue. They declare 47,860.00 more, made up of five items that are each explained. Nothing is left unexplained.", "VAT returns 2025"],
     A6: ["Added the sales and gross profit sheets by month and agreed both to the ledger. Every month's movement is explained on the sheet.", "Monthly sales report 2024"],
     A7: ["Recalculated the margin by month. June, November and December are unusual, and each is explained by a purchase, an order or a year-end entry that was agreed to its document.", "Purchase invoices and stock count 2025"],
-    CO8: ["Agreed all seven income entries of December and the first three invoices of January to delivery. One export of 53,760.00 left on 4 January 2026 and is a 2026 sale (EXC-0001). The client corrected it. No other error was found.", "Delivery notes and bills of lading 2025"],
+    CO8: ["Agreed all four income entries of December and the first three invoices of January to delivery. One export of 53,760.00 left on 4 January 2026 and is a 2026 sale (EXC-0001). The client corrected it. No other error was found.", "Delivery notes and bills of lading 2025"],
     CO9: [`Agreed ${credits.length} credit notes of the year, and both credit notes of January 2026 to the invoice each one credits. One of 2,150.00 credits a December sale. It is below clearly trivial.`, JANUARY],
     CL10: ["Read what each sale was for. Goods, service and export sales are in their own accounts, and returns are shown as a deduction from revenue.", "Sales invoices 2025"],
-    CL11: ["Interest, the dividend, scrap, the lathe and the property's rise in value are in other income and not in sales. The client sells nothing as an agent.", "Bank statements 2025"],
+    CL11: ["Scrap, the lathe and the property's rise in value are in other income and not in sales. Interest and dividends have their own section, IS-60. The client sells nothing as an agent.", "Bank statements 2025"],
     "P&D12": ["Agreed the lead sheet total and each kind of revenue to the statement of comprehensive income and note 12.", "Draft financial statements 2025"],
     "P&D13": ["Read the revenue policy against the contracts. Goods are recorded on delivery and service monthly. No customer had paid for work still to be done at year end.", "Service contracts and job cards 2025"],
   };
@@ -169,7 +170,7 @@ export function procedures(sales, credits) {
 
 export const SHEET_CONCLUSIONS = {
   sales_analysis: "Monthly sales agree to the ledger and the lead sheet. Each month's movement is explained by the price rise, volume or an item that was agreed to its document.",
-  gross_profit: "The margin for the year is 40.5% after the correction, against 42.4% last year. Without the November export order and the alloy bought for it the margin is 42.5%, in line with last year. The three unusual months are explained, and nothing points to sales that are missing or made up.",
+  gross_profit: "The margin for the year is 40.0% after the correction, against 41.9% last year. Without the November export order and the alloy bought for it the margin is 42.0%, in line with last year. The three unusual months are explained, and nothing points to sales that are missing or made up.",
   invoice_sequence: "Every invoice number is accounted for. The one that was cancelled is on file.",
   invoice_cutoff: "One December export of 53,760.00 belongs to 2026. The client corrected it with journal AUD01. All other entries tested are in the right year.",
   credit_sequence: "Every credit note number is accounted for.",
@@ -178,6 +179,6 @@ export const SHEET_CONCLUSIONS = {
   credit_testing: "The credit notes tested were approved, had a good reason and credit a real invoice of the same year.",
   turnover_recon: "Revenue agrees to the VAT returns after five items, all explained. The client will correct the export in its next return.",
 };
-export const CONCLUSION = "Revenue and other income of 3,363,510.00 are fairly stated in all material respects. The work found one sale in the wrong year. An export of 53,760.00 was shipped on 4 January 2026 but recorded in December. "
+export const CONCLUSION = "Revenue and other income of 3,335,110.00 are fairly stated in all material respects. The work found one sale in the wrong year. An export of 53,760.00 was shipped on 4 January 2026 but recorded in December. "
   + "It is above performance materiality of 51,000, so every other December and January sale was tested. The client corrected it with journal AUD01. "
   + "Two smaller errors, a discount of 1,200.00 and a credit note of 2,150.00, are below clearly trivial. No sale was found without proof of delivery.";

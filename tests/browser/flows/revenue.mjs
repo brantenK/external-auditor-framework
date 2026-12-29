@@ -9,7 +9,7 @@ import { CONCLUSION, CREDITS_AFTER, CREDITS_BEFORE, DOCUMENTS, EXCEPTIONS, GL, I
 import { file, screens } from "../small-client.mjs";
 import { wholeFile } from "../whole-file.mjs";
 
-const SALES = 20, CREDITS = 5;
+const LARGE = 16, SALES = 20, CREDITS = 5;
 
 export default async function revenue() {
   const app = await startApp();
@@ -120,6 +120,7 @@ export default async function revenue() {
     });
     await step("plan the audit", async () => {
       await plan("Client documents", 2025);
+      await page.locator('[data-risk="0"][data-risk-field="description"]').fill(RISK.description);
       await page.locator('[data-risk="0"][data-risk-field="response"]').fill(RISK.response);
       await saved();
     });
@@ -153,11 +154,11 @@ export default async function revenue() {
         await saved();
       }
     });
-    await step("choose the sales", () => choose("700.70", ["4000", "4010", "4020"], "credit", "monetary_unit", SALES));
+    await step("choose the sales", () => choose("700.70", ["4000", "4010", "4020"], "credit", "monetary_unit", SALES - LARGE));
     await step("test each sale", async () => {
       const count = await testItems("invoice", saleFor);
       if (count !== SALES) throw new Error(`${count} sales are listed, not ${SALES}.`);
-      const large = chosen.invoice.filter((reference) => saleFor(reference).doc.excl >= 49800).length; // The one with a discount is 51,000 or more in the ledger.
+      const large = LARGE;
       for (const [name, value] of Object.entries({ first: "2201", last: "2239", count: "37", material: String(large), basis: String(37 - large), sample: String(SALES - large), nth: "Chosen by value, not every nth" })) await field(`tst.invoice_testing.${name}`, value);
       await saved();
       const heads = await page.$$eval(".wp750-testing-wrap thead tr:last-child th", (els) => els.map((el) => el.textContent.trim()));
@@ -176,7 +177,7 @@ export default async function revenue() {
       await saved();
       await tall("credit notes tested", 1000, 1900);
     });
-    await step("invoice cut-off", () => cutoff("invoice", 7, cutoffBefore, INVOICES_AFTER));
+    await step("invoice cut-off", () => cutoff("invoice", 4, cutoffBefore, INVOICES_AFTER));
     await step("credit note cut-off", () => cutoff("credit", 1, () => CREDITS_BEFORE, CREDITS_AFTER));
     await step("the client's correction", async () => {
       await nav("review"); await hub("exceptions");
@@ -280,7 +281,7 @@ export default async function revenue() {
       const { engagement: kept } = await (await page.request.get(new URL(`/api/engagements/${encodeURIComponent(listed.engagements[0].id)}`, app.url).href)).json();
       if (kept.samples.length !== SALES + CREDITS) throw new Error(`${kept.samples.length} items were kept.`);
       const total = kept.sections.find((one) => one.code === "700").leadSheet.totalCy;
-      if (Math.abs(Math.abs(total) - 3363510) > 0.005) throw new Error(`Revenue is ${total} after the correction, not 3,363,510.`);
+      if (Math.abs(Math.abs(total) - 3335110) > 0.005) throw new Error(`Revenue is ${total} after the correction, not 3,335,110.`);
       fs.writeFileSync(path.join(ui.dir, "client-file.json"), JSON.stringify(kept));
     });
   } finally {

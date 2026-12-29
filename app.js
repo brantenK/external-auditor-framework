@@ -277,7 +277,7 @@ let groupActorName = '';
       return null;
     }
     lastServerCommandError = "";
-    let rebase = [];
+    const rebase = [];
     const draft = ensureDraft(eng);
     // Clear the draft only on the command id the engine actually recorded.
     if (draft.sent && payload.commandId === draft.sent.id) {
@@ -301,8 +301,11 @@ let groupActorName = '';
     // More was typed while this was saving. What was just saved is the new starting point for it.
     rebase.forEach((key) => { draft.base[key] = clone(command.changes[key]); });
     await refreshDisk(true);
-    rebase = rebase.filter((key) => key in draft.changes);
-    rebase.forEach((key) => { draft.base[key] = clone(disk.get(eng.id)?.[key]); });
+    // The engine may have worked something out while saving, so its own copy is the better starting point, once it is here.
+    const kept = disk.get(eng.id);
+    if (kept?.lastAppCommand === payload.commandId) {
+      rebase.filter((key) => key in draft.changes).forEach((key) => { draft.base[key] = clone(kept[key]); });
+    }
     return payload;
   }
 
@@ -1285,11 +1288,15 @@ let groupActorName = '';
   }
 
   let refreshSeq = 0;
+  let refreshWaiters = [];
 
   async function serverRefresh(force) {
     if (!force && editingForm()) return;
     if (refreshing) {
-      refreshQueued ||= force;
+      if (!force) return;
+      // The one under way may have read the file before the change that asks for this one, so wait for the next.
+      refreshQueued = true;
+      await new Promise((resolve) => { refreshWaiters.push(resolve); });
       return;
     }
     refreshing = true;
@@ -1321,7 +1328,7 @@ let groupActorName = '';
       }
       for (const id of [...disk.keys()]) if (!ids.has(id)) disk.delete(id);
       const active = getActiveEngagement();
-      const targetId = active ? active.id : "";
+      const targetId = state.activeEngagementId;
       if (active && disk.has(active.id)) {
         const held = disk.get(active.id);
         const heldKey = held?.glLines ? held.ledgerKey : "";
@@ -1367,7 +1374,9 @@ let groupActorName = '';
       updateSyncPill();
       if (refreshQueued) {
         refreshQueued = false;
-        refreshDisk(true);
+        const waiters = refreshWaiters;
+        refreshWaiters = [];
+        serverRefresh(true).finally(() => waiters.forEach((resolve) => resolve()));
       }
     }
   }
@@ -7631,7 +7640,8 @@ let groupActorName = '';
                 const unadj = a.unadjusted !== undefined && a.unadjusted !== null && a.unadjusted !== "" ? a.unadjusted : wpNum(a.cy) - wpNum(a.adjustments);
                 const fin = a.final !== undefined && a.final !== null && a.final !== "" ? a.final : a.cy;
                 const variance = a.variance !== undefined && a.variance !== null && a.variance !== "" ? a.variance : wpNum(a.cy) - wpNum(a.py);
-                const pct = a.variancePct !== undefined && a.variancePct !== null && a.variancePct !== "" ? wpPct(a.variancePct) : (wpNum(a.py) ? wpPct((wpNum(variance) / Math.abs(wpNum(a.py))) * 100) : "&ndash;");
+                // Income is held as a credit, so its movement is divided by last year with its sign: more income is a rise.
+                const pct = wpNum(a.py) ? wpPct((wpNum(variance) / wpNum(a.py)) * 100) : "&ndash;";
                 return `<tr><td class="wp750-mono">${esc(a.code || a.accountCode || a.account || a.acct || "")}</td><td>${esc(a.name || a.accountName || a.description || a.label || "")}</td><td class="num">${wpMoney(unadj)}</td><td class="num">${wpMoney(a.adjustments == null || a.adjustments === "" ? 0 : a.adjustments)}</td><td class="num">${wpMoney(fin)}</td><td class="num">${wpMoney(a.py)}</td><td class="num">${wpMoney(variance)}</td><td class="num">${pct}</td><td class="num">${wpTick("TB", leadLabel)}</td></tr>`;
               })
               .join("")}
@@ -8592,7 +8602,7 @@ let groupActorName = '';
               .map((a) => {
                 const move = wpNum(a.cy) - wpNum(a.py);
                 const abovePm = pmKnown && Math.abs(move) > pm;
-                return `<tr${abovePm ? ' class="wp750-attention"' : ""}><td class="wp750-mono">${esc(a.code)}</td><td>${esc(a.name)}</td>${oneBranch ? "" : `<td>${esc(a.branch || "")}</td>`}<td class="num">${wpMoney(a.cy)}</td><td class="num">${wpMoney(a.py)}</td><td class="num">${wpMoney(move)}</td><td class="num">${wpNum(a.py) ? ((move / Math.abs(wpNum(a.py))) * 100).toFixed(1) + "%" : "n/a"}</td><td>${abovePm ? "Yes" : "No"}</td><td><textarea class="wp750-input wp-grow" rows="1" data-wp-commentary="${esc(a.code)}" placeholder="commentary" aria-label="Commentary ${esc(a.code)}">${esc(commentary[a.code] || "")}</textarea></td></tr>`;
+                return `<tr${abovePm ? ' class="wp750-attention"' : ""}><td class="wp750-mono">${esc(a.code)}</td><td>${esc(a.name)}</td>${oneBranch ? "" : `<td>${esc(a.branch || "")}</td>`}<td class="num">${wpMoney(a.cy)}</td><td class="num">${wpMoney(a.py)}</td><td class="num">${wpMoney(move)}</td><td class="num">${wpNum(a.py) ? ((move / wpNum(a.py)) * 100).toFixed(1) + "%" : "n/a"}</td><td>${abovePm ? "Yes" : "No"}</td><td><textarea class="wp750-input wp-grow" rows="1" data-wp-commentary="${esc(a.code)}" placeholder="commentary" aria-label="Commentary ${esc(a.code)}">${esc(commentary[a.code] || "")}</textarea></td></tr>`;
               })
               .join("")}
           </tbody>
@@ -9589,7 +9599,7 @@ let groupActorName = '';
           "Monthly sales, current against prior year. The graph is not enough: every movement is explained. Must agree to the annual financial statements.")}
         <button type="button" class="btn btn-sm" data-wp-months="sales_analysis">Bring in the months from the ledger</button>
         <div class="table-scroll"><table class="wp750-table">
-          <thead><tr><th>Month</th><th class="num">${esc(yearLabel(eng))}</th><th class="num">${esc(yearLabel(eng, -1))}</th><th class="num">Movement</th><th class="num">Movement %</th><th>Explanation</th></tr></thead>
+          <thead><tr><th style="width:110px">Month</th><th class="num" style="width:120px">${esc(yearLabel(eng))}</th><th class="num" style="width:120px">${esc(yearLabel(eng, -1))}</th><th class="num" style="width:110px">Movement</th><th class="num" style="width:80px">Movement %</th><th>Explanation</th></tr></thead>
           <tbody>
             ${months
               .map((m) => {
@@ -9831,7 +9841,7 @@ let groupActorName = '';
     const rows = routed.rows;
     const unrouted = routed.unrouted;
     const summary = wpTestingSummary(block, rows);
-    const named = CAT.SALES_TESTS[credit ? "credit" : "invoice"].map(([name, words]) => [name, words.replace("{tax}", taxLabelFor(eng))]);
+    const named = CAT.SALES_TESTS[credit ? "credit" : "invoice"].map(([name, words]) => [name, words.replace("{tax}", /vat/i.test(taxLabelFor(eng)) ? "VAT" : taxLabelFor(eng))]);
     // Answers kept under the audit programme's own numbers, from before the tests had names, stay on the paper.
     const numbered = [...new Set(rows.flatMap((s, idx) => Object.entries(wpTestingRowState(block, s, idx).ticks).filter(([, value]) => value).map(([name]) => name)))]
       .filter((name) => !named.some(([one]) => one === name)).sort((a, b) => a.length - b.length || a.localeCompare(b));
@@ -9895,7 +9905,7 @@ let groupActorName = '';
                 const d = st.doc;
                 const verified = wpTestingRowVerified(s, st);
                 return `<tr data-wp-test-row="${esc(sid)}" class="${verified ? "" : "wp750-nodoc"}">
-                  <td class="wp750-mono">${esc(s.sampleId || sid)}</td>
+                  <td><span class="wp750-mono">${esc(s.sampleId || sid)}</span><div class="card-sub">${esc(sampleReferenceLabel(s))}</div></td>
                   <td>${esc(sampleStratumLabel(s))}</td>
                   <td class="wp750-mono">${esc(s.date || "—")}</td>
                   <td class="wp750-mono">${esc(sampleReferenceLabel(s))}</td>
@@ -9915,7 +9925,7 @@ let groupActorName = '';
                   <td><select class="wp750-input" data-wp-test-field="result" data-wp-sample="${esc(sid)}" aria-label="Result ${esc(sid)}">${resultOptions(st.result)}</select></td>
                   <td><input class="wp750-input wp750-wref" data-wp-test-field="exceptionRef" data-wp-sample="${esc(sid)}" value="${esc(st.exceptionRef)}" placeholder="EXC-..." aria-label="Exception reference ${esc(sid)}" /></td>
                   <td>
-                    <input class="wp750-input" data-wp-test-field="notes" data-wp-sample="${esc(sid)}" value="${esc(st.notes)}" placeholder="work done / notes" aria-label="Notes ${esc(sid)}" />
+                    <textarea class="wp750-input wp-grow" rows="1" data-wp-test-field="notes" data-wp-sample="${esc(sid)}" placeholder="work done / notes" aria-label="Notes ${esc(sid)}">${esc(st.notes)}</textarea>
                     ${["Alternative", "N/A"].includes(st.result) ? `
                       <input class="wp750-input" data-wp-test-field="alternativeReason" data-wp-sample="${esc(sid)}" placeholder="Alternative procedure and reason" aria-label="Alternative procedure and reason ${esc(sid)}" value="${esc(block.testingRows?.[sid]?.alternativeReason || "")}" />
                       <input class="wp750-input" data-wp-test-field="alternativeSupport" data-wp-sample="${esc(sid)}" placeholder="Alternative evidence reference" aria-label="Alternative evidence reference ${esc(sid)}" value="${esc(block.testingRows?.[sid]?.alternativeSupport || "")}" />
