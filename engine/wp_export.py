@@ -242,7 +242,7 @@ def _resolve_testing_rows(eng: dict, aliases: set[str], section: dict) -> list[d
         exception_ref = exception_ref or (", ".join(str(x) for x in excs) if isinstance(excs, list) else str(excs))
         agrees = doc_amount is not None and ledger_amount is not None and abs(doc_amount - ledger_amount) <= 0.005
         kind = doc.get("docType") or sample.get("docType") or ("invoice" if doc.get("invoiceNumber") else "")
-        doc_tick = (capture.get("docTick") if captured else work.get("tick")) or (document_tick(kind) if agrees else "")
+        doc_tick = (capture.get("docTick") if captured else work.get("tick")) or (document_tick(kind) if agrees and recorded(evidence_ref) and not exception_ref else "")
         source_row = str(sample.get("sourceRow") or "")
         in_ledger = source_row in ledger and ledger_amount is not None and abs(abs(ledger[source_row]) - abs(ledger_amount)) <= 0.005
         rows.append({

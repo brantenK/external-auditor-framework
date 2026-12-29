@@ -18,6 +18,7 @@ if str(ENGINE_DIR) not in sys.path:
 
 import audit_engine as ae  # noqa: E402
 import wp_export as wpe  # noqa: E402
+import wp_schedules as wps  # noqa: E402
 
 TB = """accountCode,accountName,debit,credit
 1100,Trade receivables,48210.55,
@@ -213,6 +214,33 @@ class CompletePaperTests(unittest.TestCase):
         main = self.export().worksheets[0]
         ticks = {ref: str(self.row(main, ref)[12] or "") for ref in ("O1", "A1", "G1", "C1")}
         self.assertEqual(ticks, {"O1": "VCINV", "A1": "AREV", "G1": "PDONE", "C1": ""})  # The part after ^ is printed small and raised.
+
+    def test_a_document_is_ticked_only_with_evidence_that_covers_the_amount(self) -> None:
+        def tick(row: dict, *others) -> list[str]:
+            table = wps._testing_table([{"ledgerAmount": 100.0, "result": "Agreed", **row}, *others])
+            return [cell.tick if isinstance(cell, wpe.Tick) else "" for line in table.rows for cell in [line[13]]][:max(1, len(row.get("documents") or []))]
+
+        invoice = {"docType": "Tax invoice", "docNumber": "INV-1", "excl": 100.0, "incl": 115.0}
+        held = {**invoice, "evidenceRef": "EV-1"}
+        half = {**held, "excl": 50.0, "incl": 57.5}
+        self.assertEqual(tick({"doc": held}), ["V^CINV"])
+        self.assertEqual(tick({"doc": invoice, "evidenceRef": "EV-1"}), ["V^CINV"])
+        self.assertEqual(tick({"ledgerAmount": -115.0, "doc": held}), ["V^CINV"])
+        self.assertEqual(tick({"documents": [half, half]}), ["V^CINV", "V^CINV"])
+        for untraced in ({"doc": invoice}, {"doc": {**held, "excl": 90.0, "incl": 90.0}}, {"doc": held, "exceptionRef": "EX-1"},
+                         {"doc": held, "ticks": {"6a": "N"}}, {"doc": {**held, "docType": "Proforma"}}, {"doc": held, "result": "Open"},
+                         {"doc": {**held, "splitSourceRef": "INV-9", "splitSourceTotal": 80.0, "splitAllocated": 100.0}}):
+            self.assertEqual(tick(untraced), [""], untraced)
+        for untraced in ([half, {**half, "evidenceRef": ""}], [half, {**half, "excl": 10.0, "incl": 11.5}]):
+            self.assertEqual(tick({"documents": untraced}), ["", ""], untraced)
+
+    def test_a_sample_document_is_ticked_only_with_an_evidence_reference(self) -> None:
+        eng = engagement()
+        document = {"docType": "Supplier invoice", "docNumber": "INV-3", "date": "2026-05-01", "excl": 300.0}
+        eng["samples"][2]["doc"] = document
+        self.assertIsNone(self.row(self.export(eng).worksheets[0], "S-03")[10])
+        document["evidenceRef"] = "EV-1"
+        self.assertEqual(str(self.row(self.export(eng).worksheets[0], "S-03")[10]), "VCINV")
 
     def test_every_tick_used_is_in_the_legend(self) -> None:
         book = self.export(context={"taxRate": 0.15})
