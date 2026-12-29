@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { evaluateAreaSchedule, sectionLib } from "../../tools/area-bridge.mjs";
+import { evaluateAreaSchedule, sectionLib, wpTemplates } from "../../tools/area-bridge.mjs";
 
 const SCHEDULES = sectionLib.AREAS.flatMap((area) => area.schedules);
 const CONTEXT = { currency: "ZAR", currencySymbol: "R", yearEnd: "2026-12-31" };
@@ -90,4 +90,15 @@ test("a completed register reads Recorded", () => {
     Party: "Sister Co", Relationship: "Common control", "Control basis": "100% holding", "Effective dates": "2020", Declaration: "D1", "Independent source": "CIPC",
   }]);
   assert.equal(status, "Recorded");
+});
+
+test("sales on the tax returns agree to revenue carried as a credit", () => {
+  const fields = { "vat.March/April.sales": "60000", "vat.May/June.sales": "30000", "vat.May/June.exempt": "10000" };
+  for (const totalCy of [-100000, 100000]) {
+    const summary = wpTemplates.summarizeTurnoverRecon({ totalCy, fields });
+    assert.equal(summary.afsRevenue, 100000);
+    assert.equal(summary.vatVariance, 0);
+    assert.equal(summary.reconciled, true);
+  }
+  assert.equal(wpTemplates.summarizeTurnoverRecon({ totalCy: -120000, fields }).unexplainedVariance, -20000);
 });

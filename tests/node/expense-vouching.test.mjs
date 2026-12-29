@@ -32,7 +32,7 @@ function extractFn(source, fnName) {
 const FUNCTIONS = [
   "esc", "wpTemplatesLib", "plainAmountText", "parseMoney", "currencySymbolFor",
   "taxRateFor", "wpAccountField", "normalizeLeadAccount", "normalizeLeadSheetBlock",
-  "wpNum", "wpMoney", "wpPct", "wpTick", "wpDatList", "vouchingCfg",
+  "wpNum", "figure", "wpMoney", "wpPct", "wpTick", "wpDatList", "vouchingCfg",
   "wpRecalcVat", "wpRowVerified", "wpAccountList", "wpClassTotals", "wpTotals",
   "wpIsExpenseLead", "wpAccountCode", "wpAccountName", "wpGlLines", "wpSourceRowKey", "wpFindGlLine",
   "wpRound2", "wpGlAmount", "wpGlVat", "wpLedgerRowFromGl", "wpSectionSamples", "wpSampleAccountCode",

@@ -45,6 +45,10 @@ const REQUIRED_BUILD_FILES = [
   "ui-kit.js",
   "file-records.js",
   "styles.css",
+  "theme.css",
+  "fonts/stix-two-text.woff2",
+  "fonts/stix-two-text-italic.woff2",
+  "fonts/sofia-sans-semi-condensed.woff2",
   "disk-snapshot.js",
   "eaf-logo.png",
 ];

@@ -84,11 +84,12 @@ const eafWpTemplates = (function () {
 
   function wpCurPrefix(sym) {
     const s = String(sym || "$").trim() || "$";
-    return /[A-Za-z]$/.test(s) ? s + " " : s;
+    return s.length > 1 && /[A-Za-z]$/.test(s) ? s + " " : s;
   }
 
   function wpFmtCur(value, sym) {
-    return wpCurPrefix(sym) + wpMoney(value);
+    const n = Number(value);
+    return n < 0 ? `(${wpCurPrefix(sym)}${wpMoney(Math.abs(n))})` : wpCurPrefix(sym) + wpMoney(value);
   }
 
   function wpPctSafe(numerator, denominator) {
@@ -1330,7 +1331,8 @@ const eafWpTemplates = (function () {
     const vatTotalSales = hasRawValue(b.vatTotalSales)
       ? round2(wpNum(b.vatTotalSales))
       : round2(vatSales + vatExempt);
-    const afsRevenue = round2(wpNum(b.totalCy));
+    // The trial balance carries revenue as a credit (negative); returns are typed as positives.
+    const afsRevenue = round2(Math.abs(wpNum(b.totalCy)));
     const vatVariance = round2(vatTotalSales - afsRevenue);
 
     const items = Array.isArray(b.turnoverReconItems) ? b.turnoverReconItems : [];
@@ -1386,10 +1388,10 @@ const eafWpTemplates = (function () {
             <thead>
               <tr>
                 <th>Item description</th>
-                <th class="num" style="width:150px">Amount</th>
-                <th style="width:220px">Treatment / Tax recon line</th>
-                <th style="width:140px">Evidence / Tax recon ref</th>
-                <th style="width:80px">Action</th>
+                <th class="num">Amount</th>
+                <th>Treatment / Tax recon line</th>
+                <th>Evidence / Tax recon ref</th>
+                <th>Action</th>
               </tr>
             </thead>
             <tbody>
@@ -1411,19 +1413,19 @@ const eafWpTemplates = (function () {
             <tfoot>
               <tr class="wp750-total">
                 <td>Total reconciling items (${summary.itemCount})</td>
-                <td class="num">${curPrefix()}${wpMoney(summary.reconSum)}</td>
-                <td colspan="3">Supported for annual tax recon: ${curPrefix()}${wpMoney(summary.supportedReconSum)}</td>
+                <td class="num">${wpFmtCur(summary.reconSum, _activeCurSym)}</td>
+                <td colspan="3">Supported for annual tax recon: ${wpFmtCur(summary.supportedReconSum, _activeCurSym)}</td>
               </tr>
               <tr>
-                <td>Indirect tax return vs AFS Revenue variance</td>
-                <td class="num">${curPrefix()}${wpMoney(summary.vatVariance)}</td>
-                <td colspan="3">Indirect tax return total ${curPrefix()}${wpMoney(summary.vatTotalSales)} less AFS revenue ${curPrefix()}${wpMoney(summary.afsRevenue)}</td>
+                <td>Tax returns less revenue in the statements</td>
+                <td class="num">${wpFmtCur(summary.vatVariance, _activeCurSym)}</td>
+                <td colspan="3">Indirect tax return total ${wpFmtCur(summary.vatTotalSales, _activeCurSym)} less AFS revenue ${wpFmtCur(summary.afsRevenue, _activeCurSym)}</td>
               </tr>
               <tr class="wp750-total">
-                <td>Unexplained difference (VAT variance less reconciling items)</td>
-                <td class="num ${Math.abs(summary.unexplainedVariance) > 0.005 ? "wp750-differs" : ""}">${curPrefix()}${wpMoney(summary.unexplainedVariance)}</td>
+                <td>Difference left to explain</td>
+                <td class="num ${Math.abs(summary.unexplainedVariance) > 0.005 ? "wp750-differs" : ""}">${wpFmtCur(summary.unexplainedVariance, _activeCurSym)}</td>
                 <td colspan="3" class="${Math.abs(summary.unexplainedVariance) > 0.005 ? "wp750-differs" : ""}">
-                  ${Math.abs(summary.unexplainedVariance) > 0.005 ? "Open unexplained variance — investigate before clearance" : "Variance fully explained by listed tax recon items"}
+                  ${Math.abs(summary.unexplainedVariance) > 0.005 ? "Not explained yet" : "Fully explained by the items above"}
                 </td>
               </tr>
             </tfoot>
@@ -1609,7 +1611,7 @@ const eafWpTemplates = (function () {
       <div class="card wp750-card">
         <div class="wp750-schedule-title">
           <div>
-            <h2 class="card-title">${esc(ref)} &middot; Schedule worktable</h2>
+            <h2 class="card-title">Schedule lines</h2>
             <div class="card-sub">Structured fields from schedule definition (${fields.length} columns). Formulas recalculate automatically.</div>
           </div>
           <button type="button" class="btn btn-sm" data-wp-add-sched-row="1">+ Add row</button>
@@ -1677,7 +1679,7 @@ const eafWpTemplates = (function () {
       <div class="card wp750-card">
         <div class="wp750-schedule-title">
           <div>
-            <h2 class="card-title">Independent 3-block Testing &amp; Verification</h2>
+            <h2 class="card-title">Items tested</h2>
             <div class="card-sub">1 Ledger / source row &rarr; 2 Supporting document(s) captured independently (proformas &amp; missing docs excluded from verification credit) &rarr; 3 Work done &amp; exception link.</div>
           </div>
           <button type="button" class="btn btn-sm" data-wp-add-test-row="1">+ Add test row</button>

@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- **A look of its own:** every screen is set out like a bound audit file. The sheets of a paper are listed under it in the index, signatures and open points stand in the margin, and wide schedules use the whole page. Negative figures are in brackets. Misstatements are a short statement instead of a row of boxes. Dark colours follow the computer's setting. The two typefaces ship with the app under the SIL Open Font License, so nothing is loaded from the internet.
+- **Text is checked for readability:** a new screen test opens every main screen in light colours, dark colours and a narrow window, and fails if any text is too faint or falls outside the window.
 - **Starting the app explains itself:** a missing or old Node.js or Python, a missing Excel package, a port in use and a ZIP that wasn't extracted each get a plain message with the steps to fix it. On Windows the Microsoft Store's Python shortcut is no longer mistaken for Python, and the `py` launcher is used when Python isn't on PATH. The Excel package can be installed from the start-up window, after asking.
 - **A newer copy finds your clients:** a new version extracted to a new folder uses the client files of the copy used before, where they are. The README explains how to update.
 - **Home shows where the file stands:** five stages from client records to sign-off, what each still needs, and one next step that opens the right place. What an AI assistant is doing is below it, and moves to the top when it needs a decision.
@@ -61,6 +63,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **New schedule status Recorded:** registers and assessments with no two amounts to compare, such as a share register, read **Recorded** when their entries are complete. They used to read Agreed.
 
 ### Fixed
+- **Turnover reconciliation doubled the difference:** revenue carried as a credit was subtracted as a negative, so tax returns that agreed showed twice the revenue as unexplained. Revenue is now compared as the statements show it.
 - A sample outside revenue can't be recorded as agreed when the document shows another amount.
 - A result of the totals or names check counts only for the papers it looked at. After a change, the check has to be run again.
 - Last year's trial balance can only be replaced by a file for the same year.
