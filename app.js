@@ -3481,7 +3481,12 @@ let groupActorName = '';
         runConnectedDataOp("evidence", {
           eng, op: "index-evidence", input: { scan: true, section: dataSection || "" },
           validate: (result) => Number.isInteger(result?.indexed) && Number.isInteger(result.skipped) && Array.isArray(result.entries),
-          successMessage: (result) => (result.indexed ? `${result.indexed} new document${result.indexed === 1 ? "" : "s"} added from the folder.` : "No new documents in the folder."),
+          successMessage: (result) => {
+            const added = result.indexed ? `${result.indexed} new document${result.indexed === 1 ? "" : "s"} added from the folder.` : "No new documents in the folder.";
+            const refused = result.refused || [];
+            if (refused.length) setTimeout(() => toastProblem(`${added} ${refused.length === 1 ? "1 document was" : `${refused.length} documents were`} not added. ${refused.slice(0, 3).map((row) => `${row.file.replace("05_Evidence/", "")}: ${row.reason}`).join(" ")}`));
+            return added;
+          },
         });
         return;
       }

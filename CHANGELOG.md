@@ -36,6 +36,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed (adding documents)
 - **Many documents at once:** each one used to be listed by itself, so 20 documents could take a minute on a slow computer, and a save made meanwhile could be refused. They are now stored and listed together, and a save that meets another change of your own waits and tries again.
 - **Documents that never reached the list:** a name with brackets, a % or an accent was stored but not listed, and nothing said so. It is now listed in letters a reference can hold, and two documents with one name and different kinds are both listed.
+- **"Check the folder":** one document it could not list, such as one with brackets in its name, an empty one or a hidden Mac file, used to stop all the others. It now lists the rest and names each one it left out, with the reason. A document changed after it was listed is still never swapped in quietly.
 
 ### Fixed (saving while papers open)
 - **A save that waited for papers:** after opening many papers one after another, the next save waited until every one of them was made, which took up to a minute on a slow computer. A save no longer waits for a paper, and a paper that isn't wanted any more is given up.

@@ -1909,7 +1909,8 @@ function verbEvidence(ctx) {
     if (ctx.dryRun) return { ok: true, dryRun: true, would: payload };
     const result = runEngine(ctx.root, ["index-evidence"], { input: payload });
     if (!result.ok) throw engineFailure(result);
-    return { ok: true, ...result.data, lines: [`Indexed ${result.data.indexed}, skipped ${result.data.skipped}, total ${result.data.total}`] };
+    return { ok: true, ...result.data, lines: [`Indexed ${result.data.indexed}, skipped ${result.data.skipped}, total ${result.data.total}`,
+      ...(result.data.refused || []).map((row) => `Not listed: ${row.file}. ${row.reason}`)] };
   }
   throw new CliError(EXIT.usage, "Usage: eaf evidence index [--scan|--file] | list");
 }
