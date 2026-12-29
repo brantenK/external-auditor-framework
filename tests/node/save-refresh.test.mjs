@@ -7,7 +7,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const source = fs.readFileSync(path.join(root, "app.js"), "utf8");
+const source = fs.readFileSync(path.join(root, "app.js"), "utf8").replace(/\r\n/g, "\n"); // Git on Windows gives the file its own line ends.
 const cut = (name) => {
   const from = source.search(new RegExp(`\\n  (async )?function ${name}\\(`));
   assert.ok(from > 0, name);

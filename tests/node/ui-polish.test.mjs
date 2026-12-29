@@ -324,7 +324,7 @@ test("TB/GL section column maps accounts to the engagement lead sheets and CaseW
 });
 
 test("amounts saved in an exception are plain text, not page markup", () => {
-  const drafted = /openAddExceptionModal\(\{\n {10}fields: \{[\s\S]*?exVar: /.exec(appSource);
+  const drafted = /openAddExceptionModal\(\{\s+fields: \{[\s\S]*?exVar: /.exec(appSource);
   assert.ok(drafted, "the drafted exception was not found");
   assert.match(drafted[0], /formatMoney2\(ledgerAmt, eng\)[\s\S]*formatMoney2\(docAmt, eng\)/);
   assert.doesNotMatch(drafted[0], /wpMoney|moneyCell|figure\(/);
