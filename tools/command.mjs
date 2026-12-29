@@ -12,6 +12,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 export const DEFAULT_PORT = 4175;
@@ -398,6 +399,55 @@ function engineEnv(paths) {
   };
 }
 
+/** Removes what an interrupted run left behind. No run lasts an hour. */
+function clearOldInputs(engineFolder) {
+  for (const name of fs.readdirSync(engineFolder)) {
+    if (!/^input-[A-Za-z0-9]{6}$/.test(name)) continue;
+    const left = path.join(engineFolder, name);
+    try {
+      if (Date.now() - fs.statSync(left).mtimeMs > 3_600_000) fs.rmSync(left, { recursive: true, force: true });
+    } catch {
+      /* another run is removing it */
+    }
+  }
+}
+
+/**
+ * What the engine reads, as an open file. macOS can lose the signal that a pipe has room again, and a large save
+ * through a pipe then waits until it times out. The file stays in the workspace, only this user can read it, and
+ * close() removes it.
+ */
+export function engineInput(root, input) {
+  const engineFolder = path.join(root, "_engine");
+  let dir;
+  try {
+    if (!fs.existsSync(engineFolder)) throw new Error("not there yet");
+    clearOldInputs(engineFolder);
+    dir = fs.mkdtempSync(path.join(engineFolder, "input-"));
+  } catch {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "eaf-input-"));
+  }
+  const file = path.join(dir, "input.json");
+  let fd;
+  const close = () => {
+    if (fd !== undefined) fs.closeSync(fd);
+    fd = undefined;
+    try {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
+    } catch {
+      /* a virus scanner may still hold it: clearOldInputs removes it later */
+    }
+  };
+  try {
+    fs.writeFileSync(file, input, { encoding: "utf8", mode: 0o600 });
+    fd = fs.openSync(file, "r");
+  } catch (error) {
+    close();
+    throw error;
+  }
+  return { fd, close };
+}
+
 export function runEngine(paths, args, { input = null, timeoutMs = 120000 } = {}) {
   const script = path.join(paths.engineDir, "audit_engine.py");
   const pythonExe = resolvePython();
@@ -407,14 +457,18 @@ export function runEngine(paths, args, { input = null, timeoutMs = 120000 } = {}
     let settled = false;
     let timer = null;
     let child;
+    let source = null;
     const finish = (result) => {
       if (settled) return;
       settled = true;
+      source?.close();
       if (timer) clearTimeout(timer);
       resolve(result);
     };
     try {
+      if (input != null) source = engineInput(paths.dataRoot, input);
       child = spawn(pythonExe, ["-B", script, ...args], {
+        stdio: [source ? source.fd : "ignore", "pipe", "pipe"],
         cwd: paths.engineDir,
         env: engineEnv(paths),
         windowsHide: true,
@@ -431,6 +485,9 @@ export function runEngine(paths, args, { input = null, timeoutMs = 120000 } = {}
       }
       finish({ code: -2, stdout, stderr: `The engine did not finish within ${Math.round(timeoutMs / 1000)}s.` });
     }, timeoutMs);
+    // A letter such as é can arrive split over two chunks.
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
     child.stdout.on("data", (chunk) => {
       stdout += chunk;
     });
@@ -439,11 +496,6 @@ export function runEngine(paths, args, { input = null, timeoutMs = 120000 } = {}
     });
     child.on("error", (error) => finish({ code: -1, stdout, stderr: String(error && error.message), error }));
     child.on("close", (code) => finish({ code, stdout, stderr }));
-    if (input != null) {
-      child.stdin.end(input, "utf8");
-    } else {
-      child.stdin.end();
-    }
   });
 }
 
