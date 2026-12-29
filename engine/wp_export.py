@@ -794,6 +794,9 @@ def build_working_paper(
     if has_summary:
         _misstatement_sheet(wb, eng, summary, header(f"{code} misstatements", prepared, performed), banner, main_sheet, section_warnings)
     _build_legends_sheet(wb, firm_name=eff_firm, used=used)
+    for each in wb.worksheets:
+        if sum(dim.width or 0 for dim in each.column_dimensions.values()) > 170:
+            each.freeze_panes = "B1"  # The first column stays in view on a wide paper.
     return wb
 
 

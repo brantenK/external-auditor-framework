@@ -306,6 +306,9 @@ export default async function expenses() {
         await page.click(`.wb-tab[data-sheet="${name}"]`);
         await tall(`whole workbook ${name}`, height);
       }
+      await page.selectOption("[data-goto]", { label: "Items tested" });
+      await page.evaluate(() => { document.querySelector(".wb-view").scrollLeft = 900; });
+      await shot("workbook occurrence, scrolled to the work done");
       await page.click('[data-paper-view="form"]');
     });
     await step("save the paper to Excel", async () => {

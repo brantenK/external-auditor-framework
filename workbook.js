@@ -333,8 +333,8 @@
         numbersEl.innerHTML = numbers.join("");
         drawn = [first, last];
       }
-      drawHeading();
       drawSide(force);
+      drawHeading();
       drawCursor();
     }
 
@@ -359,15 +359,17 @@
     function drawHeading() {
       const top = view.scrollTop, head = (sheet.heads || []).find(([from, , to]) => lay.y[from - 1] < top && lay.y[to] > top + 60);
       const key = head ? `${head[0]}:${Math.round(scale * 100)}:${sheet.name}` : "";
-      if (floatEl.dataset.for === key) return;
+      const follow = () => floatEl.querySelectorAll(".is-first").forEach((node) => { node.style.transform = `translateX(${el.classList.contains("is-sideways") ? view.scrollLeft : 0}px)`; });
+      if (floatEl.dataset.for === key) { follow(); return; }
       floatEl.dataset.for = key;
       if (!head) { floatEl.innerHTML = ""; return; }
       let html = "";
       for (let r = head[0] - 1; r < head[1]; r += 1) {
         const offset = lay.y[r] - lay.y[head[0] - 1];
-        html += `<div class="wb-row" style="top:${offset}px;height:${lay.y[r + 1] - lay.y[r]}px">${sheet.rows[r][2].map((cell) => cellHtml(cell, r).replace(/ id="[^"]*"/, "").replace(' role="gridcell"', "")).join("")}</div>`;
+        html += `<div class="wb-row" style="top:${offset}px;height:${lay.y[r + 1] - lay.y[r]}px">${sheet.rows[r][2].map((cell) => cellHtml(cell, r, cell.c === 1 && !cell.w ? " is-first" : "").replace(/ id="[^"]*"/, "").replace(' role="gridcell"', "")).join("")}</div>`;
       }
       floatEl.innerHTML = html;
+      follow();
     }
 
     const box = (from, to) => {
