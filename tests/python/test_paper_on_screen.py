@@ -118,6 +118,8 @@ class PaperOnScreenTests(unittest.TestCase):
         sheet = book["750.10 Procedures & risk"]
         found = {cell.value: cell for row in sheet.iter_rows() for cell in row if cell.value is not None}
         self.assertIn("Costs in the wrong year", found)
+        plan = next(one for one in model["sheets"] if one["key"] == "procedures")
+        self.assertNotIn("Rounding note", [cell.get("v") for row in plan["rows"] for cell in row[2]])  # No empty boxes above the plan.
         self.assertIn("750.60 Cut-off", found["750.60"].hyperlink.location)
         self.assertIn("750 Lead sheet", found["Lead sheet"].hyperlink.location if found["Lead sheet"].hyperlink else [cell for row in sheet.iter_rows() for cell in row if cell.value == "Lead sheet" and cell.hyperlink][0].hyperlink.location)
 

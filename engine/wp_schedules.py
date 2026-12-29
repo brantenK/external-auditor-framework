@@ -1041,7 +1041,8 @@ def fixed_papers(code: str, lead: dict, eng: dict, context: dict, section: dict 
                 Edit(row.get("status") or "Planned", ["lead", "procedures", at, "status"], "choice", options="leadStatus"), Edit(row.get("evidenceRef"), ["lead", "procedures", at, "evidenceRef"], "evidence")]
                for at, row in enumerate(procedures)]) if procedures else None,
     ], [(label, Edit(plain(lead.get(key)), [*_LEAD, key])) for label, key in (("Procedure", "procedure"), ("Audit risk", "risk"), ("Assertions", "assertions"),
-                                                          ("Rounding note", "roundingNote"))])
+                                                          ("Rounding note", "roundingNote"))
+        if not planned or recorded(lead.get(key))])
 
     classes = [row for row in lead.get("classes") or [] if isinstance(row, dict)]
     disclosed = any(recorded(row.get("disclosure")) for row in classes)
