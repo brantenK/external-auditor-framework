@@ -144,7 +144,6 @@ export default async function workbook() {
           await page.click(`.wb-tab[data-sheet="${tab}"]`);
           const wrong = await page.$$eval(".wb-cells .wb-cell", (els) => els.map((el) => el.textContent).filter((words) => /^#(VALUE|NAME|DIV)/.test(words)));
           if (wrong.length) throw new Error(`${code}, ${tab} shows ${wrong[0]}.`);
-          await shot(`${code} ${tab}`);
         }
       }
     });

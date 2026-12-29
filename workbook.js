@@ -350,7 +350,7 @@
       const rows = [];
       for (let r = drawn[0]; r <= drawn[1]; r += 1) {
         const cell = sheet.rows[r][2].find((one) => one.c === 1);
-        rows.push(`<div class="wb-row" style="top:${lay.y[r]}px;height:${lay.y[r + 1] - lay.y[r]}px">${cell ? cellHtml({ ...cell, w: 1 }, r).replace(/ id="[^"]*"/, "").replace(' role="gridcell"', "") : ""}</div>`);
+        rows.push(`<div class="wb-row" style="top:${lay.y[r]}px;height:${lay.y[r + 1] - lay.y[r]}px">${cell ? cellHtml(cell.w && model.styles[cell.s]?.[5] === "center" ? { ...cell, w: 1, v: "" } : { ...cell, w: 1 }, r, cell.w ? " is-cut" : "").replace(/ id="[^"]*"/, "").replace(' role="gridcell"', "") : ""}</div>`);
       }
       sideEl.innerHTML = rows.join("");
     }
@@ -359,10 +359,10 @@
     function drawHeading() {
       const top = view.scrollTop, head = (sheet.heads || []).find(([from, , to]) => lay.y[from - 1] < top && lay.y[to] > top + 60);
       const key = head ? `${head[0]}:${Math.round(scale * 100)}:${sheet.name}` : "";
-      const follow = () => floatEl.querySelectorAll(".is-first").forEach((node) => { node.style.transform = `translateX(${el.classList.contains("is-sideways") ? view.scrollLeft : 0}px)`; });
+      const follow = () => [...floatEl.querySelectorAll(".is-first"), ...lettersEl.querySelectorAll('[data-col="1"]')].forEach((node) => { node.style.transform = `translateX(${el.classList.contains("is-sideways") ? view.scrollLeft : 0}px)`; });
       if (floatEl.dataset.for === key) { follow(); return; }
       floatEl.dataset.for = key;
-      if (!head) { floatEl.innerHTML = ""; return; }
+      if (!head) { floatEl.innerHTML = ""; follow(); return; }
       let html = "";
       for (let r = head[0] - 1; r < head[1]; r += 1) {
         const offset = lay.y[r] - lay.y[head[0] - 1];
