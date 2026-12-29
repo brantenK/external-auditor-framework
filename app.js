@@ -1191,6 +1191,18 @@ let groupActorName = '';
     return eng.draft && (eng.draft.history.length || Object.keys(eng.draft.changes).length);
   }
 
+  // Ledger lines are read-only and can run to tens of thousands, so one copy is kept and shared.
+  function holdLedger(meta, held) {
+    if (!meta.ledgerHeld) return;
+    delete meta.ledgerHeld;
+    if (held?.glLines && held.ledgerKey === meta.ledgerKey) meta.glLines = held.glLines;
+  }
+
+  function cloneRecord(remote) {
+    const { glLines, ...rest } = remote;
+    return glLines ? { ...clone(rest), glLines } : clone(rest);
+  }
+
   function mergeDisk(eng, remote, records, mergeFields = true) {
     let draft = eng.draft;
     if (draft?.sent && draft.sent.id === remote.lastAppCommand) {
@@ -1210,7 +1222,7 @@ let groupActorName = '';
     if (records) eng._diskHistory = records.history;
     const history = eng._diskHistory || [];
     const remoteIds = new Set(history.map((row) => row.id));
-    if (mergeFields) Object.assign(eng, clone(remote), remote.sealed ? {} : clone(draft?.changes || {}), { draft });
+    if (mergeFields) Object.assign(eng, cloneRecord(remote), remote.sealed ? {} : clone(draft?.changes || {}), { draft });
     if (records) Object.assign(eng, records);
     const draftHistory = remote.sealed ? [] : draft?.history || [];
     eng.history = [...history, ...draftHistory.filter((row) => !remoteIds.has(row.id))]
@@ -1251,7 +1263,7 @@ let groupActorName = '';
     refreshing = true;
     const mySeq = ++refreshSeq;
     try {
-      const listing = await apiFetch("/api/engagements");
+      const listing = await apiFetch("/api/engagements?ledger=");
       if (!listing.res.ok) throw new Error(listing.payload?.error?.message || "Workspace unavailable");
       adapter.rev = listing.payload.rev || adapter.rev;
       adapter.syncedAt = listing.payload.syncedAt || adapter.syncedAt;
@@ -1262,13 +1274,14 @@ let groupActorName = '';
       let updated = mergeGroupFeed(listing.payload);
       for (const meta of metas) {
         const prior = disk.get(meta.id);
+        holdLedger(meta, prior);
         let local = state.engagements.find((entry) => entry.id === meta.id);
         if (!local) {
           local = { id: meta.id, history: [], sections: [], exceptions: [], journals: [] };
           state.engagements.push(local);
           updated = true;
         }
-        if (!same(prior, meta) || !local.revision) {
+        if (!same({ ...prior, glLines: null }, { ...meta, glLines: null }) || !local.revision) {
           mergeDisk(local, meta);
           updated = true;
         }
@@ -1278,13 +1291,18 @@ let groupActorName = '';
       const active = getActiveEngagement();
       const targetId = active ? active.id : "";
       if (active && disk.has(active.id)) {
-        const detail = await apiFetch("/api/engagements/" + encodeURIComponent(active.id));
+        const held = disk.get(active.id);
+        const heldKey = held?.glLines ? held.ledgerKey : "";
+        const detail = await apiFetch(`/api/engagements/${encodeURIComponent(active.id)}?ledger=${encodeURIComponent(heldKey || "none")}`);
         if (state.activeEngagementId !== targetId || mySeq !== refreshSeq) {
           refreshQueued = true;
           return;
         }
         if (detail.res.ok && detail.payload.engagement) {
           const { history, tbRecons, samples, ...meta } = detail.payload.engagement;
+          holdLedger(meta, held);
+          active.glLines = meta.glLines;
+          active.ledgerKey = meta.ledgerKey;
           active._recordVersion = recordVersion(meta);
           active._recordLimit = historyLimit;
           if (meta.referenceScheme && (meta.referenceScheme === "caseware" || meta.referenceScheme === "international")) {

@@ -26,6 +26,7 @@ import re
 import shutil
 import uuid
 import zipfile
+from functools import lru_cache
 from datetime import date as dt_date, datetime, timezone, timedelta
 try:
     from zoneinfo import ZoneInfo
@@ -179,7 +180,10 @@ def save_json(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     with temporary.open("x", encoding="utf-8") as handle:
-        json.dump(data, handle, indent=2, ensure_ascii=False)
+        # Indenting tens of thousands of ledger lines takes longer than reading them.
+        rows = data if isinstance(data, list) else data.get("rows") if isinstance(data, dict) else None
+        large = isinstance(rows, list) and len(rows) > 2000
+        handle.write(json.dumps(data, indent=None if large else 2, ensure_ascii=False))
         handle.flush()
         os.fsync(handle.fileno())
     os.replace(temporary, path)
@@ -6533,7 +6537,11 @@ def _parse_import_date(raw) -> tuple[dt_date, str]:
         return d, d.isoformat()
     if isinstance(raw, dt_date):
         return raw, raw.isoformat()
-    txt = str(raw or "").strip()
+    return _parse_date_text(str(raw or "").strip())
+
+
+@lru_cache(maxsize=4096)
+def _parse_date_text(txt: str) -> tuple[dt_date, str]:
     for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%d/%m/%Y", "%d-%m-%Y"):
         try:
             d = datetime.strptime(txt[:10] if len(txt) >= 10 and txt[4] in "-/" and txt[10:11] in ("", "T", " ") else txt, fmt).date()

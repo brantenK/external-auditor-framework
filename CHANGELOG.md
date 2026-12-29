@@ -35,6 +35,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Country:** can be chosen for a new file and changed in the engagement profile.
 
 ### Changed
+- **Quicker with a large ledger:** with 50,000 ledger lines, reading a file before bringing it in takes about half the time, and each save no longer sends the whole ledger to the screen again.
 - **Risks, walkthroughs, estimates and later events** each open as a form that fits a laptop screen. They used to be tables up to twelve columns wide that ran off the side.
 - **Plain words on every screen:** planning, findings, completion, settings, the review checks and the role window say what they mean. What is stored, and every audit control, is unchanged.
 - **One slim bar at the top** with the client, year end and materiality, in place of three.

@@ -31,6 +31,7 @@ import {
   runEngine,
   stamp,
   summaries,
+  withoutLedger,
   syncAll,
   withFileLock,
   writeAtomic,
@@ -467,7 +468,7 @@ async function route(req, res) {
     const model = readLive(PATHS.liveFile);
     return sendJson(res, 200, {
       ...stamp(model),
-      engagements: summaries(model),
+      engagements: url.searchParams.has("ledger") ? summaries(model).map((eng) => withoutLedger(eng)) : summaries(model),
       groups: model.groups,
       consolidations: [...model.consolidations],
       groupIssues: model.groupIssues,
@@ -839,7 +840,8 @@ async function route(req, res) {
     if (!meta) return fail(res, 404, "ENOTFOUND", "Engagement not found in the workspace.");
 
     if (rest === "" && req.method === "GET") {
-      return sendJson(res, 200, { ...stamp(model), engagement: fullEngagement(model, meta.id) });
+      return sendJson(res, 200, { ...stamp(model), engagement: url.searchParams.has("ledger")
+        ? withoutLedger(fullEngagement(model, meta.id), url.searchParams.get("ledger")) : fullEngagement(model, meta.id) });
     }
 
     if (rest === "/rollforward" && req.method === "POST") {
