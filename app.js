@@ -2047,11 +2047,11 @@ let groupActorName = '';
   }
 
   const DATA_OP_META = [
-    { key: "recon", label: "TB-to-GL" },
-    { key: "sample", label: "Sampling" },
-    { key: "evidence", label: "Evidence index" },
-    { key: "requests", label: "Evidence requests" },
-    { key: "import", label: "TB/GL import" },
+    { key: "recon", label: "Comparing the trial balance to the ledger" },
+    { key: "sample", label: "Choosing the sample" },
+    { key: "evidence", label: "Checking the evidence folder" },
+    { key: "requests", label: "Saving the requests" },
+    { key: "import", label: "Bringing in the file" },
   ];
 
   function dataOpStatusBadge(status) {
@@ -2078,8 +2078,8 @@ let groupActorName = '';
     return explicit || "Partial extract";
   }
 
-  async function runConnectedDataOp(opKey, { eng, op, input, validate, successMessage }) {
-    if (dataActionState[opKey]?.status === "running") return;
+  async function runConnectedDataOp(opKey, { eng, op, input, validate, successMessage, onDone }) {
+    if (dataActionState[opKey]?.status === "running") return false;
     const retryFn = () => runConnectedDataOp(opKey, { eng, op, input, validate, successMessage });
     dataActionState[opKey] = { status: "running", error: "", updatedAt: nowLocal(), retryFn };
     if (activeTab === "data") renderMainContent();
@@ -2102,12 +2102,14 @@ let groupActorName = '';
         ).filter(Boolean).join(". ");
         throw new Error(payload?.error?.message || rowErrors || `Operation failed (${res.status})`);
       }
-      if (!validate(payload.result)) throw new Error("The operation did not confirm a saved result.");
+      if (!validate(payload.result)) throw new Error("The app could not confirm that this was saved. Check the result below before trying again.");
+      if (onDone) onDone();
       await refreshDisk(true);
       dataActionState[opKey] = { status: "saved", error: "", updatedAt: nowLocal(), retryFn };
       renderTopChrome();
       if (activeTab === "data") renderMainContent();
       toast(successMessage(payload.result));
+      return true;
     } catch (error) {
       dataActionState[opKey] = {
         status: "failed",
@@ -2117,211 +2119,496 @@ let groupActorName = '';
       };
       if (activeTab === "data") renderMainContent();
       toastProblem(dataActionState[opKey].error);
+      return false;
     }
   }
 
-  function openStageImportModal(eng) {
-    if (dataActionState.import?.status === "running") return;
+  const IMPORT_KINDS = {
+    tb: { label: "Trial balance", hint: "One line per account, with a balance or debit and credit columns." },
+    gl: { label: "General ledger", hint: "Every posting for the year, with the account, date, reference and amount." },
+    py: { label: "Last year's trial balance", hint: "Fills the prior-year column on the lead sheets." },
+    subledger: { label: "Customer or supplier ageing", hint: "One line per customer or supplier, with the ageing columns and total." },
+  };
+
+  // Choose a file, see what the app read from it, then bring it in.
+  function openStageImportModal(eng, startKind = "") {
+    if (eng.sealed) { toastProblem("This file is sealed, so nothing can be added to it."); return; }
+    const have = new Set((eng.importedFiles || []).map((file) => file.kind));
+    const kind = startKind || ["tb", "gl", "py"].find((key) => !have.has(key)) || "tb";
+    const fy = String(eng.fy || "").replace(/\D/g, "");
+    const periodFor = (key) => (fy ? `FY${key === "py" ? Number(fy) - 1 : fy}` : "");
     showModal(`
       <div class="modal-header">
         <div>
-          <h3 class="card-title">Stage TB/GL Import</h3>
-          <div class="card-sub">Stage a trial balance or general ledger extract for account-by-account reconciliation.</div>
+          <h3 class="card-title">Bring in client records</h3>
+          <div class="card-sub">You see what was read before anything is added. The original is kept in the client's folder.</div>
         </div>
-        <button type="button" class="btn btn-ghost btn-sm" id="mClose" aria-label="Close">✕</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="mClose">✕</button>
       </div>
-      <form id="stageImportForm">
-        <div class="modal-body">
+      <form id="importForm" novalidate>
+        <div class="field"><label for="impKind">What is it?</label>
+          <select class="select-input" id="impKind" style="width:100%" aria-describedby="impKindHint">
+            ${Object.entries(IMPORT_KINDS).map(([key, item]) => `<option value="${key}" ${key === kind ? "selected" : ""}>${esc(item.label)}</option>`).join("")}
+          </select>
+          <span class="field-hint" id="impKindHint"></span>
+        </div>
+        <div class="file-drop" id="impDrop">
+          <input type="file" id="impFile" class="file-drop-input" accept=".csv,.txt,.xlsx" aria-label="Choose an Excel or CSV file" />
+          <div id="impFileText"><strong>Choose an Excel or CSV file</strong><span>or drop it here</span></div>
+        </div>
+        <details class="form-more" id="impMore">
+          <summary>Paste rows, or change how the file is read</summary>
           <div class="inline-form-grid">
-            <div class="field"><label for="impKind">Import kind</label>
-              <select class="select-input" id="impKind" style="width:100%">
-                <option value="tb">Trial balance</option>
-                <option value="gl">General ledger</option>
-              </select>
-            </div>
             <div class="field"><label for="impPeriod">Period</label>
-              <input class="input" id="impPeriod" value="${esc(eng.fy ? `FY${eng.fy}` : "")}" placeholder="FY2026 or 2026-02" required />
+              <input class="input" id="impPeriod" value="${esc(periodFor(kind))}" placeholder="FY2026 or 2026-02" />
             </div>
-            <div class="field"><label for="impAmountFormat">Amount format</label>
+            <div class="field"><label for="impAmountFormat">How amounts are written</label>
               <select class="select-input" id="impAmountFormat" style="width:100%">
                 <option value="auto">Work it out from the file</option>
                 <option value="decimal-point">1,234.56 (decimal point)</option>
                 <option value="decimal-comma">1 234,56 (decimal comma)</option>
               </select>
             </div>
-            <div class="field"><label for="impCoverageType">GL coverage</label>
+            <div class="field" data-gl-only><label for="impCoverageType">What the ledger covers</label>
               <select class="select-input" id="impCoverageType" style="width:100%">
-                <option value="Full GL">Full GL</option>
-                <option value="AP-only extract">AP-only extract</option>
+                <option value="Full GL">All accounts</option>
+                <option value="AP-only extract">Only some accounts</option>
               </select>
             </div>
-            <div class="field" style="grid-column:1/-1"><label for="impCoverageNote">Coverage limitation</label>
-              <input class="input" id="impCoverageNote" placeholder="Describe the accounts and period covered by a partial extract" />
+            <div class="field" data-gl-only><label for="impCoverageNote">What is left out</label>
+              <input class="input" id="impCoverageNote" placeholder="e.g. Only supplier postings, March to June" />
             </div>
-            <div class="field" style="grid-column:1/-1"><label for="impSourceRef">Source path or pasted data reference</label>
-              <input class="input" id="impSourceRef" placeholder="e.g. 01_Source_Data/GL_Extract.xlsx" required />
-            </div>
-            <div class="field" style="grid-column:1/-1"><label for="impRows">Paste CSV or tab-separated rows (optional)</label>
-              <textarea class="textarea" id="impRows" rows="4" placeholder="Include the header row. Leave blank to import the source file. Semicolons between columns also work."></textarea>
+            <div class="field" style="grid-column:1/-1"><label for="impRows">Or paste the rows, with their heading line</label>
+              <textarea class="textarea" id="impRows" rows="4" placeholder="Copy the cells in Excel and paste them here"></textarea>
             </div>
           </div>
-        </div>
+        </details>
+        <div id="impPreview" aria-live="polite"></div>
         <div class="modal-footer">
           <button type="button" class="btn" id="mCancel">Cancel</button>
-          <button type="submit" class="btn btn-primary" id="impSubmit">Stage import</button>
+          <button type="submit" class="btn btn-primary" id="impSubmit" disabled>Bring it in</button>
         </div>
       </form>
     `);
-    document.getElementById("mClose").addEventListener("click", closeModal);
-    document.getElementById("mCancel").addEventListener("click", closeModal);
-    const refreshCoverageInputs = () => {
-      const isGl = document.getElementById("impKind").value === "gl";
-      const coverage = document.getElementById("impCoverageType");
-      const note = document.getElementById("impCoverageNote");
-      coverage.disabled = !isGl;
-      note.disabled = !isGl || coverage.value !== "AP-only extract";
-      note.required = !note.disabled;
+    const el = (id) => document.getElementById(id);
+    el("mClose").addEventListener("click", closeModal);
+    el("mCancel").addEventListener("click", closeModal);
+    let file = null;
+    let ready = null;
+    let turn = 0;
+    let ownPeriod = false;
+    const chosenKind = () => el("impKind").value;
+    const url = (commit) => {
+      const partial = chosenKind() === "gl" && el("impCoverageType").value === "AP-only extract";
+      const q = new URLSearchParams({
+        kind: chosenKind(), period: el("impPeriod").value.trim(), amountFormat: el("impAmountFormat").value,
+        name: file.name, commit: commit ? "1" : "0", by: effectiveActor("App user"),
+      });
+      if (chosenKind() === "gl") q.set("coverageType", el("impCoverageType").value);
+      if (partial) q.set("coverageNote", el("impCoverageNote").value.trim() || (commit ? "" : "To be described"));
+      if (el("impReplaceReason")) { q.set("replace", "1"); q.set("replaceReason", el("impReplaceReason").value.trim()); }
+      if (commit) q.set("rev", disk.get(eng.id)?.revision || "");
+      return `/api/engagements/${encodeURIComponent(eng.id)}/import?${q}`;
     };
-    document.getElementById("impKind").addEventListener("change", refreshCoverageInputs);
-    document.getElementById("impCoverageType").addEventListener("change", refreshCoverageInputs);
-    refreshCoverageInputs();
-    document.getElementById("stageImportForm").addEventListener("submit", (event) => {
-      event.preventDefault();
-      if (dataActionState.import?.status === "running") return;
-      const kind = document.getElementById("impKind").value;
-      const period = document.getElementById("impPeriod").value.trim();
-      const coverageType = document.getElementById("impCoverageType").value;
-      const coverageNote = document.getElementById("impCoverageNote").value.trim();
-      const sourceRef = document.getElementById("impSourceRef").value.trim();
-      const rowsText = document.getElementById("impRows").value.replace(/^[\r\n]+|[\r\n]+$/g, "");
-      if (!period || !sourceRef || (kind === "gl" && coverageType === "AP-only extract" && !coverageNote)) {
-        toastProblem("Enter the source reference, period and limitation for partial GL coverage.");
+    const send = (commit) => apiFetch(url(commit), { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
+    const amount = (value) => (value === undefined ? "" : formatMoney2(value, eng));
+    const preview = (result) => {
+      const box = el("impPreview");
+      const errors = result.errors || [];
+      const clash = (result.conflictsWith || [])[0];
+      if (clash) {
+        box.innerHTML = `<div class="banner banner-warn" style="margin-top:14px"><div><strong>${esc(IMPORT_KINDS[chosenKind()].label)} already brought in for this period</strong>
+          <div>${esc(clash.sourceName || "An earlier file")}${clash.importedAt ? `, on ${esc(String(clash.importedAt).slice(0, 10))}` : ""}. If this file is a corrected version, it can take its place. The earlier one stays on file.</div>
+          <button type="button" class="btn btn-sm" id="impReplace" style="margin-top:8px">Replace the earlier file</button></div></div>`;
+        el("impReplace").addEventListener("click", () => {
+          box.innerHTML = '<input type="hidden" id="impReplaceReason" value="" />';
+          read();
+        });
+        return false;
+      }
+      if (errors.length) {
+        box.innerHTML = `<div class="banner banner-danger" style="margin-top:14px" role="alert"><div><strong>${errors.length === 1 ? "One problem to fix" : `${errors.length} problems to fix`} in the file</strong>
+          <ul class="import-errors">${errors.slice(0, 6).map((item) => `<li>${item.row ? `Row ${esc(item.row)}: ` : ""}${esc(item.message || item)}</li>`).join("")}</ul>
+          ${errors.length > 6 ? `<div>And ${errors.length - 6} more.</div>` : ""}<div>${errors.some((item) => /formula/i.test(item.message || ""))
+            ? "Formulas can change after the file is brought in, so only figures are taken. In Excel, select the sheet, copy it, choose Paste Special, then Values, save it and choose it again."
+            : "Fix the file and choose it again."}</div></div></div>`;
+        return false;
+      }
+      const totals = result.totals || {};
+      const rows = result.sample || [];
+      const ageing = totals.total !== undefined;
+      const count = `${Number(result.rowCount).toLocaleString("en-US")} ${chosenKind() === "gl" ? "posting" : ageing ? "name" : "account"}${result.rowCount === 1 ? "" : "s"}`;
+      const facts = [["Read from the file", count],
+        ...(result.minDate ? [["Dates", `${result.minDate} to ${result.maxDate}`]] : []),
+        ...(ageing ? [["Total", amount(totals.total)]] : [["Debits", amount(totals.debit)], ["Credits", amount(totals.credit)]]),
+        ...(["tb", "py"].includes(chosenKind()) && totals.balance !== undefined ? [["Adds up to", amount(totals.balance)]] : [])];
+      const outBy = chosenKind() === "gl" ? Number(totals.debit || 0) - Number(totals.credit || 0) : Number(totals.balance || 0);
+      const cells = ageing ? [["Name", (r) => r.accountName || r.name || r.description], ["Total", (r) => amount(r.total), 1]]
+        : [...(chosenKind() === "gl" ? [["Date", (r) => r.date], ["Reference", (r) => r.reference]] : []),
+          ["Account", (r) => [r.accountCode, r.accountName].filter(Boolean).join(" ")],
+          ...(chosenKind() === "gl" ? [["Description", (r) => r.description]] : []),
+          ["Debit", (r) => amount(r.debit), 1], ["Credit", (r) => amount(r.credit), 1],
+          ...(chosenKind() === "gl" ? [] : [["Balance", (r) => amount(r.balance), 1]])];
+      const otherMoney = rows.map((row) => String(row.currency || "").toUpperCase()).find((code) => code && code !== currencyCodeFor(eng).toUpperCase()) || "";
+      const replacing = Boolean(el("impReplaceReason"));
+      box.innerHTML = `${result.idempotent ? '<div class="banner banner-info" style="margin-top:14px">This exact file has already been brought in, so nothing will be added.</div>' : ""}
+        ${replacing ? `<div class="field" style="margin-top:14px"><label for="impReplaceReason">Why is the earlier file being replaced?</label><input class="input" id="impReplaceReason" placeholder="e.g. Client sent a corrected trial balance" /></div>` : ""}
+        <dl class="import-facts">${facts.map(([name, value]) => `<div><dt>${esc(name)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>
+        ${!ageing && Math.abs(outBy) > 0.005 && !result.idempotent ? `<div class="banner banner-warn">${chosenKind() === "gl" ? "Debits and credits differ" : "The balances don't add up to nil. They differ"} by ${esc(amount(Math.abs(outBy)))}. You can still bring it in and follow up the difference.</div>` : ""}
+        ${otherMoney ? `<div class="banner banner-warn">The file says its amounts are in ${esc(otherMoney)}, and this client's file is in ${esc(currencyCodeFor(eng))}. Nothing is converted, so check which is right.</div>` : ""}
+        ${rows.length ? `<div class="table-scroll"><table class="review-table import-sample"><thead><tr>${cells.map(([name,, num]) => `<th scope="col" class="${num ? "num" : ""}">${esc(name)}</th>`).join("")}</tr></thead>
+          <tbody>${rows.slice(0, 5).map((row) => `<tr>${cells.map(([, get, num]) => `<td class="${num ? "num" : ""}">${esc(get(row) || "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+          <p class="field-hint">First ${Math.min(5, rows.length)} lines. Check that the amounts are in the right columns.</p>` : ""}`;
+      el("impSubmit").textContent = result.idempotent ? "Close" : replacing ? "Replace it" : `Bring in ${count}`;
+      return true;
+    };
+    const showFile = () => {
+      el("impFileText").innerHTML = file ? `<strong>${esc(file.name)}</strong><span>Choose a different file</span>` : "<strong>Choose an Excel or CSV file</strong><span>or drop it here</span>";
+      el("impDrop").classList.toggle("has-file", Boolean(file));
+    };
+    const read = async () => {
+      if (!file) return;
+      const mine = ++turn;
+      ready = null;
+      el("impSubmit").disabled = true;
+      el("impSubmit").textContent = "Bring it in";
+      const keep = el("impReplaceReason") ? '<input type="hidden" id="impReplaceReason" value="" />' : "";
+      el("impPreview").innerHTML = `${keep}<p class="card-sub" style="margin-top:14px">Reading ${esc(file.name)}…</p>`;
+      let answer;
+      try { answer = await send(false); } catch (_) { answer = null; }
+      if (mine !== turn || !el("impPreview")) return;
+      if (!answer || !answer.res.ok) {
+        const why = answer?.payload?.error?.message || "The app did not answer. Check that it is still running, then choose the file again.";
+        el("impPreview").innerHTML = `<div class="banner banner-danger" style="margin-top:14px" role="alert"><div><strong>This file can't be used yet</strong><div>${esc(why)}</div></div></div>`;
         return;
       }
-      const amountFormat = document.getElementById("impAmountFormat").value;
-      const input = { kind, period, sourceRef, rowsText, amountFormat, commit: true };
-      if (kind === "gl") Object.assign(input, { coverageType, coverageNote: coverageType === "AP-only extract" ? coverageNote : "" });
-      closeModal();
-      const execute = () => {
-        if (adapter.mode === "server" && connected) {
-          runConnectedDataOp("import", {
-            eng, op: "stage-import", input,
-            validate: (result) => result?.committed === true && Boolean(result.batchId),
-            successMessage: (result) => `Batch ${result.batchId}: ${result.addedRows} row(s) added.`,
-          });
-          return;
-        }
-        sendToAgent(
-          `Validate and commit this import for ${eng.shortName} FY${eng.fy} (${eng.folderPath}). Pass the JSON as data and report the batch ID.\n${JSON.stringify(input)}`
-        );
-        dataActionState.import = { status: "drafted", error: "", updatedAt: nowLocal(), retryFn: execute };
-        if (activeTab === "data") renderMainContent();
+      if (preview(answer.payload.result)) {
+        ready = answer.payload.result;
+        el("impSubmit").disabled = false;
+        el("impPreview").scrollIntoView({ block: "nearest" });
+      }
+    };
+    const syncKind = () => {
+      el("impKindHint").textContent = IMPORT_KINDS[chosenKind()].hint;
+      if (!ownPeriod) el("impPeriod").value = periodFor(chosenKind());
+      document.querySelectorAll("[data-gl-only]").forEach((box) => { box.hidden = chosenKind() !== "gl"; });
+      const partial = el("impCoverageType").value === "AP-only extract";
+      el("impCoverageNote").disabled = !partial;
+    };
+    const take = (next) => { file = next; showFile(); read(); };
+    el("impKind").addEventListener("change", () => { el("impPreview").innerHTML = ""; syncKind(); read(); });
+    el("impCoverageType").addEventListener("change", () => { syncKind(); read(); });
+    el("impPeriod").addEventListener("change", () => { ownPeriod = true; read(); });
+    el("impAmountFormat").addEventListener("change", read);
+    el("impFile").addEventListener("change", () => { if (el("impFile").files[0]) take(el("impFile").files[0]); });
+    el("impRows").addEventListener("change", () => {
+      const text = el("impRows").value.replace(/^[\r\n]+|[\r\n]+$/g, "");
+      if (text) take(new File([text], "Pasted rows.csv", { type: "text/csv" }));
+    });
+    const drop = el("impDrop");
+    drop.addEventListener("dragover", () => drop.classList.add("is-over"));
+    ["dragleave", "drop"].forEach((type) => drop.addEventListener(type, () => drop.classList.remove("is-over")));
+    syncKind();
+    showFile();
+    el("importForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!ready) return;
+      if (ready.idempotent) { closeModal(); return; }
+      if (el("impReplaceReason") && !el("impReplaceReason").value.trim()) { toastProblem("Say why the earlier file is being replaced.", "impReplaceReason"); return; }
+      if (chosenKind() === "gl" && el("impCoverageType").value === "AP-only extract" && !el("impCoverageNote").value.trim()) {
+        el("impMore").open = true;
+        toastProblem("Describe what the ledger leaves out.", "impCoverageNote");
+        return;
+      }
+      const what = IMPORT_KINDS[chosenKind()].label;
+      const kindNow = chosenKind();
+      const button = el("impSubmit");
+      const was = button.textContent;
+      button.disabled = true;
+      button.textContent = "Bringing it in…";
+      const failed = (message) => {
+        if (!el("impSubmit")) { toastProblem(message); return; }
+        button.disabled = false;
+        button.textContent = was;
+        toastProblem(message);
       };
-      execute();
+      if (!await settled(eng)) { failed("Your other changes could not be saved first. Save them, then try again."); return; }
+      let answer;
+      try { answer = await send(true); } catch (_) { answer = null; }
+      if (!answer || !answer.res.ok) {
+        failed(answer?.payload?.error?.message || "The app did not answer, so the file was not brought in. Check that it is still running, then try again.");
+        return;
+      }
+      closeModal();
+      await refreshDisk(true);
+      const files = eng.importedFiles || [];
+      const done = `${what} brought in: ${Number(answer.payload.result.rowCount).toLocaleString("en-US")} lines.`;
+      if (["tb", "gl"].includes(kindNow) && ["tb", "gl"].every((key) => files.some((item) => item.kind === key))) {
+        runRecon(eng, done);
+      } else {
+        toast(done);
+      }
     });
   }
 
-  function openSampleSelectionModal(eng) {
+  function runRecon(eng, before = "") {
+    return runConnectedDataOp("recon", {
+      eng, op: "reconcile-accounts", input: { save: true },
+      validate: (result) => result?.saved === true && Array.isArray(result.reconciledRows) && result.reconciledRows.length > 0,
+      successMessage: (result) => [before, `${result.reconciledRows.length} accounts compared to the ledger. ${result.balanced ? "They all agree." : "Some differ. Look at the rows marked below."}`].filter(Boolean).join(" "),
+    });
+  }
+
+  // Reads rows copied from a spreadsheet, or a CSV file, into sample population lines.
+  function populationFromText(text) {
+    const lines = String(text || "").replace(/^\ufeff/, "").split(/\r?\n/).filter((line) => line.trim());
+    if (lines.length < 2) return { rows: [], problem: "Paste the heading line and at least one row under it." };
+    const mark = ["\t", ";", ","].find((sep) => lines[0].includes(sep)) || ",";
+    const cut = (line) => {
+      const cells = [];
+      let cell = "";
+      let quoted = false;
+      for (let i = 0; i < line.length; i += 1) {
+        const ch = line[i];
+        if (ch === '"') {
+          if (quoted && line[i + 1] === '"') { cell += '"'; i += 1; } else quoted = !quoted;
+        } else if (ch === mark && !quoted) { cells.push(cell.trim()); cell = ""; } else cell += ch;
+      }
+      return [...cells, cell.trim()];
+    };
+    const head = cut(lines[0]).map((name) => name.toLowerCase());
+    const find = (words) => head.findIndex((name) => words.some((word) => name.includes(word)));
+    const at = {
+      reference: find(["ref", "invoice", "document", "doc no", "number", " no"]),
+      amount: find(["amount", "value", "excl", "total", "balance"]),
+      date: find(["date"]),
+      description: find(["descr", "detail", "customer", "supplier", "name", "narr"]),
+    };
+    if (at.reference < 0 || at.amount < 0) {
+      return { rows: [], problem: `The list needs a column for the reference and one for the amount. The headings found were: ${cut(lines[0]).join(", ")}.` };
+    }
+    const rows = [];
+    for (const [index, line] of lines.slice(1).entries()) {
+      const cells = cut(line);
+      const value = parseMoney(cells[at.amount]);
+      if (!cells[at.reference] && value === null) continue;
+      if (!cells[at.reference] || value === null) {
+        return { rows: [], problem: `Row ${index + 2} has no ${cells[at.reference] ? "amount that can be read" : "reference"}. Fix it and paste the list again.` };
+      }
+      rows.push({
+        reference: cells[at.reference], amount: String(value), sourceRow: String(index + 2),
+        date: at.date >= 0 ? cells[at.date] || "" : "", description: at.description >= 0 ? cells[at.description] || "" : "",
+      });
+    }
+    return { rows, problem: rows.length ? "" : "No rows were found under the headings." };
+  }
+
+  // The ledger postings of the chosen accounts, as a population to sample from.
+  function populationFromLedger(eng, codes, side) {
+    const wanted = new Set(codes);
+    const start = suggestPeriodStart(eng.yearEnd);
+    let openings = 0;
+    const rows = [];
+    for (const line of Array.isArray(eng.glLines) ? eng.glLines : []) {
+      if (!wanted.has(String(line.accountCode || "").trim())) continue;
+      if (/opening|brought forward/i.test(`${line.description || ""} ${line.reference || ""}`) && (!start || String(line.date || "") <= start)) { openings += 1; continue; }
+      const net = wpRound2(wpNum(line.debit) - wpNum(line.credit));
+      const value = side === "credit" ? -net : net;
+      if (!value || (side !== "both" && value < 0)) continue;
+      rows.push({
+        reference: String(line.reference || line.sourceRow || ""), amount: value.toFixed(2), date: line.date || "",
+        description: [line.accountCode, line.description].filter(Boolean).join(" "), sourceRow: line.sourceKey || line.sourceRow || "",
+      });
+    }
+    return { rows, openings };
+  }
+
+  function suggestPeriodStart(yearEnd) {
+    const m = String(yearEnd || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return "";
+    return new Date(Date.UTC(Number(m[1]) - 1, Number(m[2]), 1)).toISOString().slice(0, 10);
+  }
+
+  function openSampleSelectionModal(eng, startSection = "") {
     const sections = wpActiveScopedSections(eng);
+    const pm = parseMoney(eng.materiality?.pm);
+    const confirmed = Boolean(eng.materialityConfirmedBy) && pm !== null;
+    const hasLedger = Boolean((eng.glLines || []).length);
+    const chosen = startSection || dataSection || "";
     showModal(`
       <div class="modal-header">
-        <h3 class="card-title">Build a sample</h3>
-        <button type="button" class="btn btn-ghost btn-sm" id="mClose" aria-label="Close">✕</button>
+        <div><h3 class="card-title">Choose a sample</h3>
+          <div class="card-sub">The same choices always give the same items, so the selection can be repeated by a reviewer.</div></div>
+        <button type="button" class="btn btn-ghost btn-sm" id="mClose">✕</button>
       </div>
-      <form id="dataSampleForm">
-        <div class="modal-body">
-          <div class="inline-form-grid">
-            <div class="field"><label for="dataSampleSection">Section</label>
-              <select class="select-input" id="dataSampleSection" required>
-                <option value="">Select a section</option>
-                ${sections.map((s) => `<option value="${esc(s.code)}" ${s.code === dataSection ? "selected" : ""}>${esc(`${s.code} · ${s.name}`)}</option>`).join("")}
-              </select>
-            </div>
-            <div class="field"><label for="dataSamplePaper">Working-paper reference</label>
-              <input class="input" id="dataSamplePaper" placeholder="e.g. 720.40" required />
-            </div>
-            <div class="field"><label for="dataSampleMethod">Approved method</label>
-              <select class="select-input" id="dataSampleMethod">
-                <option value="systematic_count">Systematic by count</option>
-                <option value="monetary_unit">Monetary unit</option>
-                <option value="random_seed">Seeded random</option>
-                <option value="full_population">Full population</option>
-              </select>
-            </div>
-            <div class="field"><label for="dataSampleSize">Approved residual size</label>
-              <input class="input" id="dataSampleSize" type="number" min="0" step="1" />
-            </div>
-            <div class="field"><label for="dataSampleStratum">Stratum</label>
-              <input class="input" id="dataSampleStratum" />
-            </div>
-            <div class="field"><label for="dataSampleSource">Population source reference</label>
-              <input class="input" id="dataSampleSource" required />
-            </div>
-            <div class="field" style="grid-column:1/-1"><label for="dataSamplePopulation">Approved population (JSON rows)</label>
-              <textarea class="textarea" id="dataSamplePopulation" rows="5" placeholder='[{"reference":"INV-001","amount":"2500.00","sourceRow":"2"}]' required></textarea>
-              <p class="field-hint">Each row needs a reference and an amount. Include the source row where references repeat.</p>
-            </div>
-            <div class="field" style="grid-column:1/-1"><label for="dataSampleReplacement">Replacement reason (if resampling)</label>
-              <input class="input" id="dataSampleReplacement" />
-            </div>
+      <form id="dataSampleForm" novalidate>
+        ${confirmed ? "" : '<div class="banner banner-warn" style="margin-bottom:14px">Materiality has not been confirmed. Confirm it in Planning first, because it decides which items are large enough to test on their own.</div>'}
+        <div class="inline-form-grid">
+          <div class="field"><label for="dataSampleSection">Section</label>
+            <select class="select-input" id="dataSampleSection" style="width:100%">
+              <option value="">Choose a section</option>
+              ${sections.map((sec) => `<option value="${esc(sec.code)}" ${sec.code === chosen ? "selected" : ""}>${esc(`${schemeRefForArea(sec.areaId || sec.code) || sec.code} · ${sec.name}`)}</option>`).join("")}
+            </select>
           </div>
-          <div class="pill-row" style="margin-top:8px">
-            <label><input type="checkbox" id="dataSampleUsePm"> Use confirmed PM for key items</label>
-            <label><input type="checkbox" id="dataSampleCredits"> Include credits in this population</label>
+          <div class="field" id="dataSamplePaperWrap"><label for="dataSamplePaper">Working paper</label>
+            <input class="input" id="dataSamplePaper" autocomplete="off" />
+          </div>
+          <div class="field" id="dataSampleKindWrap" hidden><label for="dataSampleKind">What is being tested</label>
+            <select class="select-input" id="dataSampleKind" style="width:100%"><option value="700.70">Sales invoices</option><option value="700.75">Credit notes</option></select>
           </div>
         </div>
+        <fieldset class="form-set">
+          <legend>Choose from</legend>
+          <div class="choice-row">
+            <label><input type="radio" name="dataSampleFrom" value="ledger" ${hasLedger ? "checked" : "disabled"}> The general ledger</label>
+            <label><input type="radio" name="dataSampleFrom" value="list" ${hasLedger ? "" : "checked"}> A list from the client</label>
+          </div>
+          <div id="dataSampleLedger">
+            <div class="account-picks" id="dataSampleAccounts"></div>
+            <div class="field" style="margin-top:10px"><label for="dataSampleSide">Postings to choose from</label>
+              <select class="select-input" id="dataSampleSide" style="width:100%">
+                <option value="debit">Debits only</option><option value="credit">Credits only</option><option value="both">Debits and credits</option>
+              </select></div>
+          </div>
+          <div id="dataSampleList" hidden>
+            <div class="file-drop"><input type="file" id="dataSampleFile" class="file-drop-input" accept=".csv,.txt" aria-label="Choose a CSV list" />
+              <div><strong>Choose a CSV list</strong><span>or paste the rows below</span></div></div>
+            <div class="field" style="margin-top:10px"><label for="dataSamplePopulation">Rows, with their heading line</label>
+              <textarea class="textarea" id="dataSamplePopulation" rows="4" placeholder="Reference&#9;Date&#9;Customer&#9;Amount"></textarea></div>
+            <div class="field"><label for="dataSampleSource">Where the list came from</label>
+              <input class="input" id="dataSampleSource" placeholder="e.g. Sales invoice listing, sent by the client on 5 March" /></div>
+          </div>
+          <div id="dataSampleCount" class="population-line" aria-live="polite"></div>
+        </fieldset>
+        <div class="inline-form-grid">
+          <div class="field"><label for="dataSampleMethod">How to choose</label>
+            <select class="select-input" id="dataSampleMethod" style="width:100%">
+              <option value="monetary_unit">By value, larger items more likely</option>
+              <option value="systematic_count">Evenly through the list</option>
+              <option value="random_seed">At random</option>
+              <option value="full_population">Test everything</option>
+            </select>
+          </div>
+          <div class="field"><label for="dataSampleSize">How many items</label>
+            <input class="input" id="dataSampleSize" type="number" min="0" step="1" inputmode="numeric" />
+          </div>
+        </div>
+        <label class="check-line"><input type="checkbox" id="dataSampleUsePm" ${confirmed ? "checked" : "disabled"}> Also test every item of ${confirmed ? esc(formatMoney(pm, eng)) : "performance materiality"} or more</label>
+        <div class="field" id="dataSampleReplaceWrap" style="margin-top:12px" hidden><label for="dataSampleReplacement">This paper already has a sample. Why choose again?</label>
+          <input class="input" id="dataSampleReplacement" /></div>
         <div class="modal-footer">
           <button type="button" class="btn" id="mCancel">Cancel</button>
-          <button type="submit" class="btn btn-primary">Save selection</button>
+          <button type="submit" class="btn btn-primary" id="dataSampleSubmit" ${confirmed ? "" : "disabled"}>Choose the sample</button>
         </div>
       </form>
     `);
     document.getElementById("mClose").addEventListener("click", closeModal);
     document.getElementById("mCancel").addEventListener("click", closeModal);
     const el = (suffix) => document.getElementById("dataSample" + suffix);
-    const updateSampleOptions = () => {
-      const full = el("Method").value === "full_population";
-      el("Size").disabled = full;
-      el("Size").required = !full;
-      if (el("Section").value === "700" && el("Paper").value.trim() === "700.75") el("Credits").checked = true;
+    const from = () => document.querySelector('[name="dataSampleFrom"]:checked')?.value || "list";
+    const section = () => sections.find((sec) => sec.code === el("Section").value);
+    const paperText = (sec, ref) => formatWpRefForScheme(ref, wpFindAreaDef(sec.areaId || sec.code)) || ref;
+    // The file keeps one reference whichever numbering is on screen.
+    const paperRef = () => {
+      const sec = section();
+      if (!sec) return "";
+      if (sec.code === "700") return el("Kind").value;
+      const typed = el("Paper").value.trim();
+      const shown = schemeRefForArea(sec.areaId || sec.code);
+      return shown && typed.toUpperCase().startsWith(`${shown.toUpperCase()}.`) ? sec.code + typed.slice(shown.length) : typed;
     };
-    el("Method").addEventListener("change", updateSampleOptions);
-    el("Section").addEventListener("change", updateSampleOptions);
-    el("Paper").addEventListener("change", updateSampleOptions);
-    updateSampleOptions();
-    document.getElementById("dataSampleForm").addEventListener("submit", (event) => {
+    let pool = { rows: [], problem: "" };
+    const existing = () => (eng.samples || []).some((row) => String(row.section) === el("Section").value && String(row.paper || "") === paperRef());
+    const count = () => {
+      const picked = [...document.querySelectorAll("[data-sample-account]:checked")].map((box) => box.value);
+      if (from() === "ledger") {
+        const found = populationFromLedger(eng, picked, el("Side").value);
+        pool = { rows: found.rows, openings: found.openings, picked, problem: !el("Section").value ? "Choose a section to see its accounts." : !picked.length ? "Tick at least one account." : found.rows.length ? "" : "These accounts have no postings of this kind." };
+      } else {
+        pool = el("Population").value.trim() ? populationFromText(el("Population").value) : { rows: [], problem: "Choose a file or paste the rows." };
+      }
+      const total = pool.rows.reduce((sum, row) => sum + (parseMoney(row.amount) || 0), 0);
+      const large = el("UsePm").checked && pm ? pool.rows.filter((row) => Math.abs(parseMoney(row.amount) || 0) >= pm).length : 0;
+      el("Count").textContent = pool.problem || `${pool.rows.length.toLocaleString("en-US")} items to choose from, adding up to ${formatMoney2(total, eng)}.${large ? ` ${large} ${large === 1 ? "is" : "are"} large enough to test on their own.` : ""}${pool.openings ? ` ${pool.openings} opening balance${pool.openings === 1 ? " is" : "s are"} left out.` : ""}`;
+      el("Count").classList.toggle("is-waiting", Boolean(pool.problem));
+      el("Size").disabled = el("Method").value === "full_population";
+      el("ReplaceWrap").hidden = !existing();
+    };
+    const showSection = () => {
+      const sec = section();
+      const sales = sec?.code === "700";
+      el("KindWrap").hidden = !sales;
+      el("PaperWrap").hidden = sales;
+      el("Paper").value = sec && !sales ? paperText(sec, `${sec.code}.40`) : "";
+      const accounts = (sec?.leadSheet?.accounts || []).map((row) => ({ code: String(row.accountCode || row.code || "").trim(), name: row.accountName || row.name || "" })).filter((row) => row.code);
+      const lines = new Map();
+      for (const line of eng.glLines || []) {
+        const code = String(line.accountCode || "").trim();
+        const was = lines.get(code) || { count: 0, net: 0 };
+        lines.set(code, { count: was.count + 1, net: was.net + wpNum(line.debit) - wpNum(line.credit) });
+      }
+      el("Accounts").innerHTML = accounts.length ? accounts.map((row) => `<label><input type="checkbox" data-sample-account value="${esc(row.code)}" ${lines.has(row.code) ? "checked" : "disabled"}> <span>${esc(row.code)} ${esc(row.name)}</span> <small>${lines.has(row.code) ? `${lines.get(row.code).count} lines` : "none in the ledger"}</small></label>`).join("")
+        : sec ? '<p class="card-sub">This section has no accounts on its lead sheet yet. Fill the lead sheets from the trial balance first, or use a list from the client.</p>' : "";
+      const net = accounts.reduce((sum, row) => sum + (lines.get(row.code)?.net || 0), 0);
+      el("Side").value = net < 0 ? "credit" : "debit";
+      if (sales && el("Kind").value === "700.75") el("Side").value = "debit";
+      count();
+    };
+    el("Section").addEventListener("change", showSection);
+    el("Kind").addEventListener("change", showSection);
+    ["Side", "Method", "UsePm", "Paper", "Population"].forEach((name) => el(name).addEventListener("change", count));
+    el("Accounts").addEventListener("change", count);
+    document.querySelectorAll('[name="dataSampleFrom"]').forEach((radio) => radio.addEventListener("change", () => {
+      el("Ledger").hidden = from() !== "ledger";
+      el("List").hidden = from() === "ledger";
+      count();
+    }));
+    el("Ledger").hidden = from() !== "ledger";
+    el("List").hidden = from() === "ledger";
+    el("File").addEventListener("change", async () => {
+      const file = el("File").files[0];
+      if (!file) return;
+      el("Population").value = await file.text();
+      if (!el("Source").value) el("Source").value = file.name;
+      count();
+    });
+    showSection();
+    document.getElementById("dataSampleForm").addEventListener("submit", async (event) => {
       event.preventDefault();
-      let population;
-      try { population = JSON.parse(el("Population").value); } catch (_) {}
-      if (!Array.isArray(population) || !population.length || population.some((row) =>
-        !row || typeof row.reference !== "string" || !row.reference.trim() || parseMoney(row.amount) === null
-      )) {
-        toastProblem("Enter a non-empty JSON array with a reference and amount for each approved row.");
-        return;
-      }
-      const section = el("Section").value;
-      const paper = el("Paper").value.trim();
-      const sourceRef = el("Source").value.trim();
-      if (!section || !paper || !sourceRef || (section === "700" && !["700.70", "700.75"].includes(paper))) {
-        toastProblem(section === "700" ? "Choose paper 700.70 for invoices or 700.75 for credits, and enter the source reference."
-          : "Choose the section and enter the working-paper and source references.");
-        return;
-      }
+      count();
+      const sec = section();
+      const paper = paperRef();
       const approvedMethod = el("Method").value;
-      const size = approvedMethod !== "full_population" ? Number(el("Size").value) : undefined;
-      const docType = section !== "700" ? undefined : paper === "700.75" ? "credit_note" : "invoice";
+      const full = approvedMethod === "full_population";
+      const size = full ? undefined : Number(el("Size").value);
+      const listRef = el("Source").value.trim();
+      if (!sec) { toastProblem("Choose the section this sample is for.", "dataSampleSection"); return; }
+      if (!paper) { toastProblem("Enter the working paper this sample belongs to.", "dataSamplePaper"); return; }
+      if (pool.problem) { toastProblem(pool.problem, from() === "list" ? "dataSamplePopulation" : "dataSampleSide"); return; }
+      if (from() === "list" && !listRef) { toastProblem("Say where the list came from.", "dataSampleSource"); return; }
+      if (!full && (el("Size").value === "" || !Number.isInteger(size) || size < 0)) { toastProblem("Enter how many items to choose, as a whole number.", "dataSampleSize"); return; }
+      if (existing() && !el("Replacement").value.trim()) { toastProblem("Say why the sample is being chosen again.", "dataSampleReplacement"); return; }
+      const ledgerName = [...new Set((eng.importedFiles || []).filter((file) => file.kind === "gl").map((file) => file.sourceName))].join(", ");
+      const side = { debit: "debits", credit: "credits", both: "debits and credits" }[el("Side").value];
+      const mixed = pool.rows.some((row) => Number(row.amount) < 0);
       const input = {
-        save: true, final: true, population, sourceRef, section, paper, docType, size,
-        approvedMethod, stratum: el("Stratum").value.trim(),
-        usePmThreshold: el("UsePm").checked, includeCredits: el("Credits").checked,
+        save: true, final: true, population: pool.rows, section: sec.code, paper, size, approvedMethod,
+        sourceRef: from() === "ledger" ? `${ledgerName || "General ledger"}: ${side} on ${pool.picked.join(", ")}` : listRef,
+        docType: sec.code !== "700" ? undefined : paper === "700.75" ? "credit_note" : "invoice",
+        ...(approvedMethod === "random_seed" ? { seed: Math.floor(Math.random() * 1e9) } : {}),
+        usePmThreshold: el("UsePm").checked, includeCredits: mixed || paper === "700.75",
         replacementReason: el("Replacement").value.trim(),
       };
-      closeModal();
-      runConnectedDataOp("sample", {
+      const button = el("Submit");
+      button.disabled = true;
+      button.textContent = "Choosing…";
+      const ok = await runConnectedDataOp("sample", {
         eng, op: "select-sample", input,
         validate: (result) => result?.saved === true && Boolean(result.designId),
-        successMessage: (result) => `Selection ${result.designId} saved with ${result.size} item(s).`,
+        onDone: closeModal,
+        successMessage: (result) => `${result.size} item${result.size === 1 ? "" : "s"} chosen for ${paperText(sec, paper)}. They are listed under Sample selections.`,
       });
+      if (!ok && el("Submit")) { button.disabled = false; button.textContent = "Choose the sample"; }
     });
   }
 
@@ -2775,6 +3062,8 @@ let groupActorName = '';
     return "—";
   }
 
+  let reconShowAll = false;
+
   function renderDataTab(container) {
     const eng = getActiveEngagement();
     const recons = eng.tbRecons || [];
@@ -2804,109 +3093,107 @@ let groupActorName = '';
       : "";
     const isRunning = (op) => dataActionState[op]?.status === "running";
     const reqBadgeClass = (st) => (st === "Received" || st === "Closed" ? "badge-verified" : st === "Overdue" ? "badge-open" : st === "Draft" ? "badge-neutral" : "badge-draft");
+    const files = eng.importedFiles || [];
+    const canAdd = adapter.mode === "server" && connected && !eng.sealed;
+    const hasBoth = ["tb", "gl"].every((key) => files.some((file) => file.kind === key));
+    const differing = nonZeroReconRows.length;
+    const reconRows = reconShowAll || !differing ? (reconShowAll ? reconsShown : []) : nonZeroReconRows;
+    const failures = DATA_OP_META.map(({ key, label }) => ({ key, label, ...(dataActionState[key] || {}) })).filter((op) => op.status === "failed" || op.status === "running");
     container.innerHTML = `
-      <div class="toolbar">
-        <h2 class="card-title">TB-to-GL, Samples &amp; Evidence</h2>
-        <div class="pill-row">
-          <label>Section <select id="dataSection" class="select-input">
+      <div class="page-heading">
+        <div><h1>Client records</h1><p>Bring in the client's figures, agree them to the ledger, choose samples and keep the evidence.</p></div>
+        <div class="heading-actions">
+          ${sections.length ? `<label class="inline-label">Show <select id="dataSection" class="select-input">
             <option value="">All sections</option>
-            ${sections.map((section) => `<option value="${esc(section)}" ${section === dataSection ? "selected" : ""}>${esc(section)}</option>`).join("")}
-          </select></label>
-          <button type="button" class="btn btn-sm" id="btnRunRecon" ${isRunning("recon") ? "disabled" : ""}>Run TB-to-GL</button>
-          <button type="button" class="btn btn-sm" id="btnRunSample" ${isRunning("sample") ? "disabled" : ""}>Build a sample</button>
-          <button type="button" class="btn btn-sm" id="btnPrepareOpex" ${!connected || !disk.has(eng.id) || eng.sealed || pendingChanges(eng)
-            || (eng.opexPack && !eng.opexPack.stale) ? "disabled" : ""}>${eng.opexPack?.stale ? "Prepare replacement operating expenses WP" : "Prepare operating expenses WP"}</button>
-          <button type="button" class="btn btn-sm" id="btnIndexEvidence" ${isRunning("evidence") ? "disabled" : ""}>Index evidence</button>
-          <button type="button" class="btn btn-sm" id="btnStageImport" ${isRunning("import") ? "disabled" : ""}>Stage TB/GL Import</button>
-          <button type="button" class="btn btn-sm btn-export" id="btnExportClientRequest">Export Client Request (.xlsx)</button>
+            ${sections.map((section) => `<option value="${esc(section)}" ${section === dataSection ? "selected" : ""}>${esc(schemeRefForArea(section) || section)}</option>`).join("")}
+          </select></label>` : ""}
+          <button type="button" class="btn btn-primary" id="btnStageImport" ${canAdd ? "" : "disabled"}>Bring in records</button>
         </div>
       </div>
-      <div class="card review-card data-action-tracker" id="dataActionTracker">
-        <div class="card-header" style="margin-bottom:8px">
-          <div>
-            <h3 class="card-title">Data &amp; evidence action status</h3>
-            <div class="card-sub">${adapter.mode === "server" && connected ? "Connected server actions refresh the workspace from disk before marking Saved." : "Host/draft mode hands briefs to the agent as Drafted."}</div>
-          </div>
-        </div>
-        <div class="data-action-grid">
-          ${DATA_OP_META.map(({ key, label }) => {
-            const st = dataActionState[key] || { status: "idle", error: "" };
-            const [badgeCls, badgeText] = dataOpStatusBadge(st.status);
-            return `<div class="data-action-item" data-op="${key}" data-op-status="${esc(st.status)}">
-              <div class="data-action-top">
-                <strong>${esc(label)}</strong>
-                <span class="badge ${badgeCls}" data-op-pill="${key}">${esc(badgeText)}</span>
-              </div>
-              ${st.status === "failed" ? `<div class="data-action-err">
-                <span>${esc(st.error || "Operation failed.")}</span>
-                <button type="button" class="btn btn-sm" data-retry-op="${key}" ${isRunning(key) ? "disabled" : ""}>Retry</button>
-              </div>` : ""}
-            </div>`;
+      ${failures.map((op) => `<div class="banner ${op.status === "failed" ? "banner-danger" : "banner-info"} op-line" data-op="${op.key}" data-op-status="${esc(op.status)}" role="${op.status === "failed" ? "alert" : "status"}">
+        <div><strong>${esc(op.label)}${op.status === "failed" ? " did not finish" : " is running"}</strong>${op.error ? `<div>${esc(op.error)}</div>` : ""}</div>
+        ${op.status === "failed" ? `<button type="button" class="btn btn-sm" data-retry-op="${op.key}">Try again</button>` : ""}
+      </div>`).join("")}
+      <div class="card review-card">
+        <h2 class="card-title">What has been brought in</h2>
+        <ul class="record-list">
+          ${Object.entries(IMPORT_KINDS).map(([key, item]) => {
+            const mine = files.filter((file) => file.kind === key);
+            const lead = mine[mine.length - 1];
+            const total = lead?.totals || {};
+            const figures = total.total !== undefined ? `total ${formatMoney2(total.total, eng)}` : total.debit ? `debits ${formatMoney2(total.debit, eng)}` : "";
+            return `<li class="${mine.length ? "is-in" : ""}">
+              <span class="record-mark" aria-hidden="true">${mine.length ? "✓" : ""}</span>
+              <div><strong>${esc(item.label)}</strong>
+                <span>${mine.length ? mine.map((file) => esc([file.sourceName, `${Number(file.rowCount).toLocaleString("en-US")} lines`, file.period, file.importedAt ? `brought in ${String(file.importedAt).slice(0, 10)}` : ""].filter(Boolean).join(" · "))).join("<br>") + (figures ? ` · ${esc(figures)}` : "") : esc(item.hint)}</span></div>
+              <button type="button" class="btn btn-sm" data-import-kind="${key}" ${canAdd ? "" : "disabled"}>${mine.length ? "Add or replace" : "Bring in"}</button>
+            </li>`;
           }).join("")}
-        </div>
+        </ul>
       </div>
       ${eng.opexPack ? `<div class="banner ${eng.opexPack.stale ? "banner-warn" : "banner-info"}"><div><strong>Operating expenses working paper · Draft</strong>
         <div class="card-sub">${esc(eng.opexPack.workbook)} · ${eng.opexPack.stale ? "Sources or materiality changed. Review the selection before using it."
           : `${esc(eng.opexPack.selected)} selected · evidence testing outstanding`}</div></div></div>` : ""}
       <div class="card review-card">
-        <h3 class="card-title">Account reconciliation</h3>
-        <div class="card-sub">Every GL account tied to the TB individually. Variance must be zero; a net-zero difference that hides offsetting variances is still a finding.</div>
-        ${nonZeroReconRows.length ? `<div class="banner banner-warn" id="reconVarianceBanner" role="alert" style="margin-top:8px"><div>
-          <strong>${hasOppositeVariances ? "Offsetting / opposite variances detected (net-zero trap)" : "Non-zero reconciliation variances detected"}</strong>
-          <div>${nonZeroReconRows.length} account row(s) have non-zero variances (net sum ${esc(formatMoney(netReconVariance))}). Every account must tie to zero individually.</div>
-        </div></div>` : ""}
+        <div class="card-header">
+          <div><h2 class="card-title">Trial balance compared to the ledger</h2>
+            <div class="card-sub">Each account is compared on its own, so two differences that cancel out still show.</div></div>
+          <div class="pill-row">
+            ${recons.length ? `<button type="button" class="btn btn-sm" id="btnReconAll" aria-expanded="${reconShowAll}">${reconShowAll ? "Hide accounts that agree" : `Show all ${reconsShown.length} accounts`}</button>` : ""}
+            <button type="button" class="btn btn-sm" id="btnRunRecon" ${isRunning("recon") || !hasBoth || eng.sealed ? "disabled" : ""}>${recons.length ? "Compare again" : "Compare"}</button>
+          </div>
+        </div>
+        ${recons.length ? (differing ? `<div class="banner banner-warn" id="reconVarianceBanner" role="alert"><div>
+          <strong>${differing} of ${reconsShown.length} accounts ${differing === 1 ? "does" : "do"} not agree</strong>
+          <div>${hasOppositeVariances ? "Some differences are in opposite directions, so the total hides them. " : ""}They add up to ${esc(formatMoney2(netReconVariance, eng))}. Each one needs an explanation.</div>
+        </div></div>` : `<div class="banner banner-ok"><div><strong>All ${reconsShown.length} accounts agree to the ledger.</strong></div></div>`)
+          : `<div class="empty-state"><p>${hasBoth ? "Ready to compare." : "Nothing to compare yet."}</p><p class="card-sub">${hasBoth ? "Press Compare to check every account." : "Bring in the trial balance and the general ledger. They are compared as soon as both are here."}</p></div>`}
         ${hasApOnlyCoverage ? `<div class="banner banner-info" id="reconCoverageBanner" style="margin-top:8px"><div>
-          <strong>Partial extract coverage</strong> — One or more rows come from an AP-only extract. Confirm completeness before concluding.
+          <strong>The ledger covers only some accounts.</strong> Confirm that nothing is missing before you conclude.
           ${eng.reconMeta?.coverageNote ? `<div>${esc(eng.reconMeta.coverageNote)}</div>` : ""}
         </div></div>` : ""}
-        ${recons.length ? table(
-          ["Section", "Account", "Coverage type", "TB closing", "GL opening", "GL movement", "GL closing", "Variance", "Status", "Source"],
-          reconsShown.map((r) => {
-            const cov = reconCoverageType(r, eng);
-            const isFull = /full/i.test(cov);
-            const covHtml = `<span class="badge ${isFull ? "badge-verified" : "badge-draft"}">${esc(cov)}</span>`;
+        ${reconRows.length ? table(
+          ["Account", "Section", "Trial balance", "Ledger opening", "Ledger movement", "Ledger closing", "Difference"],
+          reconRows.map((r) => {
             const v = reconRowVariance(r);
-            const vText = formatMoney2(r.variance !== undefined && r.variance !== "" && r.variance !== null ? r.variance : v, eng);
-            const varHtml = Math.abs(v) > 0.005
-              ? `${esc(vText)} <span class="badge badge-open">Non-zero</span>`
-              : esc(vText);
             return [
+              [r.accountCode || r.code, r.accountName || r.name].filter(Boolean).join(" "),
               inferReconSection(r, eng),
-              [r.accountCode || r.code, r.accountName || r.name].filter(Boolean).join(" · "),
-              { html: covHtml },
               formatMoney2(r.tbBalance, eng), formatMoney2(r.glOpening, eng), formatMoney2(r.glMovement, eng), formatMoney2(r.glClosing, eng),
-              { html: varHtml }, r.status || (Math.abs(v) < 0.005 ? "Agreed" : "Variance"), r.sourceRef || r.source || "TB/GL import",
+              { html: Math.abs(v) > 0.005 ? `<strong class="is-out">${esc(formatMoney2(v, eng))}</strong>` : '<span class="is-agreed">Agrees</span>' },
             ];
           }),
-          [3, 4, 5, 6, 7],
-          reconsShown.map((r) => (Math.abs(reconRowVariance(r)) > 0.005 ? "row-variance" : ""))
-        ) : `<div class="empty-state"><p>No reconciliation rows yet.</p>
-            <p class="card-sub">Run the account-by-account TB-to-GL for the section, then sync the rows into 02_Reconciliations.</p></div>`}
-        ${reconsShown.length ? `<div class="toolbar" style="margin-top:8px"><span class="card-sub">Rows ${reconsShown.length} · TB ${esc(formatMoney2(sum(reconsShown, "tbBalance"), eng))} · GL ${esc(formatMoney2(sum(reconsShown, "glClosing"), eng))} · Net variance ${esc(formatMoney2(netReconVariance, eng))} · Non-zero rows ${nonZeroReconRows.length}</span></div>` : ""}
+          [2, 3, 4, 5, 6],
+          reconRows.map((r) => (Math.abs(reconRowVariance(r)) > 0.005 ? "row-variance" : ""))
+        ) : ""}
+        ${reconRows.length ? `<p class="card-sub table-foot">Trial balance ${esc(formatMoney2(sum(reconsShown, "tbBalance"), eng))} · Ledger ${esc(formatMoney2(sum(reconsShown, "glClosing"), eng))} · Difference ${esc(formatMoney2(netReconVariance, eng))}</p>` : ""}
       </div>
       ${tbCoverageHtml(eng)}
       <div class="card review-card">
-        <h3 class="card-title">Sample selections</h3>
+        <div class="card-header">
+          <div><h2 class="card-title">Samples</h2><div class="card-sub">Items chosen for testing. Each one also appears on its working paper.</div></div>
+          <div class="pill-row">
+            <button type="button" class="btn btn-sm" id="btnPrepareOpex" ${!connected || !disk.has(eng.id) || eng.sealed || pendingChanges(eng)
+              || (eng.opexPack && !eng.opexPack.stale) ? "disabled" : ""}>${eng.opexPack?.stale ? "Redo the expenses paper" : "Prepare the expenses paper"}</button>
+            <button type="button" class="btn btn-sm" id="btnRunSample" ${isRunning("sample") || eng.sealed ? "disabled" : ""}>Choose a sample</button>
+          </div>
+        </div>
         ${samples.length ? table(
-          ["Section", "Paper", "Sample", "Stratum", "Pop. version", "Date", "Reference", "Description", "Amount", "Source row", "Evidence", "Result"],
+          ["Sample", "Date", "Reference", "Description", "Amount", "Chosen because", "Evidence", "Result"],
           samplesShown.map((r) => [
-            r.section || "—",
-            r.paper || "—",
-            r.sampleId || r.id || "—",
-            sampleStratumLabel(r),
-            r.populationVersion || r.popVersion || r.selectionVersion || "—",
-            r.date || "—",
+            r.sampleId || r.id || "",
+            r.date || "",
             sampleReferenceLabel(r),
-            r.description || "—",
-            formatMoney(r.amount, eng),
-            sampleSourceRowLabel(r),
+            r.description || "",
+            formatMoney2(r.amount, eng),
+            sampleStratumLabel(r),
             sampleEvidenceLabel(r),
-            r.result || r.stage || "—",
+            r.result || r.stage || "Not tested yet",
           ]),
-          [8]
-        ) : `<div class="empty-state"><p>No sample selected yet.</p>
-            <p class="card-sub">Key items above the threshold plus the residual selection, with N, n, interval and the random start recorded.</p></div>`}
-        ${samplesShown.length ? `<div class="toolbar" style="margin-top:8px"><span class="card-sub">Items ${samplesShown.length} · Selected amount ${esc(formatMoney(sum(samplesShown, "amount")))}</span></div>` : ""}
+          [4]
+        ) : `<div class="empty-state"><p>No sample chosen yet.</p>
+            <p class="card-sub">Large items are tested on their own, and a selection is made from the rest.</p></div>`}
+        ${samplesShown.length ? `<div class="toolbar" style="margin-top:8px"><span class="card-sub">${samplesShown.length} items · ${esc(formatMoney2(sum(samplesShown, "amount"), eng))}</span></div>` : ""}
       </div>
       ${(eng.sampleQuarantine && eng.sampleQuarantine.length) ? `<div class="card review-card">
         <div class="banner banner-warn" style="margin-bottom:10px">
@@ -2925,74 +3212,65 @@ let groupActorName = '';
       <div class="card review-card">
         <div class="card-header">
           <div>
-            <h3 class="card-title">Evidence register</h3>
-            <div class="card-sub">Documents on file under 05_Evidence, with SHA-256 hashes recorded when indexed.</div>
+            <h2 class="card-title">Evidence</h2>
+            <div class="card-sub">Documents kept in the client's file. A fingerprint of each one is recorded, so a later change to it shows.</div>
           </div>
           <div class="pill-row">
             <select id="evUploadSection" class="select-input" aria-label="Evidence section">
-              <option value="">General / Unscoped</option>
+              <option value="">No section</option>
               ${wpActiveScopedSections(eng).map((s) => `<option value="${esc(s.code)}">${esc(schemeRefForArea(s.areaId || s.code))} · ${esc(s.name)}</option>`).join("")}
             </select>
-            <button type="button" class="btn btn-sm btn-primary" id="btnPickEvidence" ${adapter.mode !== "server" || eng.sealed ? "disabled" : ""}>Upload Evidence</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btnPickEvidence" ${adapter.mode !== "server" || eng.sealed ? "disabled" : ""}>Add documents</button>
+            <button type="button" class="btn btn-sm" id="btnIndexEvidence" title="Adds documents that were copied straight into the client's 05_Evidence folder" ${isRunning("evidence") || eng.sealed ? "disabled" : ""}>Check the folder</button>
             <input type="file" id="evidenceFileInput" multiple hidden />
           </div>
         </div>
         ${adapter.mode === "server" && !eng.sealed ? `<div class="evidence-dropzone" id="evidenceDropzone" tabindex="0" role="button" aria-label="Drop evidence files to upload">
-          <strong>Drag &amp; drop evidence files here</strong>
-          <p>Invoices, bank statements, delivery notes, PDFs, CSV/XLSX — uploaded &amp; SHA-256 indexed immediately.</p>
+          <strong>Drop documents here</strong>
+          <p>Invoices, bank statements, delivery notes, contracts, spreadsheets.</p>
         </div>` : ""}
         ${evidence.length ? table(
-          ["Ref", "Section", "Type", "Document", "SHA-256", "Indexed", "Action"],
+          ["Reference", "Section", "Document", "Added", ""],
           evidenceShown.map((e) => {
             const href = API_BASE + "/api/engagements/" + encodeURIComponent(eng.id) + "/files/" + encodeURIComponent(e.ref || e.file || "");
             const actionHtml = adapter.mode === "server" && (e.ref || e.file)
-              ? `<a class="evidence-chip-btn" href="${esc(href)}" target="_blank" rel="noopener">Preview / Download</a>`
-              : "—";
-            return [e.ref, e.section, e.type, e.file, String(e.sha256 || "").slice(0, 16) + (e.sha256 ? "…" : ""), e.indexedAt, { html: actionHtml }];
+              ? `<a class="evidence-chip-btn" href="${esc(href)}" target="_blank" rel="noopener">Open</a>`
+              : "";
+            return [e.ref, schemeRefForArea(e.section) || e.section, String(e.file || "").replace(/^05_Evidence\//, ""), String(e.indexedAt || "").slice(0, 16).replace("T", " "), { html: actionHtml }];
           })
-        ) : `<div class="empty-state"><p>No evidence indexed yet.</p>
-            <p class="card-sub">Upload a document above or drop files here. Items cannot be marked Verified until supporting evidence exists.</p></div>`}
+        ) : `<div class="empty-state"><p>No documents yet.</p>
+            <p class="card-sub">A procedure can't be marked Verified until there is evidence for it.</p></div>`}
       </div>
       <div class="card review-card" id="evidenceRequestsCard">
         <div class="card-header">
           <div>
-            <h3 class="card-title">Evidence request register (${requestsShown.length})</h3>
-            <div class="card-sub">External requests and confirmations are auditor-controlled and never sent automatically.</div>
+            <h2 class="card-title">Requests to the client and others</h2>
+            <div class="card-sub">Keep track of what you asked for. The app never sends anything itself.</div>
           </div>
-          <button type="button" class="btn btn-sm" id="btnAddEvidenceRequest" ${isRunning("requests") || eng.sealed ? "disabled" : ""}>+ Add request</button>
+          <div class="pill-row">
+            <button type="button" class="btn btn-sm" id="btnExportClientRequest">Save the list to Excel</button>
+            <button type="button" class="btn btn-sm" id="btnAddEvidenceRequest" ${isRunning("requests") || eng.sealed ? "disabled" : ""}>Add a request</button>
+          </div>
         </div>
-        ${requestsShown.length ? `<div class="table-scroll"><table class="review-table data-requests-table">
-          <thead><tr>
-            <th scope="col">Section</th><th scope="col">Risk ID</th><th scope="col">Title</th><th scope="col">Kind</th>
-            <th scope="col">Owner</th><th scope="col">Due date</th><th scope="col">Version</th><th scope="col">Status</th>
-            <th scope="col">Outstanding items</th><th scope="col">Alternative work</th><th scope="col">Escalated</th><th scope="col">Action</th>
-          </tr></thead>
-          <tbody>
-            ${requestsShown.map((req) => {
-              const origIdx = requests.indexOf(req);
-              const st = req.status || "Draft";
-              return `<tr>
-                <td>${esc(req.section || "")}</td>
-                <td class="ctx-mono">${esc(req.riskId || "")}</td>
-                <td><strong>${esc(req.title || "")}</strong></td>
-                <td>${esc(req.kind || "Request")}</td>
-                <td>${esc(req.owner || "")}</td>
-                <td>${esc(req.dueDate || "")}</td>
-                <td>${esc(req.version || "1")}</td>
-                <td><span class="badge ${reqBadgeClass(st)}">${esc(st)}</span></td>
-                <td>${esc(req.outstandingItems || "")}</td>
-                <td>${esc(req.alternativeWork || "")}</td>
-                <td>${req.escalated ? '<span class="badge badge-open">Escalated</span>' : "No"}</td>
-                <td><button type="button" class="btn btn-sm" data-edit-request="${origIdx}" ${isRunning("requests") || eng.sealed ? "disabled" : ""}>Update</button></td>
-              </tr>`;
-            }).join("")}
-          </tbody>
-        </table></div>` : `<div class="empty-state"><p>No evidence requests or confirmations logged yet.</p>
-          <p class="card-sub">Track client PBC requests and third-party confirmations here. External communications remain strictly auditor-controlled.</p></div>`}
+        ${requestsShown.length ? table(
+          ["Request", "Section", "Who", "Due", "Status", "Still waiting for", ""],
+          requestsShown.map((req) => {
+            const st = req.status || "Draft";
+            return [
+              { html: `<strong>${esc(req.title || "")}</strong>${req.kind === "Confirmation" ? '<div class="card-sub">Confirmation from a third party</div>' : ""}${req.alternativeWork ? `<div class="card-sub">Instead: ${esc(req.alternativeWork)}</div>` : ""}` },
+              [schemeRefForArea(req.section) || req.section, req.riskId].filter(Boolean).join(" · "), req.owner || "", req.dueDate || "",
+              { html: `<span class="badge ${reqBadgeClass(st)}">${esc(st)}</span>${req.escalated ? ' <span class="badge badge-open">Escalated</span>' : ""}` },
+              req.outstandingItems || "",
+              { html: `<button type="button" class="btn btn-sm" data-edit-request="${requests.indexOf(req)}" ${isRunning("requests") || eng.sealed ? "disabled" : ""}>Update</button>` },
+            ];
+          })
+        ) : `<div class="empty-state"><p>No requests yet.</p></div>`}
       </div>
       ${Math.max(eng.tbReconCount || 0, eng.sampleCount || 0) > historyLimit
         ? '<button type="button" class="btn" id="btnMoreAuditRows">Load more rows</button>' : ""}`;
-    document.getElementById("dataSection").addEventListener("change", (event) => {
+    document.getElementById("btnReconAll")?.addEventListener("click", () => { reconShowAll = !reconShowAll; renderMainContent(); });
+    container.querySelectorAll("[data-import-kind]").forEach((btn) => btn.addEventListener("click", () => openStageImportModal(eng, btn.dataset.importKind)));
+    document.getElementById("dataSection")?.addEventListener("change", (event) => {
       dataSection = event.target.value;
       renderDataTab(container);
     });
@@ -3001,18 +3279,14 @@ let groupActorName = '';
       if (replacementFor && !window.confirm("Request a new selection from the updated sources? The original working paper and selection will be retained.")) return;
       sendAppCommand(eng, {action: "prepare-opex", replacementFor});
     });
-    const runRecon = () => {
+    const startRecon = () => {
       if (isRunning("recon")) return;
       if (adapter.mode === "server" && connected) {
-        runConnectedDataOp("recon", {
-          eng, op: "reconcile-accounts", input: { save: true },
-          validate: (result) => result?.saved === true && Array.isArray(result.reconciledRows) && result.reconciledRows.length > 0,
-          successMessage: (result) => `${result.reconciledRows.length} reconciliation row(s) saved. ${result.balanced ? "Balances agree." : "Review the open differences."}`,
-        });
+        runRecon(eng);
         return;
       }
       sendToAgent(`Run the account-by-account TB-to-GL reconciliation for ${eng.shortName} FY${eng.fy} (${eng.folderPath}) and publish the rows with audit_engine.py sync-all. Flag every account whose opening + movement does not equal the TB closing, including accounts missing from the TB.`);
-      dataActionState.recon = { status: "drafted", error: "", updatedAt: nowLocal(), retryFn: runRecon };
+      dataActionState.recon = { status: "drafted", error: "", updatedAt: nowLocal(), retryFn: startRecon };
       renderDataTab(container);
     };
     const runSample = () => {
@@ -3031,7 +3305,7 @@ let groupActorName = '';
         runConnectedDataOp("evidence", {
           eng, op: "index-evidence", input: { scan: true, section: dataSection || "" },
           validate: (result) => Number.isInteger(result?.indexed) && Number.isInteger(result.skipped) && Array.isArray(result.entries),
-          successMessage: (result) => `Evidence index: ${result.indexed} added, ${result.skipped} already indexed.`,
+          successMessage: (result) => (result.indexed ? `${result.indexed} new document${result.indexed === 1 ? "" : "s"} added from the folder.` : "No new documents in the folder."),
         });
         return;
       }
@@ -3039,13 +3313,13 @@ let groupActorName = '';
       dataActionState.evidence = { status: "drafted", error: "", updatedAt: nowLocal(), retryFn: runEvidence };
       renderDataTab(container);
     };
-    document.getElementById("btnRunRecon").addEventListener("click", runRecon);
+    document.getElementById("btnRunRecon").addEventListener("click", startRecon);
     bindTbCoverage(eng);
     document.getElementById("btnRunSample").addEventListener("click", runSample);
     document.getElementById("btnIndexEvidence").addEventListener("click", runEvidence);
     const uploadEvidenceFiles = async (fileList) => {
       if (adapter.mode !== "server" || !connected || eng.sealed) {
-        toastProblem("Connect an editable engagement on the server to upload evidence.");
+        toastProblem("Documents can't be added right now, because the file is sealed or the app is not connected.");
         return;
       }
       const files = Array.from(fileList || []);
@@ -3060,27 +3334,25 @@ let groupActorName = '';
             section,
             type: file.type && file.type.includes("pdf") ? "PDF" : "Document",
           });
-          const res = await fetch(
-            API_BASE + "/api/engagements/" + encodeURIComponent(eng.id) + "/files?" + qs.toString(),
+          const { res, payload } = await apiFetch(
+            "/api/engagements/" + encodeURIComponent(eng.id) + "/files?" + qs.toString(),
             {
               method: "POST",
               headers: { "Content-Type": file.type || "application/octet-stream" },
               body: file,
             }
           );
-          let payload = {};
-          try { payload = await res.json(); } catch (_) {}
           if (!res.ok || payload?.ok === false) {
-            toastProblem(`Upload failed for ${file.name}: ${payload?.error?.message || "HTTP " + res.status}`);
+            toastProblem(`${file.name} was not added. ${payload?.error?.message || "Try again."}`);
           } else {
             uploaded += 1;
           }
         } catch (err) {
-          toastProblem(`Upload failed for ${file.name}: ${err?.message || "Network error"}`);
+          toastProblem(`${file.name} was not added because the app did not answer. Try again.`);
         }
       }
       if (uploaded) {
-        toast(`Uploaded & indexed ${uploaded} evidence file(s).`);
+        toast(`${uploaded} document${uploaded === 1 ? "" : "s"} added.`);
         await refreshDisk(true);
       }
     };
@@ -3110,7 +3382,7 @@ let groupActorName = '';
         if (isRunning(op)) return;
         const retry = dataActionState[op]?.retryFn;
         if (typeof retry === "function") retry();
-        else if (op === "recon") runRecon();
+        else if (op === "recon") startRecon();
         else if (op === "sample") runSample();
         else if (op === "evidence") runEvidence();
         else if (op === "import") openStageImportModal(eng);

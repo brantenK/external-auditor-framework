@@ -44,28 +44,53 @@ export default async function audit() {
     for (const [group] of [["home"], ["workpapers"], ["review"], ["data"], ["settings"]]) {
       await step(`new client ${group}`, async () => { await nav(group); await page.waitForTimeout(500); await shot(`new client ${group} full`, { fullPage: true }); });
     }
+    const choose = async (kind, file) => {
+      await page.click(`[data-import-kind="${kind}"]`);
+      await page.setInputFiles("#impFile", typeof file === "string" ? path.join(FULL, file) : file);
+    };
+    const ready = () => page.waitForFunction(() => !document.getElementById("impSubmit").disabled, null, { timeout: 30000 });
     await step("import wrong file", async () => {
       await nav("data");
-      await page.click("#btnStageImport");
-      await shot("import form");
-      await page.fill("#impSourceRef", "C:\\Audit\\Holiday photos.csv");
-      await page.fill("#impRows", "name,colour\nbeach,blue\n");
-      await page.click("#impSubmit");
-      await page.waitForSelector('[data-op="import"][data-op-status="failed"]', { timeout: 30000 });
+      await choose("tb", { name: "Holiday photos.csv", mimeType: "text/csv", buffer: Buffer.from("name,colour\nbeach,blue\n") });
+      await page.waitForSelector("#impPreview .banner-danger");
+      await shot("import wrong file");
+      await page.setInputFiles("#impFile", { name: "accounts.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7") });
+      await page.waitForFunction(() => /Excel \(\.xlsx\) or CSV/.test(document.getElementById("impPreview").textContent));
+      await page.click("#mClose");
     });
-    const importRows = async (kind, file, label, period = "FY2026") => {
-      await page.click("#btnStageImport");
-      await page.selectOption("#impKind", kind);
-      await page.fill("#impPeriod", period);
-      await page.fill("#impSourceRef", file);
-      await page.fill("#impRows", csv(file));
-      await quiet();
-      await time(label, async () => { await page.click("#impSubmit"); await toast(/Batch .* added/); });
-    };
-    await step("import trial balance", () => importRows("tb", "trial-balance.csv", "import 65-account trial balance"));
-    await step("import ledger", () => importRows("gl", "general-ledger.csv", "import 816-line ledger"));
-    await step("reconcile", async () => { await time("reconcile", async () => { await page.click("#btnRunRecon"); await toast(/reconciliation row/); }); });
-    await step("data page after import", async () => { await shot("data page full", { fullPage: true }); });
+    await step("import with bad rows names the rows", async () => {
+      const rows = "accountCode,accountName,debit,credit\n1000,Bank,100,0\n2000,Loan,=A1,5\n";
+      await choose("tb", { name: "Trial balance draft.csv", mimeType: "text/csv", buffer: Buffer.from(rows) });
+      await page.waitForFunction(() => /Row 3/.test(document.getElementById("impPreview").textContent));
+      await page.click("#mClose");
+    });
+    await step("choose the trial balance", async () => { await choose("tb", "trial-balance.xlsx"); await ready(); });
+    await step("bring in the trial balance", () => time("bring in a 65-account trial balance", async () => { await page.click("#impSubmit"); await toast(/Trial balance brought in/); }));
+    await step("choose the ledger", async () => { await choose("gl", "general-ledger.csv"); await ready(); });
+    await step("bring in the ledger and compare", () => time("bring in an 816-line ledger and compare", async () => { await page.click("#impSubmit"); await toast(/65 accounts compared to the ledger. They all agree/); }));
+    await step("bring in last year's trial balance", async () => { await choose("py", "prior-trial-balance.csv"); await ready(); await page.click("#impSubmit"); await toast(/Last year's trial balance brought in/); });
+    await step("bring in the customer ageing", async () => { 
+      await choose("subledger", "customer-age-analysis.xlsx");
+      await page.waitForFunction(() => /Paste Special/.test(document.getElementById("impPreview").textContent));
+      await shot("ageing with formulas");
+      await page.setInputFiles("#impFile", path.join(FULL, "customer-age-analysis.csv")); await ready(); await shot("ageing preview"); await page.click("#impSubmit"); await toast(/ageing brought in/); });
+    await step("replace the trial balance", async () => {
+      const text = csv("trial-balance.csv").replace("1000,Cash at Bank - Main Operating Account", "1000,Cash at Bank - Main Account");
+      await choose("tb", { name: "trial-balance corrected.csv", mimeType: "text/csv", buffer: Buffer.from(text) });
+      await page.click("#impReplace");
+      await ready();
+      await page.click("#impSubmit");
+      await page.waitForSelector(".dialog-problem:not([hidden])");
+      await page.fill("#impReplaceReason", "Client corrected an account name");
+      await shot("replace a file");
+      await page.click("#impSubmit");
+      await toast(/65 accounts compared/);
+    });
+    await step("data page after import", async () => {
+      await shot("data page full", { fullPage: true });
+      await page.click("#btnReconAll");
+      await shot("all accounts", { fullPage: true });
+    });
     await step("fill lead sheets", async () => {
       await page.click("#tbFillLeadSheets");
       await page.waitForTimeout(500);
@@ -130,7 +155,12 @@ export default async function audit() {
       await page.waitForFunction(() => document.getElementById("profMandate").value === "Companies Act statutory audit", null, { timeout: 8000 })
         .catch(() => { throw new Error("What was typed in planning was lost when the page reloaded."); });
     });
-    await step("sample form", async () => { await nav("data"); await page.click("#btnRunSample"); await page.waitForSelector("#dataSamplePopulation"); });
+    await step("sample form", async () => {
+      await nav("data");
+      await page.click("#btnRunSample");
+      await page.selectOption("#dataSampleSection", "750");
+      await page.waitForSelector("[data-sample-account]");
+    });
     await step("escape closes a dialog", async () => {
       await page.keyboard.press("Escape");
       const open = await page.evaluate(() => !document.getElementById("modalBackdrop").classList.contains("hidden"));
