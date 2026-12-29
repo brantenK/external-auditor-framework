@@ -2616,6 +2616,8 @@ let groupActorName = '';
         ...(approvedMethod === "random_seed" ? { seed: Math.floor(Math.random() * 1e9) } : {}),
         usePmThreshold: el("UsePm").checked, includeCredits: mixed || paper === "700.75",
         replacementReason: el("Replacement").value.trim(),
+        // Which ledger this was chosen from, so the file can say when that ledger has been replaced.
+        ...(from() === "ledger" ? { populationVersion: `Ledger ${(eng.importedFiles || []).filter((file) => file.kind === "gl").map((file) => file.batchId).join("+")}` } : {}),
       };
       const button = el("Submit");
       button.disabled = true;
@@ -2902,6 +2904,16 @@ let groupActorName = '';
   }
 
   function bindTbCoverage(eng) {
+    document.getElementById("btnUpdateLeadSheets")?.addEventListener("click", () => {
+      const filled = CAT.fillLeadSheets(eng, { now: nowLocal(), idSuffix: Date.now().toString(36).slice(-4), replaceBalances: eng.replacedSourceEffects?.leadSheets || [] });
+      eng.sections = filled.sections;
+      eng.replacedSourceEffects = { ...eng.replacedSourceEffects, leadSheets: [] };
+      markPending(eng, "sections");
+      const action = `Updated ${filled.updated.length} lead sheet balance(s) to the replaced trial balance`;
+      appendHistoryEntry(eng, { actor: effectiveInitials("AUD"), phase: "02 - Planning & Materiality", section: "Trial balance coverage", action, summary: action, sources: [], evidenceStatus: "Attempted" });
+      saveState();
+      renderMainContent();
+    });
     const card = document.getElementById("tbCoverageCard");
     if (!card) return;
     const saved = (key, action) => {
@@ -3082,6 +3094,17 @@ let groupActorName = '';
 
   let reconShowAll = false;
 
+  // Work that still rests on a file the client has since corrected.
+  function replacedNotice(eng) {
+    const { leadSheets = [], samples = [] } = eng.sealed ? {} : eng.replacedSourceEffects || {};
+    const accounts = leadSheets.reduce((n, item) => n + item.accounts.length, 0);
+    const rows = (eng.samples || []).filter((row) => samples.includes(row.sampleId));
+    const papers = [...new Set(rows.map((row) => `${schemeRefForArea(row.section) || row.section}`))];
+    return (accounts ? `<div class="banner banner-warn" id="replacedTb"><div><strong>The trial balance was replaced.</strong> ${accounts} account${accounts === 1 ? "" : "s"} on the lead sheets still show${accounts === 1 ? "s" : ""} the earlier balance.</div>
+        <button type="button" class="btn btn-sm btn-primary" id="btnUpdateLeadSheets">Update the lead sheets</button></div>` : "")
+      + (rows.length ? `<div class="banner banner-warn" id="replacedGl"><div><strong>The ledger was replaced.</strong> The sample${papers.length === 1 ? "" : "s"} for ${esc(papers.join(", "))} came from the earlier one. Choose ${papers.length === 1 ? "it" : "them"} again.</div></div>` : "");
+  }
+
   function renderDataTab(container) {
     const eng = getActiveEngagement();
     const recons = eng.tbRecons || [];
@@ -3149,6 +3172,7 @@ let groupActorName = '';
           }).join("")}
         </ul>
       </div>
+      ${replacedNotice(eng)}
       ${eng.opexPack ? `<div class="banner ${eng.opexPack.stale ? "banner-warn" : "banner-info"}"><div><strong>Operating expenses working paper · Draft</strong>
         <div class="card-sub">${esc(eng.opexPack.workbook)} · ${eng.opexPack.stale ? "Sources or materiality changed. Review the selection before using it."
           : `${esc(eng.opexPack.selected)} selected · evidence testing outstanding`}</div></div></div>` : ""}
@@ -3451,6 +3475,7 @@ let groupActorName = '';
       return ["completion", "[data-ev-field], #btnAddEvent"];
     }
     if (reason === "No audit sections configured") return ["wizard", ""];
+    if (/: the trial balance was replaced/.test(reason)) return ["data", "#btnUpdateLeadSheets"];
     if (/^(TB-to-GL|TB-GL|GL reconciliation|Evidence request)|accounts? .*in no section|not covered/i.test(reason)) return ["data", ""];
     if (/^Journal /.test(reason)) return ["exceptions", ""];
     const sample = /^Sample .+? \((\S+) [^)]*\):/.exec(reason);
@@ -3486,6 +3511,7 @@ let groupActorName = '';
     })[text] || text
       .replace(/^Final analytical procedures remain open.*$/, "Finish the final analytical review")
       .replace(/^Accounting estimates evaluation remains open.*$/, "Conclude on the accounting estimates")
+      .replace(/^(\S+): the trial balance was replaced and this lead sheet .* balance of (.+); update the lead sheets$/, "Update lead sheet $1: the client replaced the trial balance ($2)")
       .replace(/^AFS /, "Financial statements: ").replace(/^TB-GL /, "Trial balance to ledger: ");
   }
 

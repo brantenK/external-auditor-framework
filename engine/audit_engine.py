@@ -576,6 +576,73 @@ def imported_files(child: Path) -> list[dict]:
     return files
 
 
+def replaced_source_effects(eng: dict, child: Path | None) -> dict:
+    """Work that still rests on a client file that has since been replaced.
+
+    Only files with a replaced trial balance or ledger are looked at. Lead sheet balances are compared with the
+    trial balance now in use, and samples with the ledger now in use.
+    """
+    effects: dict = {"leadSheets": [], "samples": []}
+    if child is None:
+        return effects
+    stores: dict = {"tb": {}, "gl": {}}
+    for kind in stores:
+        path = _batches_path(child, kind)
+        # Look before parsing: a ledger can run to many megabytes and is seldom replaced.
+        if path.is_file() and b'"replacedBatches"' in path.read_bytes():
+            stores[kind] = load_json(path, {})
+    if (stores["tb"].get("replacedBatches") if isinstance(stores["tb"], dict) else None):
+        now: dict[str, Decimal] = {}
+        for row in _tb_source_rows(child, eng)[0]:
+            code = str(row.get("accountCode") or "").strip()
+            try:
+                now[_account_key(code)] = now.get(_account_key(code), Decimal(0)) + _tb_row_balance(row, code)
+            except EngineError:
+                continue
+        before = {_account_key(row.get("accountCode")) for batch in stores["tb"]["replacedBatches"] for row in batch.get("rows") or []}
+        for section in eng.get("sections") or []:
+            lead = section.get("leadSheet") if isinstance(section.get("leadSheet"), dict) else {}
+            if section.get("scoped") is False:
+                continue
+            old = []
+            for acct in lead.get("accounts") or []:
+                key = _account_key(_lead_account_code(acct)) if isinstance(acct, dict) else ""
+                if not key or (key not in now and key not in before):
+                    continue
+                try:
+                    if acct.get("unadjusted") not in (None, ""):
+                        shown = _decimal(acct["unadjusted"], "Unadjusted")
+                    else:
+                        final = next((acct[name] for name in ("cy", "final") if acct.get(name) not in (None, "")), 0)
+                        shown = _decimal(final, "Balance") - _decimal(acct.get("adjustments") or 0, "Adjustments")
+                except EngineError:
+                    continue
+                if abs(abs(shown) - abs(now.get(key, Decimal(0)))) > Decimal("0.005"):
+                    old.append(_lead_account_code(acct))
+            if old:
+                effects["leadSheets"].append({"section": str(section.get("code") or ""), "accounts": old})
+    replaced = stores["gl"].get("replacedBatches") if isinstance(stores["gl"], dict) else None
+    if replaced:
+        current = {str(batch.get("batchId") or "") for batch in stores["gl"].get("batches") or []}
+        gone = {str(batch.get("batchId") or "") for batch in replaced} - current
+        lines = {line["sourceKey"]: line for line in imported_gl_lines(child)}
+        retired = {str(batch.get("sourceName") or "") for batch in replaced}
+        for sample in eng.get("samples") or []:
+            used = set(str(sample.get("populationVersion") or "").removeprefix("Ledger ").split("+"))
+            stale = bool(used & gone)
+            key = str(sample.get("sourceRow") or "")
+            if not stale and not used & current and key.rpartition(":")[0] in retired:
+                line = lines.get(key)
+                try:
+                    stale = line is None or abs(abs(_decimal(line.get("debit") or 0, "Debit") - _decimal(line.get("credit") or 0, "Credit"))
+                                                - abs(_decimal(sample.get("amount") or 0, "Sample"))) > Decimal("0.005")
+                except EngineError:
+                    stale = True
+            if stale:
+                effects["samples"].append(str(sample.get("sampleId") or ""))
+    return effects
+
+
 def _import_totals(rows: list[dict]) -> dict:
     """Column totals of an import, so it can be agreed to the client's own totals before it is used."""
     fields = [field for field in ("debit", "credit", "balance", "total")
@@ -701,6 +768,7 @@ def read_engagement(child: Path, identity=None) -> dict:
     eng["adjustedTb"] = adjusted_tb_summary(eng, child)
     eng["glLines"] = imported_gl_lines(child)
     eng["importedFiles"] = imported_files(child)
+    eng["replacedSourceEffects"] = replaced_source_effects(eng, child)
     return eng
 
 
@@ -2094,6 +2162,14 @@ def closeout_readiness(eng: dict, child: Path | None = None) -> dict:
                         coverage_open.append(f"{code}: schedule {ref} conclusion is blank")
 
     coverage_open.extend(_sample_coverage(eng, resolved_child, sections_by_code, exceptions_by_id))
+    effects = {"leadSheets": [], "samples": []} if eng.get("sealed") else replaced_source_effects(eng, resolved_child)
+    for item in effects["leadSheets"]:
+        coverage_open.append(f"{item['section']}: the trial balance was replaced and this lead sheet still shows the earlier balance of "
+                             f"{', '.join(item['accounts'])}; update the lead sheets")
+    by_id = {str(row.get("sampleId") or ""): row for row in eng.get("samples") or []}
+    for sample_id in effects["samples"]:
+        row = by_id[sample_id]
+        coverage_open.append(f"Sample {sample_id} ({row.get('section')} {row.get('paper')}): the ledger it was chosen from was replaced; choose the sample again")
     adjusted_tb = None if eng.get("sealed") else adjusted_trial_balance(eng, resolved_child)
     unmapped_accounts = unmapped_tb_accounts(eng, adjusted_tb)
     if unmapped_accounts:
@@ -6490,6 +6566,35 @@ def _import_amount(value, label: str, amount_format: str) -> Decimal:
         raise EngineError(f"{label} must be a number{reason}.")
 
 
+# A workbook is a ZIP file, so a small one can unpack to gigabytes. These limits hold a full ledger for a large client.
+_WORKBOOK_BYTES = 300 * 1024 * 1024
+_SHEET_ROWS = 400_000
+_SHEET_COLUMNS = 200
+
+
+def _check_workbook_size(source: Path) -> None:
+    """Refuse a workbook that would unpack to more than the computer can hold, before anything is unpacked."""
+    with zipfile.ZipFile(source) as package:
+        if sum(item.file_size for item in package.infolist()) > _WORKBOOK_BYTES:
+            raise EngineError("This workbook is too large to read once it is opened. Save only the sheet with the figures as a CSV file and choose that.")
+
+
+def _sheet_rows(sheet) -> list[list]:
+    """The cells of a sheet, without the empty rows and columns that stray formatting leaves far below and beside them."""
+    rows: list[list] = []
+    empty = 0
+    for row in sheet.iter_rows(values_only=True, max_col=_SHEET_COLUMNS):
+        if all(value is None for value in row):
+            empty += 1
+            continue
+        rows.extend([] for _ in range(empty))
+        empty = 0
+        rows.append(list(row))
+        if len(rows) > _SHEET_ROWS:
+            raise EngineError(f"This sheet has more than {_SHEET_ROWS:,} rows. Bring the file in as separate periods.")
+    return rows
+
+
 def _read_tabular_source(source: Path) -> tuple[list[list], list[list]]:
     """Return (val_table, raw_table) from .csv or .xlsx/.xlsm; raw_table preserves Excel formulas."""
     suffix = source.suffix.casefold()
@@ -6507,16 +6612,16 @@ def _read_tabular_source(source: Path) -> tuple[list[list], list[list]]:
         except ImportError:
             raise EngineError("openpyxl is required to read an .xlsx financial import. Install it, or export CSV.")
         try:
-            wb_raw = load_workbook(source, read_only=True, data_only=False)
-            wb_val = load_workbook(source, read_only=True, data_only=True)
+            _check_workbook_size(source)
+            wb_raw = load_workbook(source, read_only=True, data_only=False, keep_links=False)
+            wb_val = load_workbook(source, read_only=True, data_only=True, keep_links=False)
         except (OSError, ValueError) as error:
             raise WorkspaceBusyError(f"The workbook could not be read ({error}). Close it in Excel and retry.")
         except (zipfile.BadZipFile, KeyError, SyntaxError):  # XML errors are syntax errors.
             raise EngineError("This isn't a readable Excel workbook. It may be damaged, or another kind of file renamed to .xlsx. "
                               "Open it in Excel and save it again as .xlsx or CSV.")
         try:
-            raw_table = [list(row) for row in wb_raw.worksheets[0].iter_rows(values_only=True)]
-            val_table = [list(row) for row in wb_val.worksheets[0].iter_rows(values_only=True)]
+            raw_table, val_table = (_sheet_rows(book.worksheets[0]) for book in (wb_raw, wb_val))
         finally:
             wb_raw.close()
             wb_val.close()
