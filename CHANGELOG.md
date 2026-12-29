@@ -23,6 +23,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Amounts such as 1.234,56:** a cell in a paper refused them, though the forms took them.
 - **A paper opened during a save:** it could show schedules from before the save beside figures from after it. It is now made again from one version.
 
+### Fixed (saving while papers open)
+- **A save that waited for papers:** after opening many papers one after another, the next save waited until every one of them was made, which took up to a minute on a slow computer. A save no longer waits for a paper, and a paper that isn't wanted any more is given up.
+
 ### Fixed (Mac)
 - **A save that could hang:** now and then, filling the lead sheets or saving a large file on a Mac waited for minutes and then failed. The app now hands large work to the engine in a way that macOS can't stall.
 

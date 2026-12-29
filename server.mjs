@@ -22,6 +22,7 @@ import {
   findEngagement,
   fullEngagement,
   handleCommand,
+  inTurn,
   sameVersion,
   parseEngineJson,
   readJsonSafe,
@@ -228,7 +229,7 @@ async function loadAreaBridge() {
 }
 
 /** Catalogue titles and calculator results for a working-paper export. Without the bridge the paper still exports. */
-let paperTurn = Promise.resolve();
+const papers = inTurn();
 
 async function exportContext(engagement, section, live = false) {
   const bridge = await loadAreaBridge();
@@ -862,9 +863,9 @@ async function route(req, res) {
         return { result, paper, revision: paper?.revision };
       });
       // One at a time, so a row of papers being opened never holds up a save.
-      const turn = paperTurn.then(read);
-      paperTurn = turn.catch(() => {});
-      const { result, paper } = await turn;
+      const made = await papers(read, () => res.destroyed);
+      if (!made) return;
+      const { result, paper } = made;
       if (!paper) return fail(res, 422, "EPAPER", parseEngineJson(result.stderr)?.message || "The paper could not be opened.");
       return sendJson(res, 200, { ok: true, paper });
     }
