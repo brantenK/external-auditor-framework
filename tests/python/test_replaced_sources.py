@@ -70,6 +70,22 @@ def test_a_replaced_trial_balance_reopens_the_lead_sheet_and_the_comparison(fold
     assert not about(folder, "trial balance was replaced")
 
 
+def test_an_account_split_over_two_lead_sheets_is_compared_as_a_whole(folder):
+    path = folder / "engagement.json"
+
+    def split(first, second):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["sections"][0]["leadSheet"]["accounts"][0]["cy"] = first
+        data["sections"][1:] = [{**data["sections"][0], "code": "720", "leadSheet": {"accounts": [{"code": "5300", "cy": second}]}}]
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+    split(30, 20)
+    bring_in(folder, "tb", TB.replace("50", "65"), replace=True, replace_reason="Corrected by the client")
+    assert len(about(folder, "trial balance was replaced")) == 2
+    split(40, 25)
+    assert not about(folder, "trial balance was replaced")
+
+
 def test_a_sample_from_a_replaced_ledger_has_to_be_chosen_again(folder):
     choose(folder)
     assert not about(folder, "ledger it was chosen from")
