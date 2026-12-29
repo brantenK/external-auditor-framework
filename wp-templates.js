@@ -1603,7 +1603,7 @@ const eafWpTemplates = (function () {
       spec.rows.forEach((er) => evaluatedMap.set(er.index, er));
     }
 
-    const colIsNum = (label) => /amount|total|opening|closing|balance|debits|credits|difference|residual|variance|profit|dividend|transfer|cost|depreciation|impairment|value|tb|gl|pay|bonus|overtime|paye|uif|sdl|salary|benefit|allowance|proceeds|rate|days|hours|limit|drawn|unit|price|tax|vat|fee|interest|headroom/i.test(String(label));
+    const colIsNum = (label) => /amount|total|opening|closing|balance|debits|credits|difference|residual|variance|profit|dividend|transfer|cost|depreciation|impairment|value|tb|gl|pay|bonus|overtime|paye|uif|sdl|salary|benefit|allowance|proceeds|rate|days|hours|limit|drawn|unit|price|tax|vat|fee|interest|headroom|outstanding|quantity/i.test(String(label));
 
     return `
       <div class="card wp750-card">

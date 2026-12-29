@@ -95,6 +95,14 @@
     return isFinite(n) ? n : 0;
   }
 
+  // 9.25, 9.25% and 0.0925 all mean 9.25%.
+  function rateOf(raw) {
+    const text = str(raw);
+    const percent = text.endsWith("%");
+    const value = num(percent ? text.slice(0, -1).trim() : raw);
+    return percent || value >= 1 ? value / 100 : value;
+  }
+
   function round2(n) {
     return Math.round((Number(n) || 0) * 100) / 100;
   }
@@ -299,7 +307,7 @@
 
     // P5 - A08 Group loans and investments (5)
     ["A08", "A08.01", "347.10", "Group structure", "governance-and-evaluation", "lead", "347", ["Entity", "Share class", "Ownership %", "Votes %", "Agreement", "Control indicators", "Classification"]],
-    ["A08", "A08.02", "347.20", "Investment holdings", "roll-forward", "lead", "347", ["Entity", "Certificate", "Opening cost", "Additions", "Disposals", "Impairment", "Closing value", "TB difference"]],
+    ["A08", "A08.02", "347.20", "Investment holdings", "roll-forward", "lead", "347", ["Entity", "Certificate", "Opening cost", "Additions", "Disposals", "Impairment", "Closing value", "TB", "TB difference"]],
     ["A08", "A08.03", "347.30", "Reciprocal loan balances", "confirmation-and-facility", "lead", "347", ["Counterparty", "Facility", "Our balance", "Their balance", "Confirmation", "Timing items", "Residual"]],
     ["A08", "A08.04", "347.40", "Loan movement and terms", "roll-forward", "lead", "347", ["Facility", "Opening", "Advances", "Interest", "Repayments", "Closing", "Maturity", "Approval"]],
     ["A08", "A08.05", "347.50", "Intercompany transactions", "substantive-testing", "lead", "347", ["Party", "Charge", "Agreement", "Counter-entry", "Authority", "Market basis", "Disclosure ref"]],
@@ -358,7 +366,7 @@
 
     // P5 - A18 Finance costs (3)
     ["A18", "A18.01", "FC.10", "Interest-bearing facilities", "reconciliation", "linked", "750.40-G", ["Facility", "Loan ref", "Statement cost", "Ledger interest", "Fees", "Unmatched amount"]],
-    ["A18", "A18.02", "FC.20", "Interest recalculation", "recalculation", "linked", "750.40-G", ["Facility", "Start", "End", "Principal", "Rate", "Day basis", "Expected", "GL difference"]],
+    ["A18", "A18.02", "FC.20", "Interest recalculation", "recalculation", "linked", "750.40-G", ["Facility", "Start", "End", "Principal", "Rate", "Day basis", "Expected", "Ledger interest", "GL difference"]],
     ["A18", "A18.03", "FC.30", "Accrual and presentation", "presentation-and-disclosure", "linked", "750.40-G", ["Facility", "Last payment", "Year-end accrual", "Subsequent settlement", "Cash interest", "AFS line"]],
 
     // P5 - A19 Other income (3)
@@ -390,7 +398,7 @@
     ["A23", "A23.03", "INV.30", "Existence and completeness", "existence-and-rights", "template", null, ["Direction", "Site", "Stock code", "Unit", "Client count", "Auditor count", "Variance", "Recount", "Explanation", "Final listing"]],
     ["A23", "A23.04", "INV.40", "Cut-off and count roll-forward", "completeness-cutoff", "template", null, ["Stock code", "Count date", "Receipt ref", "Dispatch ref", "Movement date", "Units", "GL period", "Year-end quantity", "Difference"]],
     ["A23", "A23.05", "INV.50", "Cost and conversion", "substantive-testing", "template", null, ["Stock code", "Method", "Invoice", "Unit cost", "Freight", "Discount", "Labour", "Overhead", "Recalculated cost", "Difference"]],
-    ["A23", "A23.06", "INV.60", "Net realisable value", "substantive-testing", "template", null, ["Stock code", "Age", "Condition", "Unit cost", "Selling price", "Completion costs", "Selling costs", "NRV", "Write-down", "Difference"]],
+    ["A23", "A23.06", "INV.60", "Net realisable value", "substantive-testing", "template", null, ["Stock code", "Age", "Condition", "Unit cost", "Quantity", "Selling price", "Completion costs", "Selling costs", "NRV", "Write-down", "Difference"]],
     ["A23", "A23.07", "INV.70", "Ownership and goods in transit", "completeness-cutoff", "template", null, ["Shipment", "Supplier", "Delivery terms", "Transfer date", "Location", "Third-party confirmation", "Amount", "Period"]],
     ["A23", "A23.08", "INV.80", "Journals and presentation", "presentation-and-disclosure", "template", null, ["Class", "Journal", "Amount", "Support", "Approval", "Pledge", "AFS note", "Difference"]],
 
@@ -415,7 +423,7 @@
 
     // P6 - A27 Intangible assets (3)
     ["A27", "A27.01", "IA.10", "Rights and recognition", "existence-and-rights", "template", null, ["Asset", "Agreement", "Term", "Cost", "Control", "Useful life", "Support"]],
-    ["A27", "A27.02", "IA.20", "Movement and amortisation", "roll-forward", "template", null, ["Opening", "Additions", "Available for use", "Life", "Amortisation", "Disposals", "Impairment", "Closing", "TB"]],
+    ["A27", "A27.02", "IA.20", "Movement and amortisation", "roll-forward", "template", null, ["Asset", "Licence agreement", "Opening", "Additions", "Available for use", "Life", "Amortisation", "Disposals", "Impairment", "Closing", "TB"]],
     ["A27", "A27.03", "IA.30", "Impairment and disclosure", "governance-and-evaluation", "template", null, ["Asset", "Indicator", "Evidence", "Recoverable value", "Difference", "Note"]],
   ];
 
@@ -733,9 +741,9 @@
         const emp = str(rowVal(r, ["Employee code", "employeeCode"])) || `EMP-${i + 1}`;
         const taxBasis = str(rowVal(r, ["Tax basis", "taxBasis"]));
         const irp5 = str(rowVal(r, ["IRP5 ref", "irp5Ref"]));
-        const paye = num(rowVal(r, ["PAYE", "paye"]));
-        const uif = num(rowVal(r, ["UIF", "uif"]));
-        const sdl = num(rowVal(r, ["SDL", "sdl"]));
+        const paye = num(rowVal(r, ["PAYE", "paye", "Income tax withheld", "incomeTaxWithheld"]));
+        const uif = num(rowVal(r, ["UIF", "uif", "Social security", "socialSecurity"]));
+        const sdl = num(rowVal(r, ["SDL", "sdl", "Employer payroll levy", "employerPayrollLevy"]));
         const rawRec = rowVal(r, ["Recalculated", "recalculated"]);
         const recalc = hasVal(rawRec) ? round2(num(rawRec)) : round2(paye + uif + sdl);
         const payslip = round2(num(rowVal(r, ["Payslip", "payslip"])));
@@ -1946,6 +1954,16 @@
           }
         }
 
+        // The schedule's own column is one signed figure: deposits in transit plus, outstanding payments minus.
+        const outstanding = rowVal(r, ["Outstanding items", "outstandingItems"]);
+        const netItems = round2(num(outstanding));
+        const itemsAreSplit = hasVal(rawDeposits) || hasVal(rawPayments) || itemList.length > 0;
+        if (hasVal(outstanding) && !itemsAreSplit) {
+          if (netItems > 0) depositsSum = netItems;
+          else paymentsSum = round2(-netItems);
+          if (Math.abs(netItems) > EPS && !str(rowVal(r, ["Clearing date", "clearingDate"]))) rowOpenItems += 1;
+        }
+
         itemList.forEach((it) => {
           const a = round2(num(it && it.amount));
           const typ = str(it && it.type).toLowerCase();
@@ -1957,6 +1975,17 @@
         const adjustedBalance = round2(stmtBal + depositsSum - paymentsSum);
         const ledgerBalance = round2(num(rowVal(r, ["Ledger balance", "GL", "ledgerBalance", "gl"])));
         const variance = round2(adjustedBalance - ledgerBalance);
+
+        const enteredAdjusted = rowVal(r, ["Adjusted balance", "adjustedBalance"]);
+        const adjustedDiff = hasVal(enteredAdjusted) ? round2(num(enteredAdjusted) - adjustedBalance) : 0;
+        if (Math.abs(adjustedDiff) > EPS) {
+          variances.push({ label: `${acc} adjusted balance entered vs calculated`, amount: adjustedDiff });
+        }
+        if (hasVal(outstanding) && itemsAreSplit && Math.abs(round2(netItems - depositsSum + paymentsSum)) > EPS) {
+          alerts.push(`${acc}: Outstanding items ${curPrefix()}${money(netItems)} differs from the deposits and payments listed.`);
+        } else if (!itemsAreSplit && netItems > EPS && Math.abs(variance) > EPS && Math.abs(round2(variance - 2 * netItems)) <= EPS) {
+          alerts.push(`${acc}: enter outstanding payments with a minus sign, because they reduce the bank balance.`);
+        }
 
         if (linkedOnly) {
           linked620Count += 1;
@@ -2123,8 +2152,13 @@
         const disp = round2(num(rowVal(r, ["Disposals", "disposals"])));
         const imp = round2(num(rowVal(r, ["Impairment", "impairment"])));
         const close = round2(open + add - disp - imp);
-        const tb = round2(num(rowVal(r, ["TB", "tbBalance", "tb"])));
-        const diff = round2(close - tb);
+        const rawTb = rowVal(r, ["TB", "tbBalance", "tb"]);
+        const enteredDiff = rowVal(r, ["TB difference", "tbDifference"]);
+        const enteredClose = rowVal(r, ["Closing value", "closingValue"]);
+        const diff = hasVal(rawTb) ? round2(close - num(rawTb)) : round2(num(enteredDiff));
+        if (!hasVal(rawTb)) alerts.push(`${ent}: enter the TB balance to compare it with the closing value.`);
+        const closeDiff = hasVal(enteredClose) ? round2(num(enteredClose) - close) : 0;
+        if (Math.abs(closeDiff) > EPS) variances.push({ label: `${ent} closing value entered vs calculated`, amount: closeDiff });
         if (Math.abs(diff) > EPS) variances.push({ label: `${ent} investment vs TB`, amount: diff });
         return { index: i, entity: ent, closingValue: close, tbDifference: diff };
       });
@@ -2340,7 +2374,7 @@
       const evalRows = rows.map((r, i) => {
         const fac = str(rowVal(r, ["Facility", "facility"])) || `FAC-${i + 1}`;
         const principal = round2(num(rowVal(r, ["Principal", "principal"])));
-        const rate = num(rowVal(r, ["Rate", "rate"]));
+        const rate = rateOf(rowVal(r, ["Rate", "rate"]));
         const days = num(rowVal(r, ["Days", "days"]));
         const dayBasis = hasVal(rowVal(r, ["Day basis", "dayBasis"])) ? num(rowVal(r, ["Day basis", "dayBasis"])) : 365;
         const interest = round2(num(rowVal(r, ["Interest", "interest"])));
@@ -2438,7 +2472,7 @@
       const evalRows = rows.map((r, i) => {
         const fac = str(rowVal(r, ["Facility", "facility"])) || `FAC-${i + 1}`;
         const basis = num(rowVal(r, ["Daily basis", "dailyBasis"]));
-        const rate = num(rowVal(r, ["Rate", "rate"]));
+        const rate = rateOf(rowVal(r, ["Rate", "rate"]));
         const bal = num(rowVal(r, ["Daily balance", "dailyBalance", "principal"]));
         const days = hasVal(rowVal(r, ["Days", "days"])) ? num(rowVal(r, ["Days", "days"])) : 1;
         const feesMerged = r.feesMergedIntoInterest === true;
@@ -2838,7 +2872,7 @@
         const src = str(rowVal(r, ["Source", "source"]));
         const diff = round2(cv - tb);
         if (!hasVal(rawRate) || !src) alerts.push(`${item}: Rate or Tax base Source unconfirmed.`);
-        return { index: i, item, difference: diff, taxEffect: hasVal(rawRate) ? round2(diff * num(rawRate)) : null };
+        return { index: i, item, difference: diff, taxEffect: hasVal(rawRate) ? round2(diff * rateOf(rawRate)) : null };
       });
       return buildResult(meta, { alerts, blockers, variances, metrics: { rowCount: evalRows.length }, rows: evalRows });
     }
@@ -2916,10 +2950,7 @@
         const rawRate = rowVal(r, ["Applicable rate", "applicableRate"]);
         const taxable = round2(pbt + perm + tim - loss);
         if (!hasVal(rawRate)) alerts.push(`Row ${i + 1}: Applicable rate unconfirmed (never hardcoded).`);
-        // 27, 27% and 0.27 all mean 27%.
-        const percent = /%\s*$/.test(str(rawRate));
-        const rateValue = num(percent ? str(rawRate).replace(/%\s*$/, "") : rawRate);
-        const rate = percent || rateValue > 1 ? rateValue / 100 : rateValue;
+        const rate = rateOf(rawRate);
         const ct = hasVal(rawRate) ? round2(Math.max(0, taxable) * rate) : null;
         const enteredTaxable = rowVal(r, ["Taxable profit", "taxableProfit"]);
         if (hasVal(enteredTaxable) && Math.abs(round2(num(enteredTaxable) - taxable)) > EPS) {
@@ -2956,6 +2987,12 @@
         if (reportedTotal == null) reportedTotal = ledger;
         return { index: i, component: comp, currentYear: cy, pyComparative: py, ledger };
       });
+      // Each component can carry its own ledger amount, or one row can carry the total.
+      const ledgers = rows.map((r) => rowVal(r, ["Ledger", "ledger", "reportedTaxExpense"])).filter(hasVal).map((v) => round2(num(v)));
+      const totalRepeated = ledgers.every((v) => v === ledgers[0]) && Math.abs(round2(computedTotal - ledgers[0])) <= EPS;
+      if (ledgers.length > 1 && !hasVal(data && data.reportedTaxExpense) && !totalRepeated) {
+        reportedTotal = round2(ledgers.reduce((t, v) => t + v, 0));
+      }
       const diff = round2(computedTotal - (reportedTotal != null ? reportedTotal : computedTotal));
       if (Math.abs(diff) > EPS) variances.push({ label: "Tax expense bridge vs reported", amount: diff });
       return buildResult(meta, {
@@ -3136,25 +3173,33 @@
     }
 
     if (meta.ref === "FC.20") {
+      const missing = [];
       const evalRows = rows.map((r, i) => {
         const fac = str(rowVal(r, ["Facility", "facility"])) || `FAC-${i + 1}`;
         const start = str(rowVal(r, ["Start", "start"]));
         const end = str(rowVal(r, ["End", "end"]));
         const principal = round2(num(rowVal(r, ["Principal", "principal"])));
-        const rate = num(rowVal(r, ["Rate", "rate"]));
+        const rate = rateOf(rowVal(r, ["Rate", "rate"]));
         const dayBasis = num(rowVal(r, ["Day basis", "dayBasis"]));
-        const ledger = round2(num(rowVal(r, ["Ledger interest", "ledgerInterest"])));
+        const rawLedger = rowVal(r, ["Ledger interest", "ledgerInterest"]);
+        const enteredExpected = rowVal(r, ["Expected", "expected"]);
+        const enteredDiff = rowVal(r, ["GL difference", "glDifference"]);
         const rawDays = daysBetween(start, end);
         const days = rawDays != null ? rawDays + 1 : 0;
         if (dayBasis <= 0 || days <= 0) alerts.push(`${fac}: Day basis <= 0 or End < Start guarded.`);
         const expected = (dayBasis <= 0 || days <= 0) ? null : round2(principal * rate * (days / dayBasis));
-        const diff = expected == null ? null : round2(ledger - expected);
+        const diff = expected != null && hasVal(rawLedger) ? round2(num(rawLedger) - expected) : null;
+        if (!hasVal(rawLedger)) missing.push(`${fac}: enter the Ledger interest to compare it with the recalculated interest.`);
         if (diff != null && Math.abs(diff) > EPS) variances.push({ label: `${fac} interest recalc diff`, amount: diff });
+        const expectedDiff = expected != null && hasVal(enteredExpected) ? round2(num(enteredExpected) - expected) : 0;
+        if (Math.abs(expectedDiff) > EPS) variances.push({ label: `${fac} expected interest entered vs recalculated`, amount: expectedDiff });
+        const enteredGap = hasVal(enteredDiff) ? round2(num(enteredDiff) - (diff || 0)) : 0;
+        if (Math.abs(enteredGap) > EPS) variances.push({ label: `${fac} GL difference entered${diff == null ? "" : " vs calculated"}`, amount: enteredGap });
         return { index: i, facility: fac, expected, glDifference: diff };
       });
       return buildResult(meta, {
-        status: variances.length > 0 || alerts.length > 0 ? "Exception" : "Agreed",
-        alerts,
+        status: variances.length > 0 || alerts.length > 0 ? "Exception" : missing.length > 0 ? "Open" : "Agreed",
+        alerts: [...alerts, ...missing],
         blockers,
         variances,
         metrics: { rowCount: evalRows.length },
@@ -3708,11 +3753,13 @@
         const sp = round2(num(rowVal(r, ["Selling price", "sellingPrice"])));
         const cc = round2(num(rowVal(r, ["Completion costs", "completionCosts"])));
         const sc = round2(num(rowVal(r, ["Selling costs", "sellingCosts"])));
-        const qty = hasVal(rowVal(r, ["Quantity", "quantity"])) ? num(rowVal(r, ["Quantity", "quantity"])) : 1;
+        const rawQty = rowVal(r, ["Quantity", "quantity"]);
+        const qty = hasVal(rawQty) ? num(rawQty) : 1;
         const nrv = round2(sp - cc - sc);
         const wd = round2(Math.max(0, uCost - nrv) * qty);
         const clientWd = round2(num(rowVal(r, ["Write-down", "clientWriteDown"])));
         const diff = round2(clientWd - wd);
+        if (Math.abs(diff) > EPS && !hasVal(rawQty)) alerts.push(`${code}: Quantity is blank, so the write-down is calculated for one unit.`);
         if (Math.abs(diff) > EPS) variances.push({ label: `${code} NRV write-down diff`, amount: diff });
       });
       return buildResult(meta, { alerts, blockers, variances, metrics: { rowCount: rows.length }, rows });
@@ -3920,7 +3967,7 @@
     if (meta.ref === "II.20") {
       rows.forEach((r, i) => {
         const avg = round2(num(rowVal(r, ["Average balance", "averageBalance"])));
-        const rate = num(rowVal(r, ["Rate", "rate"]));
+        const rate = rateOf(rowVal(r, ["Rate", "rate"]));
         const pDays = num(rowVal(r, ["Period", "periodDays"]));
         const yDays = hasVal(rowVal(r, ["Year days", "yearDays"])) ? num(rowVal(r, ["Year days", "yearDays"])) : 365;
         const rec = round2(num(rowVal(r, ["Recognised", "recognised"])));
