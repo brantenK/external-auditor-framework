@@ -16,7 +16,7 @@ NEXT = date.today().year + 1
 class ApprovalDates(unittest.TestCase):
     def test_a_future_date_is_refused_in_every_usual_form(self) -> None:
         soon = date.today() + timedelta(days=10)
-        for text in (f"Signed memo of 2 March {NEXT}", f"Email, March 2nd, {NEXT}", f"Memo {NEXT}-03-02",
+        for text in (f"Signed memo of 2 March {NEXT}", f"Email, March 2nd, {NEXT}", f"Memo {NEXT}-03-02", f"Memo {NEXT}/03/02",
                      f"Memo 02/03/{NEXT}", f"Minutes of 5 Sept {NEXT}", f"Memo {soon.isoformat()}"):
             with self.subTest(text), self.assertRaisesRegex(ValueError, "has not happened yet"):
                 ae.refuse_future_approval(text)
