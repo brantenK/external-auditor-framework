@@ -1521,11 +1521,12 @@ let groupActorName = '';
                 `<option value="${esc(e.id)}" ${e.id === eng.id ? "selected" : ""}>${esc(e.shortName)} · FY${esc(e.fy)}${syncIssue(e) ? " · Unavailable" : e.unlinkedLegacy ? " · Unlinked legacy draft" : ""}</option>`
             )
             .join("")
-        : '<option value="">No company yet</option>';
+        : '<option value="">No client yet</option>';
       switcher.disabled = !state.engagements.length;
     }
 
     const badge = document.getElementById("engStatusBadge");
+    if (badge) badge.hidden = !eng;
     if (badge && eng) {
       const words = eng.sealed ? "Sealed" : String(eng.status || "Draft").toLowerCase().replace(/^./, (c) => c.toUpperCase());
       badge.textContent = activeTab === 'groups' ? 'Group draft' : syncIssue(eng) ? "Unavailable" : words;
@@ -1566,10 +1567,8 @@ let groupActorName = '';
       setSidebarCount("countHistory", Math.max(eng.historyCount || 0, eng.history.length));
       setSidebarCount("countSections", wpActiveScopedSections(eng).length);
       setSidebarCount("countExceptions", eng.exceptions.length + eng.journals.length);
-      const reconCount = Math.max(eng.tbReconCount || 0, (eng.tbRecons || []).length);
-      const sampleCount = Math.max(eng.sampleCount || 0, (eng.samples || []).length);
-      setSidebarCount("countData", reconCount + sampleCount);
-      setSidebarCount("countReview", reviewProgress(eng).blocking);
+      setSidebarCount("countData", eng.sealed ? 0 : homeStages(eng)[0].left);
+      setSidebarCount("countReview", eng.sealed ? 0 : homeStages(eng).reduce((n, stage) => n + stage.left, 0));
       setSidebarCount("countPlanning", planningOpen(eng));
       setSidebarCount("countAllocation", (eng.allocation?.items || []).length);
       setSidebarCount("countCompletion", completionOpen(eng));
@@ -1588,7 +1587,7 @@ let groupActorName = '';
     if (!bar) return;
     const group = UI_ROUTES.groupForTab(activeTab);
     const tabs = UI_ROUTES.hubTabsForGroup(group) || [];
-    if (!tabs.length) {
+    if (!tabs.length || (tabs.length === 1 && tabs[0].id === activeTab)) {
       bar.innerHTML = "";
       bar.hidden = true;
       hubBarGroup = group;
@@ -1668,6 +1667,7 @@ let groupActorName = '';
 
   function renderMainView() {
     const main = document.getElementById("mainContent");
+    main.classList.remove("has-rail", "is-waiting");
     if (adapter.mode === "server" && adapter.stale) {
       setHomeMode(false);
       setWorkpapersMode(false);
@@ -1746,7 +1746,7 @@ let groupActorName = '';
   function addPageIndex(main) {
     const heading = main.querySelector(".page-heading");
     const cards = [...main.querySelectorAll(".card")].filter((card) => card.querySelector(".card-title"));
-    if (!heading || cards.length < 5) return;
+    if (cards.length < 5) return;
     const eng = getActiveEngagement();
     const here = wpSelectedKey === "planning" && activeTab === "workpapers" ? "planning" : activeTab;
     const open = new Map();
@@ -1777,7 +1777,7 @@ let groupActorName = '';
       });
       nav.append(button);
     });
-    heading.after(nav);
+    if (heading) { heading.after(nav); main.classList.add("has-rail"); } else cards[0].before(nav);
   }
 
   // Records with many fields: one heading each, opened to fill in and closed once complete.
@@ -7087,7 +7087,7 @@ let groupActorName = '';
             <p>${esc(eng.clientName)} &middot; year end ${esc(eng.yearEnd || "to confirm")} &middot; ${esc(eng.framework)}</p>
           </div>
           <div class="wp750-heading-actions">
-            <button type="button" class="btn btn-sm btn-primary" id="btnOpenAreaLibFromLead">+ Open Area / Schedule Library</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btnOpenAreaLibFromLead">Choose papers</button>
             <button type="button" class="btn btn-sm btn-export" id="btnExportWpXlsx">Export WP (.xlsx)</button>
           </div>
         </div>`;
@@ -7161,7 +7161,7 @@ let groupActorName = '';
           <p>${esc(eng.clientName)} &middot; year end ${esc(block.yearEnd || eng.yearEnd || "to confirm")} &middot; ${esc(eng.framework)}</p>
         </div>
         <div class="wp750-heading-actions">
-          <button type="button" class="btn btn-sm" id="btnOpenAreaLibFromLead">+ Open Area / Schedule Library</button>
+          <button type="button" class="btn btn-sm" id="btnOpenAreaLibFromLead">Choose papers</button>
           <button type="button" class="btn btn-sm btn-export" id="btnExportWpXlsx">Export WP (.xlsx)</button>
           <div class="wp750-ref">Section <strong>${esc(schemeRefForArea(areaDef || activeLeadSheet))}</strong></div>
         </div>
@@ -9646,7 +9646,7 @@ let groupActorName = '';
         </div>
         <div class="toolbar-actions">
           <button type="button" class="btn btn-sm" id="btnGoAllocFromSec">Section Allocation</button>
-          <button type="button" class="btn btn-sm" id="btnOpenAreaLibFromSec">+ Open Area / Schedule Library</button>
+          <button type="button" class="btn btn-sm" id="btnOpenAreaLibFromSec">Choose papers</button>
           <button type="button" class="btn btn-primary" id="btnAddSec">+ Configure Audit Section</button>
         </div>
       </div>
@@ -9657,7 +9657,7 @@ let groupActorName = '';
               <p><strong>No audit sections configured yet for ${esc(eng.shortName)} FY${esc(eng.fy)}.</strong></p>
               <div class="pill-row" style="justify-content:center;margin-top:8px">
                 <button type="button" class="btn btn-primary" id="btnEmptyAddSec">Start Guided Audit Setup</button>
-                <button type="button" class="btn" id="btnEmptyAreaLib">+ Open Area / Schedule Library</button>
+                <button type="button" class="btn" id="btnEmptyAreaLib">Choose papers</button>
               </div>
             </div>`
           : `<div class="grid-2">
@@ -9967,7 +9967,7 @@ let groupActorName = '';
                   .join("")}
               </select></div>
             <div class="field"><label for="engCountry">Country rules</label>
-              <select id="engCountry" class="select-input" style="width:100%">${countryOptions(eng.jurisdictionProfile)}</select>
+              <select id="engCountry" class="select-input" style="width:100%">${countryOptions(eng.jurisdictionProfile)}</select></div>
             <div class="field"><label>Paper numbers</label><select id="engScheme" class="select-input">
                 <option value="international" ${schemeVal === "international" ? "selected" : ""}>International (IS-20, BS-10)</option>
                 <option value="caseware" ${schemeVal === "caseware" ? "selected" : ""}>CaseWare (720, 305)</option></select></div>
@@ -11966,10 +11966,10 @@ let groupActorName = '';
     const gaps = new Map(signoffGaps(eng).map((gap) => [gap.key, gap.items]));
     const files = eng.importedFiles || [];
     const has = (kind) => files.some((file) => file.kind === kind);
-    const records = [...(gaps.get("data") || [])];
+    const sections = wpActiveScopedSections(eng);
+    const records = (gaps.get("data") || []).filter((item) => sections.length || item.to[0] !== "wizard");
     if (!has("gl")) records.unshift({ text: "Bring in the general ledger", to: ["data", '[data-import-kind="gl"]'] });
     if (!has("tb")) records.unshift({ text: "Bring in the trial balance", to: ["data", '[data-import-kind="tb"]'] });
-    const sections = wpActiveScopedSections(eng);
     const finished = sections.filter((sec) => { const p = sectionProgress(sec); return p.total && p.done === p.total; }).length;
     const signed = [["prepared", "Submit the file for review"], ["reviewed", "Senior review"], ["final", "Partner sign-off"]].filter(([key]) => !eng.review?.[key] || eng.reviewStale);
     const last = eng.status === "SIGNED OFF" || eng.sealed ? [] : signed.map(([, text]) => ({ text, to: ["review", ""] }));
@@ -11977,7 +11977,8 @@ let groupActorName = '';
     return [
       { id: "records", title: "Client records", items: records, to: ["data", ""] },
       { id: "planning", title: "Planning", items: gaps.get("planning") || [], to: ["planning", ""] },
-      { id: "papers", title: "Working papers", items: [...(gaps.get("papers") || []), ...(gaps.get("findings") || [])], to: ["workpapers", ""],
+      { id: "papers", title: "Working papers", to: ["workpapers", ""],
+        items: sections.length ? [...(gaps.get("papers") || []), ...(gaps.get("findings") || [])] : [{ text: "Fill the working papers from the trial balance", to: ["data", "#tbFillLeadSheets"] }],
         part: sections.length ? finished / sections.length : 0, note: sections.length ? `${finished} of ${sections.length} finished` : "None yet" },
       { id: "completion", title: "Completion", items: gaps.get("completion") || [], to: ["completion", ""] },
       { id: "signoff", title: "Review and sign-off", items: [...(gaps.get("checks") || []), ...last], to: ["review", ""] },
@@ -12270,11 +12271,11 @@ let groupActorName = '';
       </div>`)
       .join("");
     const emptySectionsHtml = sections.length ? "" : `<div class="wp-index-empty" data-wp-empty-sections>
-      <p><strong>No sections configured yet.</strong></p>
-      <p>Open an audit area or run Audit setup to start a lead sheet.</p>
+      <p><strong>No working papers yet.</strong></p>
+      <p>Bring in the trial balance under Data and fill the lead sheets, or choose papers yourself.</p>
       <div class="wp-index-empty-actions">
-        <button type="button" class="btn btn-sm btn-primary" id="btnWpEmptyAreaLib">+ Open Area / Schedule Library</button>
-        <button type="button" class="btn btn-sm" id="btnWpEmptyWizard">Audit setup</button>
+        <button type="button" class="btn btn-sm btn-primary" id="btnWpEmptyAreaLib">Choose papers</button>
+        <button type="button" class="btn btn-sm" id="btnWpEmptyWizard">Set one up step by step</button>
       </div>
     </div>`;
 
@@ -12328,8 +12329,8 @@ let groupActorName = '';
               </button>
               <button type="button" class="wp-index-item wp-index-action wp-index-setup" data-wp-action="wizard" data-wp-filter-item data-wp-search-text="+ audit setup wizard configure section scope guide">
                 <span class="wp-index-text">
-                  <span class="wp-index-title">+ Audit setup</span>
-                  <span class="wp-index-sub">Configure scope &amp; sections</span>
+                  <span class="wp-index-title">Set up a paper</span>
+                  <span class="wp-index-sub">Assertions, procedures and samples</span>
                 </span>
               </button>
             </div>

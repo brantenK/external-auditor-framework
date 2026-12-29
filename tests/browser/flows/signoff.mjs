@@ -129,13 +129,7 @@ export default async function signoff() {
       await page.waitForFunction(() => document.getElementById("modalBackdrop").classList.contains("hidden"), null, { timeout: 30000 })
         .catch(async () => { throw new Error(await text("#modalCard")); });
     };
-    await step("the preparer cannot approve their own work", async () => {
-      await sign("prepared");
-      await page.click('[data-review-action="reviewed"]');
-      if (!await page.isDisabled("#reviewForm [type=submit]")) throw new Error("A preparer could approve the review.");
-      await shot("role needed");
-      await page.click("#mClose");
-    });
+    await step("submit for review", () => sign("prepared"));
     await step("record every review check", async () => {
       await role("reviewer", "Lerato Reviewer");
       const ids = await page.$$eval('[data-review-action="check"]', (els) => els.map((el) => el.dataset.reviewItem));
@@ -154,6 +148,14 @@ export default async function signoff() {
       const gaps = await left();
       if (gaps.length) throw new Error(`Still left: ${gaps.join(" | ")}`);
       await shot("ready to sign full", { fullPage: true });
+    });
+    await step("the preparer cannot approve their own work", async () => {
+      await role("preparer", "Sipho Preparer");
+      await page.click('[data-review-action="reviewed"]');
+      if (!await page.isDisabled("#reviewForm [type=submit]")) throw new Error("A preparer could approve the review.");
+      await shot("role needed");
+      await page.click("#mClose");
+      await role("reviewer", "Lerato Reviewer");
     });
     await step("senior review", () => sign("reviewed"));
     await step("partner sign-off", async () => { await role("partner", "Thandi Partner"); await sign("final"); });

@@ -2336,12 +2336,12 @@ th {
 .home-assistant .home-layout { margin-top: 8px; max-height: 620px; }
 .home-assistant .home-timeline { max-height: 460px; }
 
-.page-index { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 16px; padding: 8px 0; background: var(--bg); border-bottom: 1px solid var(--border); }
+.page-index { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 16px; padding: 8px 0; background: var(--bg); border-bottom: 1px solid var(--border); }
 .wp-detail-body > .page-index { background: var(--surface); }
 .page-index button { padding: 4px 9px; border: 1px solid transparent; border-radius: 999px; background: none; color: var(--text-muted); font: inherit; font-size: 12.5px; cursor: pointer; }
 .page-index button:hover { background: var(--surface-subtle); color: var(--text); }
 .page-index-count { display: inline-block; min-width: 17px; padding: 0 5px; border-radius: 999px; background: var(--amber-soft); color: var(--amber); font-size: 11px; font-weight: 700; text-align: center; }
-.page-index ~ .card, .page-index ~ * .card { scroll-margin-top: 90px; }
+.page-index ~ .card, .page-index ~ * .card { scroll-margin-top: 64px; }
 
 .record-fold { padding: 0; }
 .record-fold > summary { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; padding: 11px 14px; cursor: pointer; border-radius: var(--radius-sm); }
@@ -2373,3 +2373,13 @@ th {
 .sample-more td { border-top: 0; padding-top: 0; }
 .sample-more .proc-field { grid-template-columns: 190px minmax(0, 460px); }
 .sample-more .proc-note.is-waiting { margin-left: 0; }
+.toast.show a, .toast.show button { pointer-events: auto; }
+.home-cols > .card { margin: 0; }
+th.num { font-family: inherit; }
+@media (min-width: 1180px) {
+  .has-rail { display: grid; grid-template-columns: 200px minmax(0, 1fr); column-gap: 24px; align-content: start; }
+  .has-rail > * { grid-column: 2; min-width: 0; }
+  .has-rail > .page-heading { grid-column: 1 / -1; }
+  .has-rail > .page-index { grid-column: 1; grid-row: 2 / span 40; position: sticky; top: 64px; align-self: start; flex-direction: column; gap: 1px; margin: 0; padding: 0; border: 0; }
+  .has-rail > .page-index button { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 7px 10px; border-radius: 6px; text-align: left; }
+}
