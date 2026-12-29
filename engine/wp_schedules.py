@@ -214,6 +214,44 @@ _AGREED = {"agreed", "verified", "passed"}
 _NO_CREDIT = re.compile(r"proforma|pro-forma|quote|quotation|estimate|missing|unverified|draft", re.I)
 
 
+def _split_use(rows: list[dict]) -> dict[str, tuple[float, float]]:
+    """What was allocated from each shared document, and the most that document holds."""
+    use: dict[str, tuple[float, float]] = {}
+    for row in rows:
+        for doc in row.get("documents") or [row.get("doc")]:
+            ref = plain(doc.get("splitSourceRef")).casefold() if isinstance(doc, dict) else ""
+            if ref:
+                spent, held = use.get(ref, (0.0, 0.0))
+                use[ref] = (spent + (to_float(doc.get("splitAllocated"), None) or to_float(doc.get("excl"), 0.0)), max(held, abs(to_float(doc.get("splitSourceTotal"), 0.0))))
+    return use
+
+
+def _supporting_documents(row: dict, documents: list, splits: dict) -> set[int]:
+    """Positions of the documents that support an agreed row, by the rule the app gives verified credit on.
+
+    Each needs its own evidence reference, and together they must cover the ledger amount.
+    """
+    ledger = to_float(row.get("ledgerAmount") if row.get("ledgerAmount") not in (None, "") else row.get("amount"), None)
+    checks = row.get("ticks") if isinstance(row.get("ticks"), dict) else {}
+    if (ledger is None or str(row.get("result") or "").strip().casefold() not in _AGREED or recorded(row.get("exceptionRef"))
+            or _NO_CREDIT.search(str(row.get("docStatus") or "")) or "N" in {str(value).strip() for value in checks.values()}):
+        return set()
+    held, covered = set(), {"excl": 0.0, "incl": 0.0}
+    for position, doc in enumerate(documents):
+        if not isinstance(doc, dict):
+            continue
+        evidence = doc.get("evidenceRef") or (row.get("evidenceRef") if len(documents) == 1 else "")
+        spent, limit = splits.get(plain(doc.get("splitSourceRef")).casefold(), (0.0, 0.0))
+        amounts = {name: to_float(doc.get(name), None) for name in ("splitAllocated", "excl", "incl", "amount")}
+        known = [value for value in amounts.values() if value]
+        if not recorded(evidence) or not known or _NO_CREDIT.search(str(doc.get("docType") or row.get("docType") or "")) or (limit and spent - limit > 0.005):
+            continue
+        held.add(position)
+        for basis in covered:  # A ledger amount can be stated before or after tax.
+            covered[basis] += abs(amounts["splitAllocated"] or amounts[basis] or amounts["amount"] or known[0])
+    return held if any(abs(total - abs(ledger)) <= 0.005 for total in covered.values()) else set()
+
+
 def _testing_table(rows: Any) -> Table | None:
     items = [row for row in (rows.values() if isinstance(rows, dict) else rows or []) if isinstance(row, dict) and recorded(row)]
     if not items:
@@ -226,17 +264,15 @@ def _testing_table(rows: Any) -> Table | None:
         Column("Evidence", width=13), Column("Tick", "tick", width=9), Column("Work done", width=24), Column("Result", width=11),
         Column("Exception", width=12), Column("Notes", width=22),
     ]
+    splits = _split_use(items)
     body = []
     for number, row in enumerate(items, start=1):
         documents = row.get("documents") if isinstance(row.get("documents"), list) and row["documents"] else [row.get("doc") or {}]
+        ticked = _supporting_documents(row, documents, splits)
         for position, doc in enumerate(document if isinstance(document, dict) else {} for document in documents):
             kind = doc.get("docType") or row.get("docType") or ("Tax invoice" if doc.get("invoiceNumber") else "")
-            amounts = [value for value in (to_float(doc.get(key), None) for key in ("splitAllocated", "excl", "incl", "amount"))
-                       if value is not None]
             ledger = to_float(row.get("ledgerAmount") if row.get("ledgerAmount") not in (None, "") else row.get("amount"), None)
-            supported = (str(row.get("result") or "").strip().casefold() in _AGREED and not _NO_CREDIT.search(str(kind))
-                         and not _NO_CREDIT.search(str(row.get("docStatus") or "")) and ledger is not None
-                         and (len(documents) > 1 or any(abs(abs(amount) - abs(ledger)) <= 0.005 for amount in amounts)))
+            supported = position in ticked
             split = [plain(doc.get(key)) for key in ("splitSourceRef", "splitSourceTotal", "splitAllocated")]
             extra = _leftover(doc, {"id", "docType", "docDate", "date", "docNumber", "invoiceNumber", "counterparty", "supplier",
                                     "excl", "vat", "incl", "evidenceRef", "splitSourceRef", "splitSourceTotal", "splitAllocated"})
