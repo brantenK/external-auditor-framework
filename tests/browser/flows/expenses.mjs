@@ -251,7 +251,7 @@ export default async function expenses() {
       await saved();
       await shot("both errors settled");
       const found = await text("#mainContent");
-      if (!/Not corrected\. Corrected, profit would be 28,000\.00 higher/.test(found)) throw new Error("The effect of the error that was not corrected is missing.");
+      if (!/Not corrected\. If corrected, profit would be 28,000\.00 higher/.test(found)) throw new Error("The effect of the error that was not corrected is missing.");
     });
     await step("finish the other papers", async () => {
       await nav("workpapers");

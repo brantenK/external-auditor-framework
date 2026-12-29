@@ -7648,8 +7648,8 @@ let groupActorName = '';
           </tbody>
           <tfoot>
             <tr class="wp750-total"><td colspan="${oneBranch ? 2 : 3}">${(block.accounts || []).length} accounts per the trial balance</td><td class="num">${wpMoney(totals.accountsCy)}</td><td class="num">${wpMoney(pyTotal)}</td><td class="num"></td><td class="num">${wpTick("TB", leadLabel)}</td></tr>
-            <tr><td colspan="${oneBranch ? 2 : 3}">Rounding to the figure carried to the statements</td><td class="num">${wpMoney(totals.rounding)}</td><td class="num"></td><td class="num"></td><td class="num">&reg;</td></tr>
-            ${displayAdj ? `<tr><td colspan="${oneBranch ? 2 : 3}">Display adjustment (separate from branch/class totals)</td><td class="num">${wpMoney(displayAdj)}</td><td class="num"></td><td class="num"></td><td class="num">&reg;</td></tr>` : ""}
+            <tr><td colspan="${oneBranch ? 2 : 3}">Rounding to the figure carried to the statements</td><td class="num">${wpMoney(totals.rounding)}</td><td class="num"></td><td class="num"></td><td class="num">${inWords() ? `<span class="wp750-said">Recalculated</span>` : "&reg;"}</td></tr>
+            ${displayAdj ? `<tr><td colspan="${oneBranch ? 2 : 3}">Display adjustment (separate from branch/class totals)</td><td class="num">${wpMoney(displayAdj)}</td><td class="num"></td><td class="num"></td><td class="num">${inWords() ? `<span class="wp750-said">Recalculated</span>` : "&reg;"}</td></tr>` : ""}
             <tr class="wp750-total"><td colspan="${oneBranch ? 2 : 3}">${esc(block.totalLabel || leadName || "Lead sheet")} per the annual financial statements</td><td class="num">${wpMoney(totals.total)}</td><td class="num">${wpMoney(afsPy)}</td><td class="num">${wpMoney(wpNum(totals.total) - wpNum(afsPy))}</td><td class="num">${wpTick("AFS", leadLabel)}</td></tr>
           </tfoot>`;
     container.innerHTML = `
@@ -11103,7 +11103,7 @@ let groupActorName = '';
     if (/^(unadjusted|waived)$/i.test(ex.disposition || "")) {
       if (!jnl) return "Not corrected";
       const up = jnl.crStmt === "PL" && jnl.drStmt !== "PL" ? "higher" : jnl.drStmt === "PL" && jnl.crStmt !== "PL" ? "lower" : "";
-      return `Not corrected. ${up ? `Corrected, profit would be ${wpMoney(jnl.amount)} ${up}` : "The correction would be"}: debit ${jnl.drAccount}, credit ${jnl.crAccount} (${jnl.id})`;
+      return `Not corrected. ${up ? `If corrected, profit would be ${wpMoney(jnl.amount)} ${up}` : "The correction would be"}: debit ${jnl.drAccount}, credit ${jnl.crAccount} (${jnl.id})`;
     }
     if (ex.status === "Adjusted") return `Corrected${jnl ? ` (${jnl.id})` : ""}`;
     if (ex.outcome === "Clearly trivial") return "Not corrected, below clearly trivial";

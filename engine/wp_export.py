@@ -307,7 +307,7 @@ def exception_outcome(eng: dict, exc: dict) -> str:
             return "Not corrected"
         debit, credit = journal.get("drStmt"), journal.get("crStmt")
         way = "higher" if credit == "PL" and debit != "PL" else "lower" if debit == "PL" and credit != "PL" else ""
-        effect = f"Corrected, profit would be {format_money_text(journal.get('amount'))} {way}" if way else "The correction would be"
+        effect = f"If corrected, profit would be {format_money_text(journal.get('amount'))} {way}" if way else "The correction would be"
         return f"Not corrected. {effect}: debit {plain(journal.get('drAccount'))}, credit {plain(journal.get('crAccount'))} ({journal.get('id')})"
     if exc.get("status") == "Adjusted":
         return "Corrected" + (f" ({journal.get('id')})" if journal else "")
