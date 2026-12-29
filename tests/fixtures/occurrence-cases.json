@@ -26,7 +26,7 @@
     {"id": "r2", "marks": "yyynnny", "gap": 0, "open": true, "proven": false, "queries": ["The invoice shows no VAT. Find out why.", "kopanong park is also the supplier for Repairs. Check that it sells both.", "The same invoice supports another item.", "The invoice is not made out to the client.", "Nothing shows that the goods or services were received.", "The client did not approve the invoice."]},
     {"id": "r3", "marks": "yyn---y", "gap": 0, "open": true, "proven": false, "queries": ["The invoice is dated 2024-11-20, outside the financial year.", "VAT on the invoice is 500.00, and 15% is 562.50.", "Kopanong Park is also the supplier for Rent. Check that it sells both.", "This may be an asset, not an expense.", "Classification: Should be equipment."]},
     {"id": "r4", "marks": "ynyyy--", "gap": -300, "open": false, "proven": false, "queries": ["The invoice is 300.00 less than the ledger."]},
-    {"id": "r5", "marks": "----y--", "gap": null, "open": false, "proven": false, "queries": ["There is no invoice. Say what supports the entry instead."]},
+    {"id": "r5", "marks": "----y--", "gap": null, "open": false, "proven": false, "queries": ["There is no invoice, so something else has to support the entry."]},
     {"id": "r6", "marks": "yyyyy-y", "gap": 0, "open": true, "proven": false, "queries": ["The invoice is dated 54 days from the ledger entry."]}
   ]
 }

@@ -4,8 +4,9 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { openBrowser, startApp } from "../harness.mjs";
-import { DOCUMENTS, EXCEPTIONS, GL, OCCURRENCE, PRIOR_TB, TB, invoiceFor } from "../expenses-work.mjs";
+import { CLASSES, COMMENTARY, CONCLUSION, COVER, CUTOFF, DISCLOSURE, DOCUMENTS, EXCEPTIONS, GL, JOURNALS, MATTERS, OCCURRENCE, PRIOR_TB, PROCEDURES, TB, debits, december, invoiceFor } from "../expenses-work.mjs";
 import { file, screens } from "../small-client.mjs";
+import { wholeFile } from "../whole-file.mjs";
 
 const SAMPLED = ["6100", "6110", "6120", "6130", "6140", "6180"];
 
@@ -13,7 +14,8 @@ export default async function expenses() {
   const app = await startApp();
   const ui = await openBrowser("expenses");
   const { page, step, shot } = ui;
-  const { nav, text, toast, quiet, saved, role, start, bringIn } = screens(ui, app);
+  const { nav, hub, text, toast, quiet, saved, role, start, bringIn } = screens(ui, app);
+  const { left, plan, complete, checks, sign, recordChecks } = wholeFile(ui, app);
   const sheet = async (name) => {
     await nav("workpapers");
     await page.click('[data-wp-select="750"]');
@@ -27,6 +29,8 @@ export default async function expenses() {
     await shot(name);
     await page.setViewportSize({ width: 1366, height: 768 });
   };
+  const names = new Map(TB.trim().split("\n").slice(1).map((line) => [line.slice(5).replace(/"/g, "").replace(/,[\d.]+,[\d.]+$/, ""), line.slice(0, 4)]));
+  const codeOf = (name) => { if (!names.has(name)) throw new Error(`No account is called ${name}.`); return names.get(name); };
   try {
     await step("start the client", () => start("Karoo Tools (Pty) Ltd", "za", "2025-12-31"));
     await step("bring in the figures", () => bringIn(TB, GL));
@@ -108,19 +112,139 @@ export default async function expenses() {
     });
     await step("conclude on occurrence", async () => {
       await page.fill('[data-wp-block-prop="occurrenceConclusion"]', OCCURRENCE);
+      const covers = await page.$$eval('[data-wp-field^="occ.cover."]', (els) => els.map((el) => [el.dataset.wpField, el.closest("tr").cells[0].textContent.trim()]));
+      for (const [field, name] of covers) await page.fill(`[data-wp-field="${field}"]`, COVER[codeOf(name)]);
       await saved();
       if (/Queries without an answer/.test(await text(".occ-facts"))) throw new Error("A query is still open.");
       await page.evaluate(() => document.querySelector(".occ")?.scrollIntoView());
       await shot("occurrence sheet");
       const wide = await page.evaluate(() => { const box = document.querySelector(".occ-table").parentElement; return box.scrollWidth - box.clientWidth; });
       if (wide > 1) throw new Error(`The occurrence table is ${wide} pixels wider than the page on a laptop.`);
-      await tall("occurrence sheet whole", 1900);
+      await quiet(); await tall("occurrence sheet whole", 2900);
     });
     await step("results reach the list of samples", async () => {
       await sheet("procedures");
       const results = await page.$$eval('#sampleTestsCard [data-sample-field="result"]', (els) => els.map((el) => el.value));
       const count = (value) => results.filter((one) => one === value).length;
       if (count("Verified") !== 11 || count("Exception") !== 2) throw new Error(`Results: ${results.join(", ")}`);
+    });
+    await step("the provision is supported another way", async () => {
+      const row = '#sampleTestsCard tr[data-sample-id]:has-text("JNL-MAN-2025-03-01")';
+      await page.locator(row).first().locator('[data-sample-field="result"]').selectOption("Alternative");
+      const more = page.locator("#sampleTestsCard .sample-more");
+      await more.locator('[data-sample-field="alternativeReason"]').fill(invoiceFor("JNL-MAN-2025-03-01").reason);
+      await more.locator('[data-sample-field="alternativeSupport"]').fill("Attorney letter 14 January 2026");
+      await more.locator('[data-sample-field="reviewedBy"]').fill("Lerato Reviewer");
+      await saved();
+    });
+    await step("write up each procedure", async () => {
+      for (const row of await page.locator("[data-proc]").all()) {
+        const ref = (await row.locator(".proc-code").textContent()).trim();
+        const done = PROCEDURES[ref];
+        if (!done) throw new Error(`Nothing is written for ${ref}.`);
+        await row.locator('[data-proc-field="result"]').fill(done[0]);
+        await row.locator('[data-proc-field="evidenceRef"]').fill(done[1]);
+        await row.locator("[data-proc-status]").selectOption("Tested");
+      }
+      await page.fill("#wpSectionConclusion", CONCLUSION);
+      await saved();
+    });
+    await step("explain the movements", async () => {
+      await sheet("analytical");
+      for (const [code, words] of Object.entries(COMMENTARY)) await page.fill(`[data-wp-commentary="${code}"]`, words);
+      await saved();
+    });
+    await step("cut-off", async () => {
+      await sheet("cutoff");
+      for (const [code, finding] of Object.entries(CUTOFF)) {
+        for (const [key, value] of Object.entries({ ...december(code), finding })) await page.fill(`[data-wp-acct-cutoff="${key}"][data-wp-acct-code="${code}"]`, value);
+      }
+      await saved();
+    });
+    await step("journals, related parties and matters", async () => {
+      await sheet("journals");
+      for (const [key, value] of Object.entries(JOURNALS)) await page.fill(`[data-wp-field="${key}"]`, value);
+      for (const [at, matter] of MATTERS.entries()) {
+        await page.click("[data-wp-matter-add]");
+        await page.waitForSelector(`[data-wp-matter-field="matter"][data-wp-matter-idx="${at}"]`);
+        for (const key of ["matter", "amount", "why", "status"]) await page.fill(`[data-wp-matter-field="${key}"][data-wp-matter-idx="${at}"]`, matter[key]);
+        await saved();
+      }
+      await sheet("presentation");
+      for (const [at, matter] of MATTERS.entries()) await page.fill(`[data-wp-matter-field="to"][data-wp-matter-idx="${at}"]`, matter.to);
+      await page.fill('[data-wp-field^="pres.cleared."]', "Carried to uncorrected misstatements");
+      await saved();
+    });
+    await step("where each class is disclosed", async () => {
+      await sheet("disclosure");
+      const rows = await page.$$eval("[data-wp-class-disclosure]", (els) => els.map((el) => [el.dataset.wpClassDisclosure, el.closest("tr").cells[1].textContent.trim()]));
+      for (const [ref, name] of rows) await page.fill(`[data-wp-class-disclosure="${ref}"]`, DISCLOSURE[codeOf(name)] || "Note 14, expenses by nature");
+      await saved();
+    });
+    await step("conclude on each class tested", async () => {
+      await sheet("schedules");
+      const rows = await page.$$eval("tr[data-wp-class]", (els) => els.map((el) => [el.dataset.wpClass, el.cells[1].textContent.trim()]));
+      for (const [ref, name] of rows) {
+        const words = CLASSES[codeOf(name)];
+        if (!words) continue;
+        await page.click(`tr[data-wp-class="${ref}"]`);
+        await page.fill(`[data-wp-class-conclusion="${ref}"]`, words);
+        await saved();
+      }
+    });
+    await step("settle both errors", async () => {
+      await nav("review"); await hub("exceptions");
+      await page.click("#btnAddJournal");
+      await page.fill("#jnDr", "3100 Retained Earnings"); await page.selectOption("#jnDrStmt", "BS");
+      await page.fill("#jnCr", "6120 Operating Expenses - Audit, Legal and Professional"); await page.selectOption("#jnCrStmt", "PL");
+      await page.fill("#jnAmt", "28000"); await page.fill("#jnAssertion", "Cut-off");
+      await page.fill("#jnDesc", "Last year's audit fee expensed in 2025, EXC-0001");
+      await page.selectOption("#jnStatus", "Waived");
+      await page.click("#mSaveJnl"); await toast(/saved/);
+      for (;;) {
+        const button = page.locator("[data-clear-ex]").first();
+        if (!await button.count()) break;
+        const words = await button.evaluate((el) => el.closest("tr").textContent);
+        const found = Object.values(EXCEPTIONS).find((one) => words.includes(one.actual));
+        await button.click();
+        await page.fill("#exEvidence", found.evidence); await page.fill("#exNote", found.note);
+        await page.click("#mClearEx");
+        await page.waitForFunction(() => document.getElementById("modalBackdrop").classList.contains("hidden"));
+      }
+      await saved();
+      await shot("both errors settled");
+      if (!/28,000/.test(await text("#mainContent .card"))) throw new Error("The error that was not corrected is missing from the misstatements.");
+    });
+    await step("finish the other papers", async () => {
+      await nav("workpapers");
+      const proof = { 700: "Sales invoices and timesheets 2025", 420: "Bank statements 2025", 400: "Bank statements 2025" };
+      for (const code of await page.$$eval(".wp-index-section", (els) => els.map((el) => el.dataset.wpSelect))) {
+        if (code === "750") continue;
+        await page.click(`[data-wp-select="${code}"]`);
+        await page.click('[data-wp-sheet="procedures"]');
+        await page.waitForSelector(".proc-list");
+        for (const row of await page.locator("[data-proc]").all()) {
+          if (await row.locator("[data-proc-status]").inputValue() === "N/A") continue;
+          await row.locator('[data-proc-field="result"]').fill("Agreed to the signed documents listed as evidence");
+          await row.locator('[data-proc-field="evidenceRef"]').fill(proof[code] || "Share register");
+          await row.locator("[data-proc-status]").selectOption("Tested");
+        }
+        await page.fill("#wpSectionConclusion", "The balance is fairly stated");
+        await saved();
+      }
+    });
+    await step("plan the audit", () => plan("Client documents", 2025));
+    await step("complete the audit", () => complete(debits(TB), "Client documents", 2025));
+    await step("check totals and names", checks);
+    await step("submit for review", () => sign("prepared"));
+    await step("record every review check", recordChecks);
+    await step("nothing is left to finish", async () => { const gaps = await left(); if (gaps.length) throw new Error(`Still left: ${gaps.join(" | ")}`); });
+    await step("senior review and partner sign-off", async () => { await sign("reviewed"); await role("partner", "Thandi Partner"); await sign("final"); });
+    await step("every sheet of the signed paper", async () => {
+      for (const [name, height] of [["lead", 1000], ["procedures", 4200], ["disclosure", 1000], ["analytical", 1200], ["occurrence", 2900], ["schedules", 2200], ["completeness", 1100], ["cutoff", 1100], ["journals", 1100], ["presentation", 900], ["conclusion", 900]]) {
+        await sheet(name);
+        await tall(`signed ${name}`, height);
+      }
     });
     await step("save the paper to Excel", async () => {
       await quiet();

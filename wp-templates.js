@@ -1423,7 +1423,7 @@ const eafWpTemplates = (function () {
         g: vat ? verified.includes(vat) || EXEMPT_VAT.test(vat) : null,
       };
       const queries = [];
-      if (!seen && (said(work.received) || said(work.approvedBy) || said(work.answer))) queries.push("There is no invoice. Say what supports the entry instead.");
+      if (!seen && (said(work.received) || said(work.approvedBy) || said(work.answer))) queries.push("There is no invoice, so something else has to support the entry.");
       if (gap !== null && Math.abs(gap) > 0.005) queries.push(`The invoice is ${wpMoney(Math.abs(gap))} ${gap < 0 ? "less" : "more"} than the ledger.`);
       if (item.marks.c === false) queries.push(`The invoice is dated ${date}, outside the financial year.`);
       else if (date && /^\d{4}-\d{2}-\d{2}$/.test(said(row.date)) && Math.abs(days(date, said(row.date))) > 31) queries.push(`The invoice is dated ${Math.abs(days(date, said(row.date)))} days from the ledger entry.`);

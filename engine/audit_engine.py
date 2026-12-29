@@ -1438,6 +1438,7 @@ def misstatement_summary(eng: dict) -> dict:
     exceptions_raw = [row for row in (eng.get("exceptions") or []) if isinstance(row, dict)]
     exc_by_id: dict[str, dict] = {}
     exc_meta: list[dict] = []
+    carried_by_journal: dict[str, tuple] = {}
     for row in exceptions_raw:
         eid = str(row.get("id") or "").strip()
         status = str(row.get("status") or "Open").strip()
@@ -1532,6 +1533,10 @@ def misstatement_summary(eng: dict) -> dict:
                     linked_meta["correctedByJournal"] = True
                     classification = "corrected"
                     corrected += amt
+                elif not linked_meta["isOpen"]:
+                    # The exception is closed and no longer counts, but nobody posted the correction: the journal carries the amount.
+                    classification = "projected" if is_projected else "uncorrected"
+                    carried_by_journal[linked_meta["id"]] = (linked_meta, amt, is_projected)
                 else:
                     # Leave counting to the linked exception (counted once).
                     classification = "projected" if is_projected else "uncorrected"
@@ -1571,6 +1576,13 @@ def misstatement_summary(eng: dict) -> dict:
         if deduplicated:
             item_out["deduplicated"] = True
         items.append(item_out)
+
+    for meta, amt, is_projected in carried_by_journal.values():
+        if not meta["correctedByJournal"]:  # A later journal may have corrected it.
+            if is_projected:
+                projected += amt
+            else:
+                uncorrected += amt
 
     for meta in exc_meta:
         row = meta["row"]

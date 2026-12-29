@@ -556,7 +556,7 @@ def occurrence_items(lead: dict, year_end: Any, rate: float | None, verified: An
             "g": vat.casefold() in words or bool(_EXEMPT_VAT.search(vat)) if vat else None}
         queries = []
         if not seen and any(str(work.get(name) or "").strip() for name in ("received", "approvedBy", "answer")):
-            queries.append("There is no invoice. Say what supports the entry instead.")
+            queries.append("There is no invoice, so something else has to support the entry.")
         if gap is not None and abs(gap) > 0.005:
             queries.append(f"The invoice is {abs(gap):,.2f} {'less' if gap < 0 else 'more'} than the ledger.")
         if item["marks"]["c"] is False:
@@ -599,7 +599,9 @@ def occurrence_papers(lead: dict, eng: dict, context: dict, section: dict | None
         return []
     items = occurrence_items(lead, eng.get("yearEnd") or lead.get("yearEnd"), to_float(context.get("taxRate"), None), context.get("verifiedTax"))
     conclusion = plain(lead.get("occurrenceConclusion"))
-    if not items and not conclusion:
+    fields = lead.get("fields") if isinstance(lead.get("fields"), dict) else {}
+    cover = {key[10:]: plain(value) for key, value in fields.items() if key.startswith("occ.cover.") and recorded(value)}
+    if not items and not conclusion and not cover:
         return []
     balance = to_float(lead.get("totalCy"), None)
     if balance is None:
@@ -616,14 +618,16 @@ def occurrence_papers(lead: dict, eng: dict, context: dict, section: dict | None
                   purpose="Test that each expense chosen from the ledger really happened and belongs to this client, by agreeing it to an invoice that did not "
                           "come from the ledger and to something that shows the goods or services arrived.",
                   conclusion=conclusion, sheet_title="Occurrence testing",
-                  items={str(value) for item in items for value in (item["row"].get("sampleId"), item["row"].get("id")) if value})
+                  items={str(value) for item in items for value in (item["row"].get("sampleId"), item["row"].get("id"), item["exception"]) if value})
     paper.result = f"{sum(item['proven'] for item in items)} of {len(items)} items shown to have happened" + (f"; {len(unanswered)} with a query not yet answered" if unanswered else "")
-    paper.tables.append(Table("Population and coverage", [Column("What", width=26, span=3), Column("Entries", "count"), Column("Value", "money"), Column("Of the balance", "percent")], [
-        ["Expenses in the ledger for these accounts", entries or None, balance, None],
-        *([["Sampled from", sampled_entries, sampled, None]] if sampled and abs(sampled - balance) > 0.005 else []),
-        ["Chosen for testing", len(items), chosen, Formula(f"=IF({balance!r}=0,\"n/a\",{{Value}}/{balance!r})")],
-        ["Shown to have happened", sum(item["proven"] for item in items), sum(to_float(item["row"].get("excl"), 0.0) for item in items if item["proven"]), None],
-        ["Queries not yet answered", len(unanswered), sum(to_float(item["row"].get("excl"), 0.0) for item in unanswered), None]],
+    paper.tables.append(Table("Population and coverage", [
+        Column("What", width=26, span=4), Column("Entries", "count"), Column("Value", "money"), Column("Of the balance", "percent"), Column("What it is", width=60, span=14)], [
+        ["Expenses in the ledger for these accounts", entries or None, balance, None, "Every entry on the accounts of this lead sheet"],
+        *([["Sampled from", sampled_entries, sampled, None, "The accounts the sample was chosen from. The others are listed below, with the work that covers them"]] if sampled and abs(sampled - balance) > 0.005 else []),
+        ["Chosen for testing", len(items), chosen, Formula(f"=IF({balance!r}=0,\"n/a\",{{Value}}/{balance!r})"),
+         f"{chosen / sampled:.1%} of what was sampled" if sampled else ""],
+        ["Shown to have happened", sum(item["proven"] for item in items), sum(to_float(item["row"].get("excl"), 0.0) for item in items if item["proven"]), None, "Agreed to an invoice of the same amount, in the year and in the client's name, with proof of receipt"],
+        ["Queries not yet answered", len(unanswered), sum(to_float(item["row"].get("excl"), 0.0) for item in unanswered), None, "Neither answered nor recorded as an exception"]],
         note="How the items were chosen is in section 3 of the main sheet."))
     body, work_rows, asked, used = [], [], [], set()
     for number, item in enumerate(items, start=1):
@@ -647,15 +651,16 @@ def occurrence_papers(lead: dict, eng: dict, context: dict, section: dict | None
             groups=[("GENERAL LEDGER", 6), ("INVOICE", 7), ("", 1), ("CHECKED", 7)],
             note="Checked: " + "; ".join(f"{mark} {text[0].lower() + text[1:]}" for mark, text in OCCURRENCE_MARKS) + ". ✓ yes, ✗ no, - not recorded."))
         paper.tables.append(Table("Proof that it was received and approved", [
-            Column("No.", width=6), Column("What shows it was received", width=40, span=8), Column("Approved at the client by", width=24, span=4),
-            Column("VAT", width=16, span=2), Column("Evidence", width=20, span=4)], work_rows))
+            Column("No.", width=6), Column("What shows it was received", width=40, span=7), Column("Approved at the client by", width=24, span=2),
+            Column("VAT", width=16, span=3), Column("Evidence", width=20, span=8)], work_rows))
         paper.tables.append(Table("Queries and answers", [
-            Column("No.", width=6), Column("What had to be asked", width=40, span=7), Column("What the client said, and what was done", width=50, span=9),
-            Column("Exception", width=14, span=2)], asked) if asked else Table("Queries and answers", [Column("Result", span=8)], [["No item needed a query."]]))
-    left = [cls for cls in lead.get("classes") or [] if isinstance(cls, dict) and id(cls) not in used and abs(to_float(cls.get("amountCy"), 0.0) or 0.0) > 0.005]
+            Column("No.", width=6), Column("What had to be asked", width=40, span=5), Column("What the client said, and what was done", width=50, span=8),
+            Column("Exception", width=14, span=7)], asked) if asked else Table("Queries and answers", [Column("Result", span=8)], [["No item needed a query."]]))
+    left = [cls for cls in lead.get("classes") or [] if isinstance(cls, dict)
+            and (cover.get(str(cls.get("ref"))) or id(cls) not in used and abs(to_float(cls.get("amountCy"), 0.0) or 0.0) > 0.005)]
     if left:
-        paper.tables.append(Table("Accounts with no item chosen", [Column("Expense", width=30, span=6), Column("Current year", "money", total=True)],
-                                  [[plain(cls.get("class") or cls.get("ref")), cls.get("amountCy")] for cls in left], total="Total"))
+        paper.tables.append(Table("Accounts with no item chosen", [Column("Expense", width=30, span=5), Column("Current year", "money", total=True), Column("The work that covers it", width=60, span=15)],
+                                  [[plain(cls.get("class") or cls.get("ref")), cls.get("amountCy"), cover.get(str(cls.get("ref"))) or "Not recorded"] for cls in left], total="Total"))
     return [paper]
 
 
@@ -685,7 +690,7 @@ class _Fields:
         return value if recorded(value) else None
 
     def left(self) -> dict:
-        return {key: value for key, value in self.values.items() if key not in self.used and recorded(value)}
+        return {key: value for key, value in self.values.items() if key not in self.used and not key.startswith("occ.cover.") and recorded(value)}
 
 
 def _by_period(fields: _Fields, prefix: str, periods: tuple, names: tuple) -> list[list]:
@@ -903,7 +908,7 @@ def section_papers(eng: dict, section: dict, context: dict) -> tuple[list[Paper]
     blank += [str(ref) for ref in context.get("catalogueRefs") or [] if ref not in listed]
     for paper in papers:
         paper.exceptions = [row for row in eng.get("exceptions") or [] if isinstance(row, dict)
-                            and ({str(row.get("sourceRef")), str(row.get("sampleId"))} & paper.items or any(re.search(rf"(?<![\w.]){re.escape(paper.ref)}(?![\w.])", plain(row.get(name)))
+                            and ({str(row.get("sourceRef")), str(row.get("sampleId")), str(row.get("id"))} & paper.items or any(re.search(rf"(?<![\w.]){re.escape(paper.ref)}(?![\w.])", plain(row.get(name)))
                                     for name in ("paper", "section", "sourceRef")))]
     return papers, sorted(set(blank) - listed)
 
