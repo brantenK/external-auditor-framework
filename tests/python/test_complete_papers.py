@@ -150,6 +150,27 @@ class CompletePaperTests(unittest.TestCase):
         for value in ("Creditors ageing", "Agree the ageing to the control account.", "Ageing differs from the ledger by 12.00", "750 / IS-70"):
             self.assertIn(value, text)
 
+    def test_a_total_row_typed_by_the_preparer_is_not_added_again(self) -> None:
+        eng = engagement()
+        eng["sections"][0]["leadSheet"]["schedules"]["750.AGE"]["rows"].append({"supplier": "Total", "over90": 2000.0})
+        rows = [row for row in self.rows(self.export(eng)["750.AGE"]) if row[0] == "Total"]
+        self.assertEqual(len(rows), 1)
+        self.assertIn(2000.0, rows[0])
+
+    def test_columns_are_wide_enough_for_their_figures(self) -> None:
+        eng = engagement()
+        section = eng["sections"][0]
+        section["code"] = section["leadSheet"]["ref"] = "700"
+        section["leadSheet"]["fields"] = {"gp.March.turnover": 1270000.0, "gp.March.cost": 762000.0, "sa.March.cy": 1270000.0, "sa.March.py": 1180000.0}
+        section["leadSheet"]["totalCy"] = -1300000.0
+        book = self.export(eng, "700")
+        ws = book["700 Gross profit analysis"]
+        header = next(row for row in ws.iter_rows() if row[0].value == "Month")
+        for cell in header:
+            if cell.value in ("Turnover", "Cost of sales", "Gross profit"):
+                self.assertGreaterEqual(ws.column_dimensions[cell.column_letter].width, 14)
+        self.assertEqual(self.beside(book["700 Sales analysis"], "Difference"), "30000")
+
     # --- sign-offs ---
 
     def test_sign_offs_are_blank_until_recorded(self) -> None:
@@ -227,6 +248,11 @@ class CompletePaperTests(unittest.TestCase):
         self.assertIn(100.0, first)
         self.assertIn(240.0, second)
         self.assertTrue(any("Late accrual" in str(value) for value in second))
+
+    def test_a_schedule_names_the_exceptions_on_its_items(self) -> None:
+        eng = engagement()
+        eng["exceptions"][0]["sourceRef"] = "S-02"
+        self.assertIn("EX-1", self.text(self.export(eng)["750.40-A"]))
 
     # --- print ---
 

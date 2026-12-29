@@ -52,6 +52,7 @@ class Paper:
     performed: str = ""
     evidence: str = ""
     exceptions: list = field(default_factory=list)
+    items: set = field(default_factory=set)
     sheet: str = ""
 
 
@@ -131,6 +132,9 @@ _AMOUNT_LABEL = re.compile(
     r"|depreciation|impairment|value|\btb\b|\bgl\b|pay|bonus|overtime|\buif\b|\bsdl\b|salary|benefit|allowance|proceeds"
     r"|rate|days|hours|limit|drawn|unit|price|tax|vat|fee|interest|headroom|statement|confirmation|movement|sales"
     r"|receipts|charge|addition|disposal|recalculated|carrying|income|book", re.I)
+_NOT_AN_AMOUNT = re.compile(r"(?<!control )account|code|\bref\b|number|\bid\b|date|\byear\b", re.I)
+_COUNTED = re.compile(r"(?<!\d )days|\b(head)?count\b|units|shares|votes|voting|%", re.I)
+_TYPED_TOTAL = re.compile(r"\s*(grand |sub-?)?total", re.I)
 _NOT_ADDED = re.compile(r"rate|days|hours|price|unit|percent|%|ratio|margin|date|year|number|count|per ", re.I)
 
 
@@ -158,17 +162,20 @@ def records_table(title: str, rows: list, labels: list[str] | None = None) -> Ta
         filled = [row[slug] for row in values if slug in row]
         numbers = bool(filled) and all(not isinstance(v, (bool, dict, list)) and to_float(v, None) is not None for v in filled)
         typed = numbers and all(isinstance(v, (int, float)) for v in filled)
-        if numbers and (typed or _AMOUNT_LABEL.search(label)) and not re.search(r"account|code|\bref\b|number|\bid\b|date", label, re.I):
+        if numbers and (typed or _AMOUNT_LABEL.search(label)) and not _NOT_AN_AMOUNT.search(label):
             money.add(slug)
-            out.append(Column(label, "money", total=not _NOT_ADDED.search(label)))
+            whole = _COUNTED.search(label) and all(float(to_float(v, 0.0)).is_integer() for v in filled)
+            out.append(Column(label, "count" if whole else "money", total=not _NOT_ADDED.search(label)))
         else:
             longest = max((len(plain(v)) for v in filled), default=0)
             out.append(Column(label, width=max(12, min(32, longest + 3))))
     body = [[row.get(slug) for slug in columns] for row in values]
+    # A total row typed by the preparer would be counted twice, so none is added under it.
+    typed_total = any(_TYPED_TOTAL.match(plain(cell)) for row in body for cell in row[:2])
     if out[0].kind != "text":  # The total row needs a label cell.
         out.insert(0, Column("Line", width=8))
         body = [[str(number), *row] for number, row in enumerate(body, start=1)]
-    return Table(title, out, body, total="Total" if len(body) > 1 and any(column.total for column in out) else "")
+    return Table(title, out, body, total="Total" if len(body) > 1 and any(column.total for column in out) and not typed_total else "")
 
 
 def _pairs(source: dict, skip: set[str] | None = None, labels: dict | None = None) -> tuple[list, list[Table]]:
@@ -367,8 +374,12 @@ def catalogue_paper(key: str, schedule: dict, info: dict) -> Paper:
     messages = [plain(item) for name in ("blockers", "alerts", "warnings", "variances") for item in result.get(name) or [] if recorded(item)]
     paper.findings += list(dict.fromkeys(messages))
     metrics = result.get("metrics") if isinstance(result.get("metrics"), dict) else {}
-    paper.metrics = [(humanize(name), value) for name, value in metrics.items()
-                     if isinstance(value, (int, float)) and not isinstance(value, bool)]
+    for name, value in metrics.items():
+        counted = name.casefold().endswith("count")
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and name != "rowCount" and not (counted and not value):
+            label = re.sub(r"\bye\b", "year end", humanize(name), flags=re.I)
+            label = re.sub(r"\b(tb|gl|py|cy|vat|afs)\b", lambda found: found.group().upper(), label, flags=re.I)
+            paper.metrics.append((label, str(int(value)) if counted else value))
     return paper
 
 
@@ -396,10 +407,10 @@ def vouching_papers(lead: dict, eng: dict, context: dict) -> list[Paper]:
         paper = Paper(ref=str(cls.get("ref") or "750.40"), name=f"Substantive vouching: {name}" if name else "Substantive vouching",
                       purpose=plain(cls.get("procedure") or lead.get("procedure"))
                       or "Agree the selected ledger entries to supporting documents, and check tax, casts, nature, addressee and classification.",
-                      source=plain(cls.get("basis")), status=plain(cls.get("status")), notes=plain(cls.get("notes")), conclusion=plain(cls.get("conclusion")))
+                      items={str(row["sampleId"]) for row in worked if row.get("sampleId")}, status=plain(cls.get("status")), notes=plain(cls.get("notes")), conclusion=plain(cls.get("conclusion")))
         risk = plain(cls.get("risk") or lead.get("risk"))
         assertions = plain(cls.get("assertions") or lead.get("assertions"))
-        paper.details += [(label, text) for label, text in (("Audit risk", risk), ("Assertions", assertions),
+        paper.details += [(label, text) for label, text in (("Selection", plain(cls.get("basis"))), ("Audit risk", risk), ("Assertions", assertions),
                                                             ("Disclosure", plain(cls.get("disclosure")))) if text]
         if own:
             paper.tables.append(Table("CLASS BALANCE PER LEAD SHEET", [
@@ -440,7 +451,7 @@ def vouching_papers(lead: dict, eng: dict, context: dict) -> list[Paper]:
             note = f"{supported} of {len(body)} items agree to a supporting document."
             if len(rows) > len(worked):
                 note += f" {len(rows) - len(worked)} other ledger lines are loaded for this class and were not tested."
-            if rate:
+            if any("®" in cell.tick for line in body for cell in line if isinstance(cell, Tick)):
                 note += f" ® means the tax was recalculated at {rate:.0%}."
             paper.tables.append(Table("ITEMS VOUCHED", columns, body, total="Total vouched", note=note,
                                       groups=[("GENERAL LEDGER", 6), ("SUPPORTING DOCUMENT", 6), ("WORK DONE", 8)]))
@@ -585,7 +596,17 @@ def fixed_papers(code: str, lead: dict, eng: dict, context: dict) -> list[Paper]
                                           Column("Amount", "money", total=True), Column("Finding", width=24), Column("Cleared", width=20)],
               findings, total="Total") if findings else None])
 
-    revenue = [("Revenue per lead sheet", lead.get("totalCy") if recorded(lead.get("totalCy")) else sum(to_float(row.get("cy"), 0.0) for row in accounts))]
+    revenue = to_float(lead.get("totalCy"), None)
+    if revenue is None:
+        revenue = sum(to_float(row.get("cy"), 0.0) for row in accounts)
+
+    def against_lead_sheet(rows: list[list], *columns) -> list | None:
+        """Agree a total to the lead sheet, which may show revenue as a credit."""
+        if not rows:
+            return None
+        found = sum(to_float(row[column], 0.0) for row in rows for column in columns)
+        return [("Revenue per lead sheet", abs(revenue)), ("Total below", round(found, 2)), ("Difference", round(abs(revenue) - found, 2))]
+
     sales = _by_period(fields, "sa", _MONTHS, ("cy", "py", "note"))
     journals = [fields.get("sa.journals.cy"), fields.get("sa.journals.py")]
     if recorded(journals):
@@ -595,7 +616,7 @@ def fixed_papers(code: str, lead: dict, eng: dict, context: dict) -> list[Paper]
                                  Column("Movement", "money", total=True), Column("Movement %", "percent"), Column("Explanation", width=46)],
               [[row[0], row[1], row[2], Formula("={Current year}-{Prior year}"),
                 Formula('=IF(N({Prior year})=0,"n/a",({Current year}-{Prior year})/ABS({Prior year}))'), row[3]] for row in sales],
-              total="Total") if sales else None], revenue if sales else None)
+              total="Total") if sales else None], against_lead_sheet(sales, 1))
     margin = _by_period(fields, "gp", _MONTHS, ("turnover", "cost", "note"))
     paper("gross_profit", "Gross profit analysis", "Recalculate the gross margin by month and investigate unusual months.", [
         Table("GROSS PROFIT BY MONTH", [Column("Month", width=16), Column("Turnover", "money", total=True), Column("Cost of sales", "money", total=True),
@@ -610,13 +631,14 @@ def fixed_papers(code: str, lead: dict, eng: dict, context: dict) -> list[Paper]
             if value is not None]
         paper(key, f"{word} sequence", f"Test that every {word.lower()} number is accounted for.", _sequence_tables(lead, (kind,)), details)
         paper(f"{kind}_cutoff", f"{word} cut-off", f"Test that {word.lower()}s around the year end are in the right period.", _cutoff_tables(lead, (kind,)))
-    papers += _sales_testing(code, lead, eng, fields, listed)
+    if code == "700":  # Elsewhere captured documents print with the sample on the section's own paper.
+        papers += _sales_testing(code, lead, eng, fields, listed)
     vat = _by_period(fields, "vat", _VAT_PERIODS, ("sales", "exempt", "outputVat", "tick"))
     paper("turnover_recon", "Turnover reconciliation", "Reconcile sales declared for indirect tax to revenue in the financial statements.", [
         Table("SALES DECLARED BY PERIOD", [Column("Period", width=22), Column("Sales", "money", total=True), Column("Exempt", "money", total=True),
                                            Column("Output tax", "money", total=True), Column("Total sales", "money", total=True), Column("Tax return", width=24)],
               [[row[0], row[1], row[2], row[3], Formula("=N({Sales})+N({Exempt})"), row[4]] for row in vat], total="Total declared") if vat else None,
-        *_turnover_table(lead)], revenue if vat else None)
+        *_turnover_table(lead)], against_lead_sheet(vat, 1, 2))
 
     rest, tables = _pairs(fields.left())
     paper("", "Other recorded entries", "Entries on this section that belong to no standard paper.", tables, rest)
@@ -672,8 +694,8 @@ def section_papers(eng: dict, section: dict, context: dict) -> tuple[list[Paper]
     blank += [str(ref) for ref in context.get("catalogueRefs") or [] if ref not in listed]
     for paper in papers:
         paper.exceptions = [row for row in eng.get("exceptions") or [] if isinstance(row, dict)
-                            and any(re.search(rf"(?<![\w.]){re.escape(paper.ref)}(?![\w.])", plain(row.get(name)))
-                                    for name in ("paper", "section", "sourceRef"))]
+                            and ({str(row.get("sourceRef")), str(row.get("sampleId"))} & paper.items or any(re.search(rf"(?<![\w.]){re.escape(paper.ref)}(?![\w.])", plain(row.get(name)))
+                                    for name in ("paper", "section", "sourceRef")))]
     return papers, sorted(set(blank) - listed)
 
 
@@ -692,7 +714,7 @@ def render(wb, paper: Paper, header: list[tuple[str, Any]], title: str, main_she
     """Write one paper to its own sheet."""
     ws = wb.create_sheet(paper.sheet)
     widest = max((table.columns for table in paper.tables), key=len, default=[])
-    widths = [column.width for column in widest] + [16.0] * max(0, 8 - len(widest))
+    widths = [column.width / column.span for column in _fit(widest, 8) for _ in range(column.span)] or [16.0] * 8
     widths[0] = max(widths[0], 16)
     if len(widest) < 12:  # Fill an A4 page across, so short tables don't print in one corner.
         scale = max(1.0, 135 / sum(widths))

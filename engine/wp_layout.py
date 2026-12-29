@@ -41,8 +41,8 @@ _DARK_TOP = Side(style="thin", color="1D2330")
 _DOUBLE_BOTTOM = Side(style="double", color="1D2330")
 TOTAL_BORDER = Border(top=_DARK_TOP, bottom=_DOUBLE_BOTTOM, left=_THIN, right=_THIN)
 
-COUNT = "#,##0"
-PERCENT = "0.0%"
+COUNT = "#,##0_)"
+PERCENT = "0.0%_)"
 MAX_ROW_HEIGHT = 400.0  # Excel's own limit is 409.5 points.
 _LINE_POINTS = 13.0
 

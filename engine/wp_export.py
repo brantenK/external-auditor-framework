@@ -492,7 +492,8 @@ def export_working_paper_xlsx(
             if acct.get("adjustmentRefs"):
                 notes.append(f"Adjusted by {', '.join(map(str, acct['adjustmentRefs']))}")
             if recorded(acct.get("mappingBasis")):
-                notes.append(plain(acct["mappingBasis"]))
+                checked = person(acct.get("mappingCheckedBy"), acct.get("mappingCheckedAt"))
+                notes.append(f"{plain(acct['mappingBasis'])}, {f'checked by {checked}' if checked else 'not yet checked'}")
             has_ledger = any(str(row.get("accountCode") or "").strip() == number for row in ledger_rows)
             body.append([
                 number, acct.get("name") or acct.get("accountName"), unadjusted, adjustments if adjustments is not None or template_mode else 0,
@@ -649,7 +650,7 @@ def export_working_paper_xlsx(
             sheet.gap()
             sheet.banner("10. EVIDENCE REFERRED TO")
             sheet.table([Column("Ref"), Column("Title", span=3), Column("File", span=5), Column("Indexed"), Column("SHA-256 (start)", span=3)],
-                        [[row.get("ref"), row.get("title") or row.get("description") or row.get("kind"), row.get("file") or row.get("externalLocator"),
+                        [[row.get("ref"), row.get("title") or row.get("description") or row.get("note") or row.get("type"), row.get("file") or row.get("externalLocator"),
                           short_date(row.get("indexedAt") or row.get("addedAt") or row.get("date")), str(row.get("sha256") or "")[:24]] for row in index])
 
     for paper in papers:
@@ -981,7 +982,11 @@ def verify_workbook_casts(xlsx_path: str | Path) -> dict:
 
             for r in range(1, ws_f.max_row + 1):
                 row_vals = [ws_f.cell(r, c).value for c in range(1, ws_f.max_column + 1)]
-                has_total_lbl = any(_is_total_label(v) for v in row_vals[:4])
+                # A label beside a single value, or a row printed as the preparer typed it, isn't a total this workbook adds up.
+                has_total_lbl = any(
+                    _is_total_label(v) and ws_f.cell(r, c).fill.fgColor.rgb != SUBHEADER_FILL.fgColor.rgb
+                    and not (ws_f.cell(r, c).font.name == FONT_NAME and not ws_f.cell(r, c).font.bold)
+                    for c, v in enumerate(row_vals[:4], start=1))
                 row_formulas = 0
                 row_numeric_literals: list[tuple[int, float]] = []
 
