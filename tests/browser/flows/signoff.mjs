@@ -1,6 +1,6 @@
 // One small client from an empty app to a sealed file and next year's draft, using only the screens.
 import { openBrowser, startApp } from "../harness.mjs";
-import { GL, PDF, TB, screens } from "../small-client.mjs";
+import { GL, PDF, TB, file, screens } from "../small-client.mjs";
 
 export default async function signoff() {
   const app = await startApp();
@@ -46,6 +46,38 @@ export default async function signoff() {
       await shot("sample from the ledger");
       await page.click("#dataSampleSubmit");
       await toast(/chosen for/);
+    });
+    await step("the client corrects the trial balance and the ledger", async () => {
+      const replace = async (kind, name, rows) => {
+        await nav("data");
+        await page.click(`[data-import-kind="${kind}"]`);
+        await page.setInputFiles("#impFile", file(name, rows));
+        await page.click("#impReplace");
+        await page.waitForFunction(() => !document.getElementById("impSubmit").disabled);
+        await page.fill("#impReplaceReason", "The client corrected it");
+        await quiet();
+        await page.click("#impSubmit");
+        await toast(/brought in/);
+      };
+      const moved = TB.replace("50000.00,0", "51000.00,0").replace("0,100000.00", "0,101000.00");
+      await replace("tb", "Trial balance corrected.csv", moved);
+      if (!/2 accounts on the lead sheets still show/.test(await text("#replacedTb"))) throw new Error(await text("#replacedTb"));
+      await shot("a replaced trial balance");
+      if (!(await left()).some((item) => /client replaced the trial balance/.test(item))) throw new Error("Sign-off does not mention the replaced trial balance.");
+      await nav("data"); await page.click("#btnUpdateLeadSheets"); await saved();
+      if (await page.locator("#replacedTb").count()) throw new Error("The notice stays after the lead sheets were updated.");
+      await replace("tb", "Trial balance final.csv", TB.replace("Repairs and Maintenance", "Repairs"));
+      await page.click("#btnUpdateLeadSheets"); await saved();
+      await replace("gl", "Ledger corrected.csv", GL.replace("Paint,20000", "Paint and labour,20000"));
+      if (!/came from the earlier one/.test(await text("#replacedGl"))) throw new Error(await text("#replacedGl"));
+      await page.click("#btnRunSample");
+      await page.selectOption("#dataSampleSection", "750");
+      await page.selectOption("#dataSampleMethod", "full_population");
+      await page.fill("#dataSampleReplacement", "The ledger was replaced");
+      await quiet();
+      await page.click("#dataSampleSubmit");
+      await toast(/chosen for/);
+      await page.waitForFunction(() => !document.getElementById("replacedGl"));
     });
     await step("plan the audit", async () => {
       await nav("workpapers");

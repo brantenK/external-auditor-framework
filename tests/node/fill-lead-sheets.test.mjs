@@ -54,6 +54,20 @@ test("filling keeps what the auditor recorded and only adds what is missing", ()
   assert.equal(filled.unplaced.map((row) => row.accountCode).join(), "1500", "a section taken out of scope is not filled quietly");
 });
 
+test("a replaced trial balance updates only the balances it names, and keeps the journals", () => {
+  const eng = {
+    sections: [{ code: "430", leadSheet: { totalCy: 175, accounts: [
+      { code: "1100", unadjusted: 100, adjustments: 10, cy: 110, py: 40 }, { code: "1110", cy: 5 }, { code: "1120", cy: 60 }] } }],
+    adjustedTb: { accounts: [{ accountCode: "1100", unadjustedBalance: 130, priorBalance: 41 }, { accountCode: "1110", unadjustedBalance: 7 }] },
+  };
+  const filled = catalog.fillLeadSheets(eng, { replaceBalances: [{ section: "430", accounts: ["1100", "1120"] }] });
+  const lead = filled.sections[0].leadSheet;
+  assert.deepEqual([lead.accounts[0].unadjusted, lead.accounts[0].adjustments, lead.accounts[0].cy, lead.accounts[0].py], [130, 10, 140, 40]);
+  assert.equal(lead.accounts[1].cy, 5, "an account that was not named stays");
+  assert.equal(lead.accounts[2].cy, 0, "an account the client removed goes to nil");
+  assert.equal(lead.totalCy, 145);
+});
+
 test("a section already in the file under another reference is used and not added twice", () => {
   for (const existing of [{ code: "INV", areaId: "A23" }, { code: "INV" }, { code: "BS-20" }, { code: "STOCK", areaId: "A23" }]) {
     const eng = { sections: [{ ...existing, leadSheet: { accounts: [] } }], adjustedTb: { unmappedAccounts: [{ accountCode: "1200", accountName: "Inventory", unadjustedBalance: 9, balance: 9 }] } };
