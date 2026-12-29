@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed (working papers)
+- **An invoice that differs from the ledger:** section 5 of the Excel paper could show its amount with VAT beside a ledger amount without. It now shows the amount before VAT, so the variance is the real one. The class schedules also show the invoice's description, the ledger amount including tax and the tax recalculation, as on screen.
+
 ### Restored
 - **The original tests and column names on every paper:** the three lead steps have their first wording again in all 30 sections, and the 13 procedures that opening balances, accounting records, related parties and later events started with are back, ahead of the ones added since. The column and field names of the planning, completion, findings and turnover papers are the original ones again, and the Excel paper shows the tested coverage against the lead sheet.
 

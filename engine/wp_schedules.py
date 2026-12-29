@@ -463,11 +463,11 @@ def vouching_papers(lead: dict, eng: dict, context: dict) -> list[Paper]:
                 for code in codes if code in accounts], total="Class total"))
         columns = [
             Column("Item", width=13), Column("Date", width=11), Column("Ledger ref", width=14), Column("Description", width=24),
-            Column("Ledger excl. tax", "money", width=13, total=True), Column("Ledger tax", "money", width=11, total=True),
-            Column("Doc date", width=11), Column("Invoice number", width=13), Column("Supplier", width=18),
+            Column("Ledger excl. tax", "money", width=13, total=True), Column("Ledger tax", "money", width=11, total=True), Column("Ledger incl. tax", "money", width=13, total=True),
+            Column("Doc date", width=11), Column("Invoice number", width=13), Column("Supplier", width=18), Column("Doc description", width=22),
             Column("Doc excl. tax", "money", width=13, total=True), Column("Doc tax", "money", width=11, total=True),
             Column("Doc incl. tax", "money", width=13, total=True), Column("Difference", "money", width=12, total=True), Column("Tick", "tick", width=9),
-            *[Column(label, width=13) for _, label in _CHECK_LABELS], Column("Evidence / notes", width=20),
+            Column(_CHECK_LABELS[0][1], width=13), Column("Recalculate tax", width=15), *[Column(label, width=13) for _, label in _CHECK_LABELS[1:]], Column("Evidence / notes", width=20),
         ]
         body, supported = [], 0
         for row in worked:
@@ -482,13 +482,17 @@ def vouching_papers(lead: dict, eng: dict, context: dict) -> list[Paper]:
             tax = to_float(doc.get("vat"), None)
             if agreed and rate and tax and abs(tax - round(amount * rate, 2)) <= 0.02:
                 ticks.append("®")
-            rest = _leftover(doc, {"date", "invoiceNumber", "supplier", "excl", "vat", "incl", "evidenceRef"} | told)
+            rest = _leftover(doc, {"date", "invoiceNumber", "supplier", "description", "excl", "vat", "incl", "evidenceRef"} | told)
             rest_work = _leftover(work, {key for key, _ in _CHECK_LABELS} | {"evidenceRef"} | told)
+            checks = [work.get(key) or ("No invoice" if not recorded(doc.get("invoiceNumber")) and recorded(work) else "Not recorded") for key, _ in _CHECK_LABELS]
+            wanted = round(amount * rate + 1e-9, 2) if rate and amount is not None else None
+            recalculated = ("Does not apply" if amount is None or _EXEMPT_VAT.search(plain(work.get("vatCorrect"))) else "Not recorded" if tax is None or wanted is None
+                            else "Agrees" if abs(tax - wanted) <= 0.02 else f"Differs by {abs(tax - wanted):,.2f}")
             body.append([
-                row.get("sampleId") or row.get("id"), row.get("date"), row.get("glRef"), row.get("description"), row.get("excl"), row.get("vat"),
-                doc.get("date"), doc.get("invoiceNumber"), doc.get("supplier"), doc.get("excl"), doc.get("vat"), doc.get("incl"),
+                row.get("sampleId") or row.get("id"), row.get("date"), row.get("glRef"), row.get("description"), row.get("excl"), row.get("vat"), row.get("incl"),
+                doc.get("date"), doc.get("invoiceNumber"), doc.get("supplier"), doc.get("description"), doc.get("excl"), doc.get("vat"), doc.get("incl"),
                 Formula('=IF(COUNT({Ledger excl. tax},{Doc excl. tax})=2,ROUND({Ledger excl. tax}-{Doc excl. tax},2),"")'),
-                Tick(" ".join(ticks)) if ticks else "", *[work.get(key) or ("No invoice" if not recorded(doc.get("invoiceNumber")) and recorded(work) else "Not recorded") for key, _ in _CHECK_LABELS],
+                Tick(" ".join(ticks)) if ticks else "", *checks[:1], recalculated, *checks[1:],
                 "; ".join(filter(None, [plain(doc.get("evidenceRef") or work.get("evidenceRef") or row.get("evidenceRef")), rest, rest_work])),
             ])
         if body:
@@ -498,7 +502,7 @@ def vouching_papers(lead: dict, eng: dict, context: dict) -> list[Paper]:
             if any("®" in cell.tick for line in body for cell in line if isinstance(cell, Tick)):
                 note += f" The tax was recalculated at {rate:.0%} where the check says so."
             paper.tables.append(Table("ITEMS VOUCHED", columns, body, total="Total vouched", note=note,
-                                      groups=[("GENERAL LEDGER", 6), ("SUPPORTING DOCUMENT", 6), ("WORK DONE", 8)]))
+                                      groups=[("GENERAL LEDGER", 7), ("SUPPORTING DOCUMENT", 7), ("WORK DONE", 10)]))
         papers.append(paper)
     return papers
 

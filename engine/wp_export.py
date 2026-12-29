@@ -105,7 +105,7 @@ TICK_WORDS = {
     "B^TB": "Agrees to the trial balance", "B^PYTB": "Agrees to last year's trial balance", "B^GL": "Agrees to the ledger", "B^AFS": "Agrees to the financial statements",
     "V^CINV": "Agrees to the invoice", "V^CN": "Agrees to the credit note", "V^DN": "Agrees to the delivery note", "V^AGR": "Agrees to the contract",
     "V^BANK": "Agrees to the bank statement", "V^DOC": "Agrees to the document named", "O^CONF": "Confirmed by a third party", "O^REC": "Third-party record obtained", "I^INS": "Inspected",
-    "A^REV": "Analysed", "E^ENQ": "Asked management", "P^DONE": "Performed as described", "^": "Added up", "^CC": "Added up both ways", "®": "Tax recalculated", "m": "Below clearly trivial"}
+    "A^REV": "Analysed", "E^ENQ": "Asked management", "P^DONE": "Performed as described", "^": "Added up", "^CC": "Added up both ways", "®": "Recalculated", "m": "Below clearly trivial"}
 WORD_LABELS = {"CY tick": "Current year checked", "PY tick": "Prior year checked", "Ledger tick": "Ledger checked", "Doc tick": "Document checked", "Tick": "Kind of check",
                "Above PM": "Above performance materiality"}
 IN_WORDS = {"750"}
@@ -259,8 +259,11 @@ def _resolve_testing_rows(eng: dict, aliases: set[str], section: dict) -> list[d
         refs = (number, evidence_ref or doc.get("ref") or doc.get("docRef"))
         ledger_amount = to_float(sample.get("amount"), None)
         figures = [value for value in (to_float(doc.get(key), None) for key in ("excl", "incl", "amount")) if value is not None]
-        # The figure on the same footing as the ledger, before or after tax, is the one nearest to it.
-        doc_amount = min(figures, key=lambda value: abs(value - ledger_amount)) if figures and ledger_amount is not None else figures[-1] if figures else None
+        # The figure on the same footing as the ledger: the one that agrees, or else the amount before tax that the schedule compares.
+        doc_amount = next((value for value in figures if ledger_amount is not None and abs(value - ledger_amount) <= 0.005), None)
+        if doc_amount is None and figures:
+            before_tax = to_float((voucher.get("doc") or {}).get("excl"), None)
+            doc_amount = before_tax if before_tax is not None else min(figures, key=lambda value: abs(value - ledger_amount)) if ledger_amount is not None else figures[-1]
         result = capture.get("result", sample.get("result"))
         notes = capture.get("notes") or capture.get("alternativeReason") or "" if captured else work.get("notes", "")
         exception_ref = capture.get("exceptionRef", "") if captured else ""
@@ -322,6 +325,7 @@ def _exception_columns(eng: dict):
                if isinstance(item, dict) and item.get("source") == "exception"}
 
     def build(exceptions: list[dict]) -> tuple[list[Column], list[list]]:
+        exceptions = sorted(exceptions, key=lambda exc: str(exc.get("id") or ""))
         columns = [Column("Exception", width=14), Column("What was found", width=44, span=3), Column("Amount", "money", total=True),
                    Column("Source", width=16, span=2), Column("Assertion"), Column("Disposition: what became of it", width=30, span=2),
                    Column("Cleared evidence and retest", width=43, span=3)]

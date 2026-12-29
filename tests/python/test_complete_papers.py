@@ -325,6 +325,15 @@ class CompletePaperTests(unittest.TestCase):
         ticks = {ref: str(self.row(main, ref)[12] or "") for ref in ("O1", "A1", "G1", "C1")}
         self.assertEqual(ticks, {"O1": "VCINV", "A1": "AREV", "G1": "PDONE", "C1": ""})  # The part after ^ is printed small and raised.
 
+    def test_an_invoice_that_differs_is_shown_before_tax(self) -> None:
+        eng = engagement()
+        eng["samples"] = [{"section": "750", "sampleId": "S-9", "amount": 3750.0, "date": "2026-04-25", "reference": "MKT-04", "evidenceRef": "EV-1"}]
+        lead = next(sec for sec in eng["sections"] if sec["code"] == "750").setdefault("leadSheet", {})
+        lead["classes"] = [{"ref": "750.40-A", "class": "Repairs", "rows": [{"id": "r9", "sampleId": "S-9", "origin": "sample", "excl": 3750.0,
+                            "doc": {"invoiceNumber": "V-4", "supplier": "Vukani", "date": "2026-04-24", "excl": 3450.0, "vat": 517.5, "incl": 3967.5}, "work": {"vatCorrect": "Tax shown"}}]}]
+        lead["testingRows"] = {}
+        self.assertEqual(self.row(self.export(eng).worksheets[0], "S-9")[8], 3450.0)  # Not 3,967.50, though that is nearer to the ledger.
+
     def test_the_expenses_paper_needs_no_key(self) -> None:
         self.assertEqual(wpe.IN_WORDS, {"750"})
         book = self.export(in_words=True, context={"taxRate": 0.15})
