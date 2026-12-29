@@ -177,6 +177,22 @@ test("server REST API, preferences, binary upload auto-index, BYO PDF 404, role 
     assert.ok(fs.existsSync(activeEvIdx), `evidence-index.json missing after upload (checked ${evIdxPath} and ${evIdxAlt})`);
     assert.ok(fs.readFileSync(activeEvIdx, "utf8").includes("GL-802-INV.txt"), "uploaded file not auto-indexed");
 
+    // Several documents are stored first and listed together, with names a reference can't hold as they are.
+    const files = `${baseUrl}/api/engagements/${encodeURIComponent(engId)}/files`;
+    const documents = [];
+    for (const name of ["Lease (signed) 50%.pdf", "Letter.pdf", "Letter.docx"]) {
+      const kept = await (await fetch(`${files}?${new URLSearchParams({ ref: name, index: "later" })}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: Buffer.from(`Made up: ${name}`) })).json();
+      assert.equal(kept.indexed, false);
+      documents.push({ file: kept.ref, section: "750", type: "PDF" });
+    }
+    assert.ok(!fs.readFileSync(activeEvIdx, "utf8").includes("Letter"), "nothing is listed before it is asked for");
+    const together = await jsonReq(baseUrl, `/api/engagements/${encodeURIComponent(engId)}/files/index`, { method: "POST", body: JSON.stringify({ by: "test-user", documents }) });
+    assert.deepEqual([together.status, together.json.indexed, together.json.refused], [200, 3, []]);
+    const listedRefs = JSON.parse(fs.readFileSync(activeEvIdx, "utf8")).map((row) => row.ref);
+    for (const ref of ["Lease signed 50", "Letter", "Letter docx"]) assert.ok(listedRefs.includes(ref), `${ref} is not in ${listedRefs.join(", ")}`);
+    const outside = await jsonReq(baseUrl, `/api/engagements/${encodeURIComponent(engId)}/files/index`, { method: "POST", body: JSON.stringify({ documents: [{ file: "../engagement.json" }] }) });
+    assert.equal(outside.status, 422);
+
     // 5. Role-gated POST /api/engagements/:id/command with X-EAF-Confirm-Role: true
     const detailRes = await jsonReq(baseUrl, `/api/engagements/${encodeURIComponent(engId)}`);
     const rev = detailRes.json.engagement?.revision || detailRes.json.revision;

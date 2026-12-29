@@ -299,6 +299,34 @@ function inside(base, target) {
   return normalTarget === path.resolve(base) || normalTarget.startsWith(normalBase);
 }
 
+/** The reference of a stored document: its name, in the letters a reference can hold. */
+function evidenceRef(rel, withKind = false) {
+  const kind = path.extname(rel);
+  const name = path.basename(rel, kind).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9 ._-]+/g, " ").replace(/\s+/g, " ").replace(/^[^A-Za-z0-9]+/, "").trim() || "Document";
+  const tail = withKind && kind ? ` ${kind.slice(1).replace(/[^A-Za-z0-9]/g, "")}` : "";
+  return name.slice(0, 80 - tail.length).trim() + tail;
+}
+
+/** Puts stored documents on the evidence list in one go. One that is refused is tried by itself, so it can't keep the others off. */
+async function indexDocuments(paths, meta, actor, rows) {
+  const root = path.join(paths.dataRoot, meta.folderName);
+  const entry = (row, withKind) => ({
+    ref: evidenceRef(row.file, withKind), file: path.relative(root, path.join(evidenceRoot(paths, meta), ...row.file.split("/"))).split(path.sep).join("/"),
+    section: String(row.section || ""), type: String(row.type || ""), note: String(row.note || ""),
+  });
+  const run = (entries) => runEngine(paths, ["--error-format", "json", "index-evidence"], { input: JSON.stringify({ folder: meta.folderName, actor, scan: false, entries }) });
+  if ((await run(rows.map((row) => entry(row)))).code === 0) return { refused: [], refs: rows.map((row) => evidenceRef(row.file)) };
+  const refused = [], refs = [];
+  for (const row of rows) {
+    // Two documents can share a name and differ in kind, such as a letter kept as Word and as PDF.
+    if (rows.length > 1 && (await run([entry(row)])).code === 0) { refs.push(evidenceRef(row.file)); continue; }
+    const again = await run([entry(row, true)]);
+    if (again.code === 0) refs.push(evidenceRef(row.file, true));
+    else refused.push({ file: row.file, reason: parseEngineJson(again.stderr)?.message || String(again.stderr || "It could not be added.").trim().split(/\r?\n/)[0] });
+  }
+  return { refused, refs };
+}
+
 function evidenceRoot(paths, meta) {
   return path.join(paths.dataRoot, meta.folderName, "05_Evidence");
 }
@@ -1256,6 +1284,23 @@ async function route(req, res) {
       return sendJson(res, 200, { ...stamp(model), engagementId: meta.id, items: listEvidence(PATHS, meta) });
     }
 
+    // Puts documents that are already stored on the evidence list, all in one change to the file.
+    if (rest === "/files/index" && req.method === "POST") {
+      const { by, documents } = await readJsonBody(req);
+      if (!Array.isArray(documents) || !documents.length || documents.length > 500) return fail(res, 422, "EREF", "Send the documents to put on the list, up to 500 at a time.");
+      const rows = documents.map((row) => ({ ...row, file: String(row?.file || "") }));
+      if (rows.some((row) => !safeFile(evidenceRoot(PATHS, meta), encodeURIComponent(row.file)))) return fail(res, 422, "EREF", "One of the documents is not in the evidence folder.");
+      if (meta.sealed) return fail(res, 423, "ELOCK", "The engagement is sealed. Record an unseal before adding evidence.");
+      const actor = String(by || "App user");
+      const { refused } = await withFileLock(PATHS.writeLockFile, () => indexDocuments(PATHS, meta, actor, rows));
+      const synced = await syncAll(PATHS);
+      const added = rows.map((row) => row.file).filter((file) => !refused.some((row) => row.file === file));
+      appendAudit(PATHS, { actor, role: "preparer", source: "http", engagementId: meta.id, folder: meta.folderName, action: "evidence.put", fields: added, outcome: added.length ? "applied" : "refused" });
+      const refreshed = readLive(PATHS.liveFile);
+      EVENT_HUB.emit("engagement_updated", { engagementId: meta.id, refs: added });
+      return sendJson(res, 200, { ok: true, ...stamp(refreshed), indexed: added.length, refused, projected: synced.code === 0 });
+    }
+
     if (rest === "/files" && req.method === "POST") {
       const ref = String(url.searchParams.get("ref") || "").trim();
       if (!ref || ref.includes("..") || ref.includes("\0")) {
@@ -1273,7 +1318,9 @@ async function route(req, res) {
       const actor = String(url.searchParams.get("by") || "App user");
       const root = evidenceRoot(PATHS, meta);
 
-      const { savedRel, sha256, indexResult } = await withFileLock(PATHS.writeLockFile, async () => {
+      const later = url.searchParams.get("index") === "later";
+
+      const { savedRel, sha256, refused, refs } = await withFileLock(PATHS.writeLockFile, async () => {
         fs.mkdirSync(root, { recursive: true });
         const safeRef = ref.replace(/[\\/]+/g, "/").replace(/^\/+/, "");
         let target = path.join(root, ...safeRef.split("/"));
@@ -1290,23 +1337,12 @@ async function route(req, res) {
         fs.writeFileSync(target, bytes, { flag: "wx" });
         const digest = createHash("sha256").update(bytes).digest("hex");
         const rel = path.relative(root, target).split(path.sep).join("/");
-        const relFromEng = path.relative(path.join(PATHS.dataRoot, meta.folderName), target).split(path.sep).join("/");
-        const idx = await runEngine(PATHS, ["--error-format", "json", "index-evidence"], {
-          input: JSON.stringify({
-            folder: meta.folderName,
-            actor,
-            scan: false,
-            entries: [{
-              ref: path.basename(rel, path.extname(rel)),
-              file: relFromEng,
-              section: String(url.searchParams.get("section") || ""),
-              type: String(url.searchParams.get("type") || ""),
-              note: String(url.searchParams.get("note") || ""),
-            }],
-          }),
-        });
-        return { savedRel: rel, sha256: digest, indexResult: idx };
+        if (later) return { savedRel: rel, sha256: digest, refused: [], refs: [] };
+        const { refused, refs } = await indexDocuments(PATHS, meta, actor, [{ file: rel, section: url.searchParams.get("section"), type: url.searchParams.get("type"), note: url.searchParams.get("note") }]);
+        return { savedRel: rel, sha256: digest, refused, refs };
       });
+      // One of several: the page puts them all on the list together once they are stored.
+      if (later) return sendJson(res, 201, { ok: true, ref: savedRel, sha256, bytes: bytes.length, indexed: false });
 
       const synced = await syncAll(PATHS);
       appendAudit(PATHS, {
@@ -1328,7 +1364,9 @@ async function route(req, res) {
         ref: savedRel,
         sha256,
         bytes: bytes.length,
-        indexed: indexResult.code === 0,
+        indexed: !refused.length,
+        evidenceRef: refs[0] || "",
+        refused,
         projected: synced.code === 0,
         ...(synced.code === 0 ? {} : { projectionError: String(synced.stderr || "").trim() }),
       });
