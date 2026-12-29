@@ -1084,12 +1084,8 @@ def verify_workbook_casts(xlsx_path: str | Path) -> dict:
     }
 
 
-def scan_workbook_stale_names(
-    xlsx_path: str | Path,
-    allowed_client_name: str = "",
-    forbidden_terms: list[str] | tuple[str, ...] | None = None,
-) -> dict:
-    """Scan every cell across all sheets for configured prior-client or forbidden terms."""
+def stale_name_patterns(allowed_client_name: str = "", forbidden_terms: list[str] | tuple[str, ...] | None = None) -> list[tuple[str, re.Pattern]]:
+    """The names of other clients that must not appear in this client's documents."""
     allowed_cf = str(allowed_client_name or "").strip().casefold()
 
     terms: list[str] = []
@@ -1113,11 +1109,19 @@ def scan_workbook_stale_names(
                 seen_cf.add(t_clean.casefold())
                 terms.append(t_clean)
 
-    patterns = [
+    return [
         (term, re.compile(rf"(?<![A-Za-z0-9]){re.escape(term)}(?![A-Za-z0-9])", re.IGNORECASE))
         for term in terms
     ]
 
+
+def scan_workbook_stale_names(
+    xlsx_path: str | Path,
+    allowed_client_name: str = "",
+    forbidden_terms: list[str] | tuple[str, ...] | None = None,
+) -> dict:
+    """Scan every cell across all sheets for configured prior-client or forbidden terms."""
+    patterns = stale_name_patterns(allowed_client_name, forbidden_terms)
     hits: list[dict[str, str]] = []
     wb = load_workbook(Path(xlsx_path), data_only=False, rich_text=True)
     try:

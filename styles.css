@@ -249,6 +249,8 @@ main:focus { outline: none; }
 }
 .select-input { width: auto; overflow: hidden; text-overflow: ellipsis; }
 .inline-form-grid .field { min-width: 0; }
+.record-box { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px; margin-bottom: 12px; }
+.record-box fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .inline-form-grid .select-input { width: 100%; max-width: 100%; min-width: 0; }
 .exc-id-cell { white-space: nowrap; min-width: 88px; }
 .nowrap-cell { white-space: nowrap; }

@@ -44,16 +44,18 @@ function loadCatalogBundle() {
   runFile("catalog-sections.js");
   runFile("wp-templates.js");
   runFile("area-calculators.js");
+  runFile("file-records.js");
 
   return {
     catalog: sandbox.EAF_CATALOG,
     sectionLib: sandbox.EAF_SECTION_LIBRARY,
     wpTemplates: sandbox.EAF_WP_TEMPLATES,
     areaCalculators: sandbox.EAF_AREA_CALCULATORS,
+    fileRecords: sandbox.EAF_FILE_RECORDS,
   };
 }
 
-const { catalog, sectionLib, wpTemplates, areaCalculators } = loadCatalogBundle();
+const { catalog, sectionLib, wpTemplates, areaCalculators, fileRecords } = loadCatalogBundle();
 
 function norm(v) {
   return String(v == null ? "" : v).trim().toLowerCase();
@@ -418,6 +420,29 @@ function savedSchedules(section) {
   return chosen;
 }
 
+function allAssertionLabels() {
+  const labels = {};
+  for (const list of Object.values(catalog.ASSERTIONS_BY_TYPE || {})) {
+    for (const item of list) if (!labels[item.id]) labels[item.id] = item.label;
+  }
+  return labels;
+}
+
+/** The wording of the tick lists, for the workbook of planning and completion papers. */
+export function buildFileContext() {
+  return JSON.parse(JSON.stringify({
+    assertionLabels: allAssertionLabels(), acceptance: catalog.ACCEPTANCE_ITEMS, threats: catalog.INDEPENDENCE_THREATS,
+    goingConcern: catalog.GOING_CONCERN_INDICATORS, representations: catalog.REPRESENTATION_ITEMS, statementChecks: catalog.AFS_CHECKLIST,
+  }));
+}
+
+/** The auditor's decisions that differ between two versions of planning or completion. */
+export const changedDecisions = (kind, before, after) => fileRecords.changedDecisions(kind, before, after);
+
+export { fileRecords };
+
+export const LETTER_KINDS = fileRecords.LETTERS.map((letter) => letter.kind);
+
 /**
  * What the working-paper exporter needs from the catalogue for one section: titles and references for
  * its schedules, what each one asks for, and the calculator result worked out from the figures on file now.
@@ -455,10 +480,7 @@ export function buildExportContext(engagement, sectionCode) {
     };
   }
 
-  const assertionLabels = {};
-  for (const list of Object.values(catalog.ASSERTIONS_BY_TYPE || {})) {
-    for (const item of list) if (!assertionLabels[item.id]) assertionLabels[item.id] = item.label;
-  }
+  const assertionLabels = allAssertionLabels();
   const vouching = catalog.SUBSTANTIVE_VOUCHING_SCHEDULE || {};
   const ownRate = eng.indirectTaxRate === null || eng.indirectTaxRate === undefined || eng.indirectTaxRate === ""
     ? NaN : Number(eng.indirectTaxRate);

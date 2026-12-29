@@ -1,5 +1,6 @@
 (function () {
   const CAT = window.EAF_CATALOG;
+  const FILE_RECORDS = window.EAF_FILE_RECORDS;
   const UI_ROUTES = window.EAF_UI_ROUTES || {
     GROUPS: [],
     TAB_LABELS: {},
@@ -3949,8 +3950,8 @@ let groupActorName = '';
   }
 
   function walkthroughControlState(wt) {
-    const design = wt?.designAndImpl || wt?.designImpl || "Not tested";
-    const reliance = wt?.reliance || "Substantive-only";
+    const design = wt?.designImplemented || wt?.designAndImpl || wt?.designImpl || "Not tested";
+    const reliance = wt?.relianceDecision || wt?.reliance || "Substantive-only";
     const deviations = Math.max(0, Number(wt?.deviations || 0) || 0);
     const isFailed = design === "Failed" || (reliance === "Reliance" && deviations > 0);
     const hasRevised = Boolean(String(wt?.revisedApproach || "").trim());
@@ -4305,7 +4306,9 @@ let groupActorName = '';
         </datalist>
         </div>` : `<div class="empty-state"><p>No walkthroughs or controls testing recorded yet.</p>
           <p class="card-sub">Record walkthroughs of key processes, document design &amp; implementation, or record substantive-only rationale.</p></div>`}
-      </div>`;
+      </div>
+      ${FILE_RECORDS.planningCards(eng, p)}`;
+    bindFileRecords(container, eng, p);
 
     container.querySelectorAll("[data-ac-status]").forEach((el) => el.addEventListener("change", () => {
       const id = el.dataset.acStatus;
@@ -5477,6 +5480,8 @@ let groupActorName = '';
         </tbody></table></div>` : `<div class="empty-state"><p>No related parties recorded.</p></div>`}
       </div>
 
+      ${FILE_RECORDS.completionCards(eng, c)}
+
       <div class="card">
         <div class="card-header"><div><h2 class="card-title">Reporting &amp; archive</h2>
           <div class="card-sub">Opinion, AFS checks and the sealed file</div></div></div>
@@ -5528,6 +5533,7 @@ let groupActorName = '';
         </div>
       </div>`;
 
+    bindFileRecords(container, eng, c);
     const updateTieOutVariance = () => {
       const v = computeAfsTieOutVariance(c.afsTieOut);
       c.afsTieOut.variance = v;
@@ -6058,6 +6064,28 @@ let groupActorName = '';
         ${alerts.length ? `<div class="area-calc-alerts">${alerts.map((a) => `<div class="banner banner-warn"><span>${esc(typeof a === "string" ? a : (a.message || JSON.stringify(a)))}</span></div>`).join("")}</div>` : ""}
         ${blockers.length ? `<div class="area-calc-blockers">${blockers.map((b) => `<div class="banner banner-danger"><strong>Blocker:</strong> <span>${esc(typeof b === "string" ? b : (b.message || JSON.stringify(b)))}</span></div>`).join("")}</div>` : ""}
       </div>`;
+  }
+
+  /** Connects the whole-file records and the letter buttons on the Planning and Completion tabs. */
+  function bindFileRecords(container, eng, target) {
+    FILE_RECORDS.bind(container, target, {
+      redraw: renderMainContent, newId,
+      draft: (letter, item) => exportFromFile(eng, { kind: "letter", letter, item }),
+      filePapers: () => exportFromFile(eng, { kind: "file-papers" }),
+    });
+  }
+
+  async function exportFromFile(eng, body) {
+    if (adapter.mode !== "server" || !connected) { toast("Start the External Auditor Framework server to write this document."); return; }
+    if (pendingChanges(eng)) { toast("Send your pending changes to the file first, so the document includes them."); return; }
+    try {
+      const { res, payload } = await apiFetch("/api/engagements/" + encodeURIComponent(eng.id) + "/export", { method: "POST", body: JSON.stringify(body) });
+      if (!res.ok || !payload?.ok) throw new Error(payload?.error?.message || `Server returned ${res.status}`);
+      const { path, toComplete } = payload.result || {};
+      toast(toComplete ? `Draft saved to ${path}. ${toComplete.length} item(s) are marked for you to complete before anyone signs it.` : `Saved to ${path}`);
+    } catch (err) {
+      toast(`Not written: ${err?.message || "Network error"}`);
+    }
   }
 
   async function wpExportWorkbook(eng, kind, sectionCode) {
@@ -9067,7 +9095,7 @@ let groupActorName = '';
     const m = eng.materiality || {};
     const curSym = currencySymbolFor(eng);
     const curCode = currencyCodeFor(eng);
-    const presets = (CAT && Array.isArray(CAT.JURISDICTION_PRESETS)) ? CAT.JURISDICTION_PRESETS : [];
+    const presets = Object.values(CAT.JURISDICTION_PRESETS || {});
     const schemeVal = eng.referenceScheme || activeScheme || p.defaultReferenceScheme || "international";
 
     container.innerHTML = `
@@ -9116,6 +9144,10 @@ let groupActorName = '';
                 <option value="international" ${schemeVal === "international" ? "selected" : ""}>International (IS-20 / BS-10)</option>
                 <option value="caseware" ${schemeVal === "caseware" ? "selected" : ""}>CaseWare (720 / 305)</option>
               </select>
+            </div>
+            <div class="field">
+              <label for="engCountry">Country rules</label>
+              <select id="engCountry" class="select-input" style="width:100%">${countryOptions(eng.jurisdictionProfile)}</select>
             </div>
             <div class="field">
               <label>First Reviewer</label>
@@ -9335,6 +9367,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
       eng.yearEnd = document.getElementById("engYearEnd").value;
       eng.framework = document.getElementById("engFramework").value;
       eng.referenceScheme = nextScheme;
+      eng.jurisdictionProfile = document.getElementById("engCountry").value;
       eng.reviewer = document.getElementById("engReviewer").value.trim();
       eng.caseWarePath = document.getElementById("engCwPath").value.trim();
       eng.pyNotes = document.getElementById("engPyNotes").value.trim();
@@ -9344,7 +9377,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
         ct: String(parseMoney(candidate.ct)),
       };
       const confirmedBy = document.getElementById("matConfirmedBy").value.trim();
-      const profileFields = ["clientName", "yearEnd", "framework", "referenceScheme", "reviewer", "caseWarePath", "pyNotes"];
+      const profileFields = ["clientName", "yearEnd", "framework", "referenceScheme", "jurisdictionProfile", "reviewer", "caseWarePath", "pyNotes"];
       if (matChanged || (canConfirm && !allBlank && !eng.materialityConfirmedBy)) {
         profileFields.push("materiality");
         if (canConfirm && !allBlank) {
@@ -9450,6 +9483,15 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
     document.getElementById("modalBackdrop").classList.add("hidden");
   }
 
+  /** Country choices for an engagement. South Africa adds reportable irregularities to completion. */
+  function countryOptions(current) {
+    const saved = current && typeof current === "object" ? current.id || current.label || "" : String(current || "");
+    const known = Object.values(CAT.JURISDICTION_PRESETS || {}).map((preset) => [preset.id, (preset.label || preset.id).split(" (")[0]]);
+    const value = FILE_RECORDS.isSouthAfrica({ jurisdictionProfile: current }) ? "za" : saved;
+    if (value && !known.some(([id]) => id === value)) known.push([value, value]);
+    return [["", "None chosen"], ...known].map(([id, label]) => `<option value="${esc(id)}" ${id === value ? "selected" : ""}>${esc(label)}</option>`).join("");
+  }
+
   function openNewCompanyModal() {
     const p = Object.assign(DEFAULT_PREFS(), state.preferences || {});
     showModal(`
@@ -9492,6 +9534,10 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
           </select>
         </div>
         <div class="field">
+          <label for="ncCountry">Country rules</label>
+          <select id="ncCountry" class="select-input" style="width:100%">${countryOptions("")}</select>
+        </div>
+        <div class="field">
           <label>Currency Code</label>
           <input id="ncCurrency" class="input" value="${esc(p.currency || "USD")}" />
         </div>
@@ -9524,6 +9570,12 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
     document.getElementById("mClose").addEventListener("click", closeModal);
     document.getElementById("mCancel").addEventListener("click", closeModal);
 
+    document.getElementById("ncCountry").addEventListener("change", (event) => {
+      const preset = (CAT.JURISDICTION_PRESETS || {})[event.target.value];
+      if (!preset) return;
+      document.getElementById("ncCurrency").value = preset.currency;
+      document.getElementById("ncSymbol").value = preset.currencySymbol;
+    });
     document.getElementById("mCreateAndFolder").addEventListener("click", async () => {
       const clientName = document.getElementById("ncName").value.trim();
       const shortName = document.getElementById("ncShort").value.trim();
@@ -9545,6 +9597,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
         fy,
         yearEnd: document.getElementById("ncYe").value,
         referenceScheme: document.getElementById("ncScheme").value,
+        jurisdictionProfile: document.getElementById("ncCountry").value,
         framework: document.getElementById("ncFw").value,
         currency: (document.getElementById("ncCurrency").value.trim() || "USD").toUpperCase(),
         currencySymbol: document.getElementById("ncSymbol").value.trim() || "$",
