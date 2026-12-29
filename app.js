@@ -5850,6 +5850,7 @@ let groupActorName = '';
       return amount === null || Math.abs(amount) >= 0.005;
     });
     const open = blockers.length || varianceOpen || /exception|blocked|fail|unreconciled/i.test(status);
+    const recorded = status === "Recorded";
     const pendingStatus = /open|pending|draft|incomplete/i.test(status);
     const pending = alerts.length || pendingStatus;
     const badgeText = blockers.length ? `${blockers.length} blocker(s)` : open ? "Open differences"
@@ -5874,7 +5875,7 @@ let groupActorName = '';
             <h3 class="card-title">Domain Calculator &amp; Validation (${esc(formatWpRefForScheme((schedDef && schedDef.ref) || "", typeof wpSchemeAreaDef === "function" ? wpSchemeAreaDef(activeLeadSheet) : null))})</h3>
             <div class="card-sub">Live roll-forward, variance, and completion blocker evaluation.</div>
           </div>
-          <span class="badge ${open ? "badge-open" : pending ? "badge-draft" : "badge-verified"}">${esc(badgeText)}</span>
+          <span class="badge ${open ? "badge-open" : pending ? "badge-draft" : recorded ? "badge-neutral" : "badge-verified"}">${esc(badgeText)}</span>
         </div>
         ${metricEntries.length ? `<div class="area-calc-metrics">${metricEntries.map((m) => `<div class="area-calc-metric"><span>${esc(m.label)}</span><strong>${esc(m.value)}</strong></div>`).join("")}</div>` : ""}
         ${variances.length ? `<div class="area-calc-alerts">${variances.map((v) => `<div class="banner banner-info"><span>${esc(typeof v === "string" ? v : JSON.stringify(v))}</span></div>`).join("")}</div>` : ""}

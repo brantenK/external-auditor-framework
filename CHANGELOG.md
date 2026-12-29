@@ -6,8 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+- **New schedule status Recorded:** registers and assessments with no two amounts to compare, such as a share register, read **Recorded** when their entries are complete. They used to read Agreed.
+
 ### Fixed
 - **Decimal commas (`engine/amounts.py`):** amounts written as `1 000,50` or `1.000,50` are read as 1000.50. The importer used to drop every comma, so they came in as 100,050 and the trial balance still balanced. Amounts typed into schedules, materiality and completion follow the same rules, and `(1 000,50)` reads as a negative in schedules. A lone `1,234` typed into the app still means 1234.
+- **Schedules that said Agreed on nothing (`area-calculators.js`, `wp-templates.js`):** a schedule reads **Agreed** only when each filled row holds amounts that were compared. Blank rows, unrecognised columns, one-sided comparisons and text in an amount column now leave it **Open** and say what is missing. One meaningless row used to return Agreed on 75 of the 131 schedules.
+- **Totals the preparer enters:** closing balances, net amounts, headroom and similar totals are recalculated on 17 schedules, and a recorded difference that isn't nil shows as an Exception instead of being ignored.
+- **`795.10` Current tax:** the client's charge and taxable profit are compared with the calculation. The rate can be entered as `0.27`, `27` or `27%`.
+- **`OB.10` after a rollforward:** the prior closing balances that a rollforward fills in are now read by the opening balance check.
 - **Importing:** the format is worked out from the whole file. A file that mixes formats, or whose only evidence is amounts such as `1,234`, is refused with the row and both readings, and the format can then be chosen (`amountFormat`: `auto`, `decimal-point` or `decimal-comma`; `--amount-format` in the CLI and **Amount format** in the import window). A comma-separated row whose unquoted `1000,50` was cut into two cells is refused too.
 - **Semicolon and Windows CSV files:** files saved by Excel with semicolons between columns, or in the Windows character set, can be imported.
 - **Re-importing a misread file:** importing the same file again replaces a batch that was read with different amounts and records which batch it replaced. Re-import any file with decimal commas that was imported with version 1.2.0 or earlier.

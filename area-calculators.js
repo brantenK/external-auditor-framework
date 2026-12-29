@@ -60,9 +60,36 @@
     return getWpTemplates().normalizeAmountText(v);
   }
 
+  // What the calculator read from each row during one evaluation, so that a result
+  // resting on blanks or on text in an amount column can't be called Agreed.
+  let _trace = null;
+
+  function traceRow(row) {
+    if (!_trace.rows.has(row)) _trace.rows.set(row, { entries: 0, amounts: new Set() });
+    return _trace.rows.get(row);
+  }
+
+  function traceLookup(row, label, value) {
+    if (!_trace) return value;
+    _trace.last = { row, label, value };
+    if (hasVal(value)) traceRow(row).entries += 1;
+    return value;
+  }
+
+  function traceAmount(v, valid) {
+    const last = _trace && _trace.last;
+    if (!last || last.value !== v || !hasVal(v)) return;
+    if (valid) traceRow(last.row).amounts.add(last.label);
+    else _trace.invalid.set(`${last.label}|${str(v)}`, { label: last.label, text: str(v) });
+  }
+
   function num(v) {
-    if (typeof v === "number") return isFinite(v) ? v : 0;
+    if (typeof v === "number") {
+      traceAmount(v, isFinite(v));
+      return isFinite(v) ? v : 0;
+    }
     const cleaned = amountText(v);
+    traceAmount(v, cleaned !== null);
     if (!cleaned) return 0;
     const n = Number(cleaned);
     return isFinite(n) ? n : 0;
@@ -88,6 +115,10 @@
 
   function rowVal(row, candidates) {
     if (!row || typeof row !== "object") return "";
+    return traceLookup(row, candidates[0], findRowVal(row, candidates));
+  }
+
+  function findRowVal(row, candidates) {
     for (let i = 0; i < candidates.length; i += 1) {
       const k = candidates[i];
       if (Object.prototype.hasOwnProperty.call(row, k) && row[k] !== undefined) {
@@ -2885,7 +2916,22 @@
         const rawRate = rowVal(r, ["Applicable rate", "applicableRate"]);
         const taxable = round2(pbt + perm + tim - loss);
         if (!hasVal(rawRate)) alerts.push(`Row ${i + 1}: Applicable rate unconfirmed (never hardcoded).`);
-        const ct = hasVal(rawRate) ? round2(Math.max(0, taxable) * num(rawRate)) : null;
+        // 27, 27% and 0.27 all mean 27%.
+        const percent = /%\s*$/.test(str(rawRate));
+        const rateValue = num(percent ? str(rawRate).replace(/%\s*$/, "") : rawRate);
+        const rate = percent || rateValue > 1 ? rateValue / 100 : rateValue;
+        const ct = hasVal(rawRate) ? round2(Math.max(0, taxable) * rate) : null;
+        const enteredTaxable = rowVal(r, ["Taxable profit", "taxableProfit"]);
+        if (hasVal(enteredTaxable) && Math.abs(round2(num(enteredTaxable) - taxable)) > EPS) {
+          variances.push({ label: `Row ${i + 1} taxable profit vs calculation`, amount: round2(num(enteredTaxable) - taxable) });
+        }
+        const charge = rowVal(r, ["Current tax", "currentTax"]);
+        if (!hasVal(charge)) {
+          alerts.push(`Row ${i + 1}: enter the client's current tax charge to compare it with the calculation.`);
+        } else if (ct != null && Math.abs(round2(num(charge) - ct)) > EPS) {
+          variances.push({ label: `Row ${i + 1} current tax charge vs calculation`, amount: round2(num(charge) - ct) });
+          alerts.push(`Row ${i + 1}: current tax charge ${curPrefix()}${money(charge)} vs calculated ${curPrefix()}${money(ct)}.`);
+        }
         return { index: i, taxableProfit: taxable, currentTax: ct };
       });
       return buildResult(meta, { alerts, blockers, variances, metrics: { rowCount: evalRows.length }, rows: evalRows });
@@ -4069,8 +4115,139 @@
     const result = getWpTemplates()?.computeScheduleSummary({ ref }, block, eng).specialized;
     if (!result) return buildResult(meta, { blockers: [`${ref} calculator is unavailable.`], summary: `${ref}: Blocked` });
     const { ref: _ref, rows, passed, alerts, ...metrics } = result;
-    const status = !rows.length || (passed && alerts.length) ? "Open" : passed ? "Agreed" : "Exception";
+    const incompleteOnly = metrics.incompleteRowCount > 0 && !metrics.varianceCount && !metrics.exceptionCount && !metrics.rejectedPnLCount;
+    const agreed = RECORD_ONLY_SCHEDULES.has(ref) ? "Recorded" : "Agreed";
+    const status = !rows.length || incompleteOnly || (passed && alerts.length) ? "Open" : passed ? agreed : "Exception";
     return buildResult(meta, { status, rows, alerts, warnings: alerts.slice(), metrics, summary: `${ref}: ${status}` });
+  }
+
+  // Totals the preparer enters on schedules whose calculator doesn't recompute them:
+  // [entered column, columns to add, columns to take away].
+  const ENTERED_TOTALS = {
+    "65.10": [
+      ["CY total", ["Basic pay", "Overtime", "Bonuses", "Employer costs"], []],
+      ["Movement", ["CY total"], ["PY total"]],
+    ],
+    "305.80": [["Carrying amount", ["Cost"], ["Depreciation"]]],
+    "347.40": [["Closing", ["Opening", "Advances", "Interest"], ["Repayments"]]],
+    "395.10": [["Difference", ["Carrying value"], ["Tax base"]]],
+    "395.30": [["Closing", ["Opening", "Income statement", "Equity", "Other changes"], []]],
+    "620.10": [["Available", ["Limit"], ["Drawn"]]],
+    "695.30": [["Control balance", ["Payable", "Unallocated"], ["Receivable"]]],
+    "795.30": [["Note value", ["Tax effect"], []]],
+    "805.10": [["Available", ["Authorised"], ["Issued"]]],
+    "810.20": [["Net", ["Gross"], ["Withholding"]]],
+    "RP.30": [["Closing", ["Opening", "Transactions"], ["Settlements"]]],
+    "SE.30": [["Headroom", ["Opening cash", "Inflows", "Funding"], ["Outflows"]]],
+    "FA.20": [["Closing", ["Opening", "Acquisitions", "Reinvestment", "Value change"], ["Disposals"]]],
+    "FA.40": [["Closing", ["Opening", "Advances"], ["Repayments"]]],
+    "II.30": [["Receipt", ["Gross"], ["Withholding"]]],
+    "IP.20": [["Closing value", ["Opening value", "Additions", "Transfers", "Value change"], ["Disposals"]]],
+    "IP.50": [["Gain or loss", ["Proceeds"], ["Carrying value"]]],
+  };
+
+  // Columns whose absence the calculator would paper over with a default, leaving a
+  // figure compared with itself. Each inner list is a set of alternatives; a value
+  // held on the schedule itself (controlAccount, reportedTaxExpense) also counts.
+  const COMPARISON_COLUMNS = {
+    "305.10": [["TB"]],
+    "305.60": [["Client charge"]],
+    "305.80": [["Carrying amount", "Lead carrying value"]],
+    "430.10": [["Control account"]],
+    "430.30": [["Balance"]],
+    "430.40": [["Client allowance"]],
+    "347.40": [["Closing"]],
+    "550.40": [["Interest"]],
+    "550.60": [["Total"]],
+    "620.30": [["Book balance"]],
+    "810.20": [["Net"]],
+    "695.30": [["Control balance"]],
+    "395.10": [["Difference"]],
+    "395.30": [["Closing"]],
+    "795.20": [["Ledger", "Reported tax expense"]],
+    "795.30": [["Tax effect", "Current tax", "Deferred tax"], ["Note value", "Reported tax expense"]],
+    "INV.10": [["Listing"], ["TB"]],
+    "INV.60": [["Write-down"]],
+    "IP.20": [["Closing value"]],
+    "FA.20": [["Closing"]],
+    "II.20": [["Recognised"]],
+  };
+
+  // Registers and assessments: the calculator checks that entries are complete but has
+  // no two amounts to compare, so a finished one reads Recorded instead of Agreed.
+  const RECORD_ONLY_SCHEDULES = new Set([
+    "AR.10", "AR.40", "AR.50", "AR.60", "65.80", "305.30", "305.40", "305.50", "430.20", "430.70", "430.90",
+    "630.50", "420.40", "420.70", "347.10", "348.10", "348.30", "550.10", "550.20", "550.50", "620.20", "805.20",
+    "805.30", "805.40", "810.30", "810.40", "395.20", "VAT.40", "OI.10", "JM.20", "JM.30", "RP.10", "RP.20",
+    "RP.40", "65.10", "430.50", "620.10", "805.10", "OI.30", "SE.30", "SE.10", "SE.20", "SE.40", "INV.20", "INV.70", "IP.10", "IP.30", "FA.30", "FA.50", "IA.10",
+  ]);
+
+  function checkAgreement(meta, data, result) {
+    const trace = _trace;
+    _trace = null;
+    const invalid = [...trace.invalid.values()].map((bad) => `${bad.label}: "${bad.text}" is not an amount.`);
+    if (invalid.length) {
+      result.alerts.push(...invalid);
+      if (result.warnings !== result.alerts) result.warnings.push(...invalid);
+    }
+    if (result.status !== "Agreed") return result;
+
+    const recordOnly = RECORD_ONLY_SCHEDULES.has(meta.ref);
+    const allRows = extractRows(data).filter((row) => row && typeof row === "object");
+    const filled = allRows.filter((row) => Object.values(row).some(hasVal));
+    const problems = invalid.slice();
+    // An amount held on the schedule itself, such as a control total, is one side of the comparison.
+    const outsideRows = Array.isArray(data.rows)
+      && Object.keys(data).some((k) => !["materiality", "sampleBasis"].includes(k) && hasVal(data[k]) && typeof data[k] !== "object"
+        && !/date|yearend|ref|status|conclusion|notes|title|key|at$|by$/i.test(k) && amountText(data[k]) !== null);
+    if (!filled.length) problems.push("Nothing has been entered yet.");
+    filled.forEach((row) => {
+      const label = `Row ${allRows.indexOf(row) + 1}`;
+      const seen = trace.rows.get(row) || { entries: 0, amounts: new Set() };
+      const known = seen.entries > 0 || hasVal(findRowVal(row, meta.fields));
+      if (!known) problems.push(`${label}: nothing is entered in this schedule's columns.`);
+      else if (!recordOnly && seen.amounts.size === 0) problems.push(`${label}: no amounts are entered.`);
+      else if (!recordOnly && seen.amounts.size === 1 && !outsideRows) {
+        problems.push(`${label}: only ${[...seen.amounts][0]} is entered, so there is nothing to compare it with.`);
+      }
+    });
+
+    if (filled.length && !problems.length) {
+      (COMPARISON_COLUMNS[meta.ref] || []).forEach((columns) => {
+        const present = hasVal(findRowVal(data, columns)) || filled.some((row) => columns.some((c) =>
+          hasVal(findRowVal(row, [c])) || (trace.rows.get(row) || { amounts: new Set() }).amounts.has(c)));
+        if (!present) problems.push(`Enter ${columns[0]} to compare the figures.`);
+      });
+    }
+
+    const variances = [];
+    filled.forEach((row) => {
+      const label = `Row ${allRows.indexOf(row) + 1}`;
+      const value = (field) => findRowVal(row, [field]);
+      (ENTERED_TOTALS[meta.ref] || []).forEach(([field, add, less]) => {
+        if (!hasVal(value(field)) || ![...add, ...less].some((f) => hasVal(value(f)))) return;
+        const expected = round2(add.reduce((t, f) => t + num(value(f)), 0) - less.reduce((t, f) => t + Math.abs(num(value(f))), 0));
+        const difference = round2(num(value(field)) - expected);
+        if (Math.abs(difference) > EPS) variances.push({ label: `${label} ${field} vs ${curPrefix()}${money(expected)} calculated`, amount: difference });
+      });
+      meta.fields.filter((f) => /^(tb )?(difference|variance)$/i.test(f)).forEach((field) => {
+        if (variances.length || (ENTERED_TOTALS[meta.ref] || []).some(([f]) => f === field)) return;
+        const entered = round2(num(value(field)));
+        if (Math.abs(entered) > EPS) variances.push({ label: `${label} ${field} entered`, amount: entered });
+      });
+    });
+
+    const status = variances.length ? "Exception" : problems.length ? "Open" : recordOnly ? "Recorded" : "Agreed";
+    if (status === "Agreed") return result;
+    const added = problems.filter((p) => !invalid.includes(p));
+    return {
+      ...result,
+      status,
+      alerts: [...result.alerts, ...added],
+      warnings: [...result.warnings, ...added],
+      variances: [...result.variances, ...variances],
+      summary: result.summary.replace(/Agreed$/, status),
+    };
   }
 
   function evaluateAreaSchedule(areaIdOrPlanKey, schedRefOrData, dataOrEng, maybeEng) {
@@ -4128,8 +4305,10 @@
         };
       }
       const evaluator = AREA_EVALUATORS[meta.areaId];
-      return evaluator(meta, data || {}, eng || {});
+      _trace = { rows: new Map(), invalid: new Map(), last: null };
+      return checkAgreement(meta, data || {}, evaluator(meta, data || {}, eng || {}));
     } finally {
+      _trace = null;
       _activeCurSym = prevSym;
     }
   }

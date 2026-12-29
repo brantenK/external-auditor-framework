@@ -96,6 +96,7 @@ const REQUIRED = [
   ["tools/area-bridge.mjs", "the Node area bridge"],
   ["tools/eaf-cli.mjs", "the CLI"],
   ["engine/audit_engine.py", "the audit engine"],
+  ["engine/amounts.py", "the amount reader"],
   ["engine/wp_export.py", "the working-paper exporter"],
   ["engine/workflow.py", "the 10-phase workflow state machine"],
   ["README.md", "the README"],
