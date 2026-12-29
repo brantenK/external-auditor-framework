@@ -55,7 +55,7 @@ export default async function worked() {
       await nav("review"); await hub("review");
       await page.click('[data-review-action="prepared"]');
       await page.fill("#reviewReference", "Read the whole file");
-      if (!await page.inputValue("#reviewApprovalSource")) await page.fill("#reviewApprovalSource", "Signed memo of 2 March 2027");
+      if (!await page.inputValue("#reviewApprovalSource")) await page.fill("#reviewApprovalSource", `Signed memo of ${new Date().toISOString().slice(0, 10)}`);
       await page.click("#reviewForm [type=submit]");
       await page.waitForFunction(() => document.getElementById("modalBackdrop").classList.contains("hidden"), null, { timeout: 30000 });
       await saved();

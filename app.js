@@ -9743,9 +9743,9 @@ let groupActorName = '';
           sourceRef,
           sampleId: entry.sampleId,
           paper: wpRef,
-          expected: `Sample ${entry.sampleId}${sampleRef ? " (" + sampleRef + ")" : ""} supported for ${esc(currencySymbolFor(eng))} ${wpMoney(ledgerAmt)}`,
+          expected: `Sample ${entry.sampleId}${sampleRef ? " (" + sampleRef + ")" : ""} supported for ${formatMoney2(ledgerAmt, eng)}`,
           actual: docAmt != null
-            ? `Supporting doc ${doc.docNumber || "captured"} shows ${esc(currencySymbolFor(eng))} ${wpMoney(docAmt)}${entry.notes ? " — " + entry.notes : ""}`
+            ? `Supporting doc ${doc.docNumber || "captured"} shows ${formatMoney2(docAmt, eng)}${entry.notes ? " — " + entry.notes : ""}`
             : (entry.notes || "Supporting document or verification incomplete"),
           variance: String(variance),
           disposition: "Further Evidence",

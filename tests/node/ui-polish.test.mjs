@@ -318,3 +318,10 @@ test("TB/GL section column maps accounts to the engagement lead sheets and CaseW
   const intl = loadLeadSheetHelpers("international");
   assert.match(intl.inferReconSection({ section: "", accountCode: "1000", accountName: "Cash at Bank" }, eng), /^BS-40 · /);
 });
+
+test("amounts saved in an exception are plain text, not page markup", () => {
+  const drafted = /\n {10}expected: `Sample[\s\S]*?variance: /.exec(appSource);
+  assert.ok(drafted, "the drafted exception was not found");
+  assert.match(drafted[0], /formatMoney2\(ledgerAmt, eng\)[\s\S]*formatMoney2\(docAmt, eng\)/);
+  assert.doesNotMatch(drafted[0], /wpMoney|moneyCell|figure\(/);
+});

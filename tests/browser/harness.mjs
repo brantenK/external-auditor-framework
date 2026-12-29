@@ -76,7 +76,8 @@ export async function openBrowser(name, { width = 1366, height = 768 } = {}) {
   page.on("pageerror", (error) => run.problems.push(`page error: ${error.message}`));
   // Refusals the flow causes on purpose. Anything else in the console fails the run.
   const expected = [/standards\/ifrs-for-smes\.pdf/];
-  const expect = (pattern) => expected.push(pattern);
+  // Gives back a function that ends the allowance.
+  const expect = (pattern) => { expected.push(pattern); return () => expected.splice(expected.indexOf(pattern), 1); };
   page.on("console", (msg) => {
     if (msg.type() !== "error") return;
     const said = `${msg.text()} ${msg.location().url || ""}`;

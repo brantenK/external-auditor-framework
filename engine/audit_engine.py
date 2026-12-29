@@ -1631,6 +1631,37 @@ def misstatement_summary(eng: dict) -> dict:
     }
 
 
+_MONTHS = {name.lower(): number for number, name in enumerate(calendar.month_name) if name}
+_MONTHS.update({name.lower(): number for number, name in enumerate(calendar.month_abbr) if name}, sept=9)
+_DATE_IN_TEXT = re.compile(
+    r"\b(?:(?P<y>20\d\d)-(?P<m>\d{1,2})-(?P<d>\d{1,2})"
+    r"|(?P<a>\d{1,2})[/.](?P<b>\d{1,2})[/.](?P<y2>20\d\d)"
+    r"|(?P<d3>\d{1,2})(?:st|nd|rd|th)?\s+(?P<m3>[A-Za-z]{3,9})\.?,?\s+(?P<y3>20\d\d)"
+    r"|(?P<m4>[A-Za-z]{3,9})\.?\s+(?P<d4>\d{1,2})(?:st|nd|rd|th)?,?\s+(?P<y4>20\d\d))\b")
+
+
+def refuse_future_approval(approval_source) -> None:
+    """An approval can't be dated after today. A year-end or period named in the same text is not its date."""
+    text = str(approval_source or "")
+    latest = dt_date.today() + timedelta(days=1)  # the approver may be a time zone ahead
+    for match in _DATE_IN_TEXT.finditer(text):
+        if re.search(r"\b(?:year|period|ended|ending|end)\b[^,;]{0,12}$", text[:match.start()], re.I):
+            continue
+        g = match.groupdict()
+        options = ([(g["y"], g["m"], g["d"])] if g["y"] else
+                   [(g["y2"], g["b"], g["a"]), (g["y2"], g["a"], g["b"])] if g["y2"] else
+                   [(g["y3"], _MONTHS.get(g["m3"].lower()), g["d3"])] if g["y3"] else
+                   [(g["y4"], _MONTHS.get(g["m4"].lower()), g["d4"])])
+        dates = []
+        for parts in options:
+            try:
+                dates.append(dt_date(*(int(part) for part in parts)))
+            except (TypeError, ValueError):
+                continue
+        if dates and min(dates) > latest:
+            raise ValueError(f"The approval is dated {match.group(0)}, which has not happened yet. Correct where it is recorded, then try again.")
+
+
 def require_role(action, role, approval_source) -> None:
     if role not in APP_ROLES[action] or not str(approval_source or "").strip():
         raise ApprovalRequiredError("This action requires a verified approval recorded separately from the app request.")
@@ -2934,6 +2965,7 @@ def apply_app_command(command: dict, *, role=None, approval_source=None, approva
             raise ValueError("Signed approvals are required, but the approval identity registry is unavailable.")
         from approval_receipts import verify_receipt
         role, approval_source, principal = verify_receipt(load_json(registry, {}), approval_receipt, digest(command))
+    refuse_future_approval(approval_source)
     if action in APP_ROLES:
         require_role(action, role, approval_source)
     elif action not in {"sync", "verify-archive", "requests"}:
@@ -8113,6 +8145,7 @@ def decide_checkpoint(payload: dict) -> dict:
     approval_source = str(payload.get("approvalSource") or "").strip()
     if not approval_source:
         raise ApprovalRequiredError("approvalSource is required to decide a checkpoint.")
+    refuse_future_approval(approval_source)
     actor = str(payload.get("actor") or ROLE_ACTOR.get(role, role)).strip()
     note = str(payload.get("note") or payload.get("decisionNote") or "").strip()
     edits = payload.get("edits") if isinstance(payload.get("edits"), dict) else {}

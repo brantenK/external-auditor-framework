@@ -63,6 +63,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **New schedule status Recorded:** registers and assessments with no two amounts to compare, such as a share register, read **Recorded** when their entries are complete. They used to read Agreed.
 
 ### Fixed
+- **An approval can't be dated in the future:** where a sign-off, review check or materiality confirmation says where it is recorded, a date that has not happened yet is refused with the reason. A year-end or period named in the same text is allowed.
 - **Turnover reconciliation doubled the difference:** revenue carried as a credit was subtracted as a negative, so tax returns that agreed showed twice the revenue as unexplained. Revenue is now compared as the statements show it.
 - A sample outside revenue can't be recorded as agreed when the document shows another amount.
 - A result of the totals or names check counts only for the papers it looked at. After a change, the check has to be run again.
