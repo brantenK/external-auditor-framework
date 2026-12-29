@@ -2361,8 +2361,8 @@ let groupActorName = '';
         ${!ageing && Math.abs(outBy) > 0.005 && !result.idempotent ? `<div class="banner banner-warn">${chosenKind() === "gl" ? "Debits and credits differ" : "The balances don't add up to nil. They differ"} by ${esc(amount(Math.abs(outBy)))}. You can still bring it in and follow up the difference.</div>` : ""}
         ${otherMoney ? `<div class="banner banner-warn">The file says its amounts are in ${esc(otherMoney)}, and this client's file is in ${esc(currencyCodeFor(eng))}. Nothing is converted, so check which is right.</div>` : ""}
         ${rows.length ? `<div class="table-scroll"><table class="review-table import-sample"><thead><tr>${cells.map(([name,, num]) => `<th scope="col" class="${num ? "num" : ""}">${esc(name)}</th>`).join("")}</tr></thead>
-          <tbody>${rows.slice(0, ({ a: 14, b: 10 }[lookName()] || 5)).map((row) => `<tr>${cells.map(([, get, num]) => `<td class="${num ? "num" : ""}">${num ? get(row) : esc(get(row) || "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
-          <p class="field-hint">First ${Math.min(({ a: 14, b: 10 }[lookName()] || 5), rows.length)} lines. Check that the amounts are in the right columns.</p>` : ""}`;
+          <tbody>${rows.slice(0, ({ a: 14, b: 8 }[lookName()] || 5)).map((row) => `<tr>${cells.map(([, get, num]) => `<td class="${num ? "num" : ""}">${num ? get(row) : esc(get(row) || "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+          <p class="field-hint">First ${Math.min(({ a: 14, b: 8 }[lookName()] || 5), rows.length)} lines. Check that the amounts are in the right columns.</p>` : ""}`;
       el("impSubmit").textContent = result.idempotent ? "Close" : replacing ? "Replace it" : `Bring in ${count}`;
       return true;
     };
@@ -3715,7 +3715,7 @@ let groupActorName = '';
     const passed = items.filter((item) => /^(pass|n\/a)/i.test(String(review.items?.[item.id]?.result || ""))).length;
     const canRun = !locked && adapter.mode === "server" && (eng.sections || []).length;
     container.innerHTML = `
-      ${approvalBanner(eng)}
+      ${lookName() ? "" : approvalBanner(eng)}
       <div class="page-heading"><div><h1>Sign-off</h1><p>${eng.sealed ? "This file is sealed." : ready ? "Everything is in place. The sign-offs can go ahead." : known ? `${left} thing${left === 1 ? "" : "s"} to finish before a senior reviewer can approve it.` : "Working out what is left."}</p></div></div>
       ${eng.reviewStale ? '<div class="banner banner-warn">Work changed after the last sign-off, so that sign-off no longer counts. It is kept in the history.</div>' : ""}
       ${waiting && !eng.sealed ? '<div class="banner banner-warn">Save your changes before you record a review decision.</div>' : ""}
@@ -3724,7 +3724,7 @@ let groupActorName = '';
           <span class="step-mark" aria-hidden="true">${step.by ? "✓" : ""}</span>
           <div class="signoff-who"><h2>${esc(step.who)}</h2>${step.by ? `<div class="signoff-by">${record(step.by)}</div>` : `<p>${esc(step.hint)}</p>`}</div>
           ${step.by || eng.sealed ? "" : button(step.action, "", !step.can, reviewLabels[step.action], step === next && step.can ? "btn-primary" : "")}
-        </li>`).join("")}</ol>
+        </li>`).join("")}</ol>${lookName() ? approvalBanner(eng) : ""}
         ${review.final || eng.sealed ? `<div class="pill-row">
           ${review.final && !eng.sealed ? button("seal", "", waiting, "Seal the file", "btn-primary") + button("reopen", "", waiting) : ""}
           ${eng.sealed ? button("verify", "", !connected || !disk.has(eng.id)) + button("unseal", "", !connected || !disk.has(eng.id)) : ""}
@@ -12152,7 +12152,7 @@ let groupActorName = '';
       const change = row.cy === null ? null : row.cy - row.py;
       const big = row.cy !== null && pm > 0 && Math.abs(row.cy) >= pm;
       const jump = change !== null && pm > 0 && Math.abs(change) >= pm;
-      return `<tr><td class="ref">${esc(row.ref)}</td><td><button type="button" ${lookGo(["paper", row.code])}>${esc(row.name)}</button></td><td class="num${big ? " is-big" : ""}">${whole(row.cy)}</td><td class="num">${whole(row.py)}</td><td class="num${jump ? " is-big" : ""}">${whole(change)}</td><td class="num">${change && row.py ? lookFigure(change / Math.abs(row.py) * 100, 1) : ""}</td><td class="num work${row.work.total && row.work.done === row.work.total ? " is-done" : ""}">${row.work.total ? (row.work.done === row.work.total ? "Done" : `${row.work.done} of ${row.work.total}`) : ""}</td></tr>`;
+      return `<tr><td class="ref">${esc(row.ref)}</td><td><button type="button" ${lookGo(["paper", row.code])}>${esc(row.name)}</button></td><td class="num${big ? " is-big" : ""}">${whole(row.cy)}</td><td class="num">${whole(row.py)}</td><td class="num${jump ? " is-big" : ""}">${whole(change)}</td><td class="num">${change && row.py ? lookFigure(change / row.py * 100, 1) : ""}</td><td class="num work${row.work.total && row.work.done === row.work.total ? " is-done" : ""}">${row.work.total ? (row.work.done === row.work.total ? "Done" : `${row.work.done} of ${row.work.total}`) : ""}</td></tr>`;
     };
     return `<div class="table-scroll"><table class="look-table look-papers">
       <thead><tr><th scope="col">Ref</th><th scope="col">Paper</th><th scope="col" class="num">${esc(yearLabel(eng, 0))}</th><th scope="col" class="num">${esc(yearLabel(eng, -1))}</th><th scope="col" class="num">Change</th><th scope="col" class="num">Change %</th><th scope="col" class="num">Procedures</th></tr></thead>

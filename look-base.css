@@ -17,7 +17,9 @@ html[data-look] {
   & th { background: none; text-transform: none; letter-spacing: 0; color: inherit; }
   & .hang { margin-right: -.33em; }
   & .wp-index-group { grid-template-columns: minmax(0, 1fr); }
-  & .is-big { font-weight: 700; }
+  & td.is-big { font-weight: 700 !important; }
+  & .wp750-table .wp750-tick-ref { display: none; }
+  & .signoff-steps + .approval-note { margin: 8px 0 0; }
   & .progress-track { border-radius: 0; }
   & .topbar .badge { font-size: inherit; color: var(--text); }
   & .banner { border-radius: 0; border-width: 0 0 0 4px; }

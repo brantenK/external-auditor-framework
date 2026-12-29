@@ -34,11 +34,11 @@ html[data-look="b"] {
   & .page-heading { margin-bottom: 16px; } & .page-heading h1 { font: 600 27px/1.1 var(--paper); } & .page-heading p { margin-top: 5px; font: 400 15px/1.35 var(--paper); color: #000; }
   & .card-title, & .wp750-schedule-title h2 { font: 600 17px/1.2 var(--paper); } & .card-sub { font-size: 13.5px; }
 
-  & .look-table th, & .look-table td, & .wp750-table th, & .wp750-table td, & .wp750-table .num, & .review-table th, & .review-table td { height: 25px; padding: 2px 0 2px 14px; border: 0; font: 400 14px/1.25 var(--paper); vertical-align: baseline; }
+  & .look-table th, & .look-table td, & .wp750-table th, & .wp750-table td, & .wp750-table .num, & .wp750-table .wp750-mono, & .review-table th, & .review-table td { height: 25px; padding: 2px 0 2px 14px; border: 0; font: 400 14px/1.25 var(--paper); vertical-align: baseline; }
   & .look-table :is(th, td):first-child, & .wp750-table :is(th, td):first-child, & .review-table :is(th, td):first-child { padding-left: 0; }
   & .look-table thead th, & .wp750-table thead th, & .review-table thead th { font: 500 13px/1.2 var(--font); color: #000; border-bottom: 1px solid #000; vertical-align: bottom; background: #fff; }
   & .look-table tbody tr:hover td, & .wp750-table tbody tr:hover td, & .review-table tbody tr:hover td { background: var(--surface-hover); }
-  & .wp750-total td { border-top: 1px solid #000; border-bottom: 3px double #000; background: none; font-weight: 700; }
+  & .wp750-table .wp750-total td { border-top: 1px solid #000; border-bottom: 3px double #000; background: none; font-weight: 700; }
 
   /* The margin */
   & .look-margin, & .look-side { padding: 18px 16px 18px 18px; border-left: 1px solid var(--border-strong); font-size: 13.5px; }
@@ -52,13 +52,13 @@ html[data-look="b"] {
   & .look-main { padding: 22px 34px 30px 28px; } & .look-main header { margin-bottom: 18px; } & .look-main h1 { font: 600 30px/1.1 var(--paper); } & .look-main header p { margin-top: 5px; font: 400 15.5px/1.35 var(--paper); }
   & .look-contents > li + li { margin-top: 13px; } & .look-contents h2 { display: flex; justify-content: space-between; border-bottom: 1px solid #000; padding-bottom: 2px; font: 600 17px/1.3 var(--paper); } & .look-contents h2 span { font: 500 13.5px/1.6 var(--font); } & .look-contents .is-done h2 span { color: var(--green); } & .look-contents .is-now h2 span { color: var(--red); }
   & .look-contents ul li { padding: 3px 0; font: 400 14.5px/1.35 var(--paper); }
-  & .look-papers .is-done { color: var(--green); } & .look-table .look-group th { padding-top: 8px; font: 500 13px/1.2 var(--font); color: var(--text-muted); } & .look-key { margin-top: 6px !important; font-size: 13px; color: var(--text-muted); }
+  & .look-papers .is-done { color: var(--green); } & .look-table .look-group th { padding-top: 8px; font: 500 13px/1.2 var(--font); color: var(--text-muted); } & .look-home .look-key { margin-top: 7px; font-size: 13.5px; color: var(--text-muted); }
   & .look-next .btn { margin-top: 9px; } & .look-next strong { display: block; font: 600 17px/1.25 var(--paper); } & .look-next p { margin-top: 4px; color: var(--text-muted); } & .look-side .look-table :is(th, td) { padding: 2px 0; } & .look-side .sum :is(th, td) { border-top: 1px solid #000; }
   & .look-figures p { margin-top: 5px; color: var(--text-muted); }
   & .home-assistant { margin: 0; padding: 10px 28px; border: 0; border-top: 1px solid var(--border-strong); background: #fff; border-radius: 0; }
 
   /* Working papers */
-  & .main-content.workpapers-active { max-width: none; padding: 0; } & .workpapers-layout { grid-template-columns: 252px minmax(0, 1fr); gap: 0; }
+  & .main-content.workpapers-active { max-width: none; padding: 0; } & .workpapers-layout { grid-template-columns: 272px minmax(0, 1fr); gap: 0; }
   & .wp-index { border-right: 1px solid var(--border-strong); } & .wp-index-head { padding: 0; border-bottom: 1px solid var(--border); } & .wp-search-input { min-height: 34px; padding: 0 16px; border: 0; background: #fff; font-size: 13.5px; } & .wp-index-scroll { padding: 8px 6px 14px 16px; }
   & .wp-index-group { gap: 0; margin-bottom: 12px; } & .wp-index-label { padding: 3px 0; font-size: 13px; font-weight: 650; color: #000; } & .wp-index-count { font-size: 13px; font-weight: 500; }
   & .wp-index-item { gap: 0; padding: 3px 0; border: 0; font: 400 14px/1.25 var(--paper); } & .wp-index-ref { width: 42px; min-width: 42px; margin: 0; padding: 0; background: none !important; color: inherit; font: inherit; text-align: left; } & .wp-index-title { font-weight: 400 !important; }

@@ -7,7 +7,7 @@
 html[data-look="a"] {
   --font: "Archivo Data", "Segoe UI", sans-serif;
   --bg: #ffffff; --surface: #ffffff; --surface-subtle: #f2f6fa; --surface-hover: #eaf1f8;
-  --text: #10233a; --text-muted: #4a5f76; --border: #c6d6e5; --border-strong: #8aa3bb;
+  --text: #10233a; --text-muted: #4a5f76; --border: #c6d6e5; --border-strong: #7690a9;
   --accent: #173a5e; --accent-soft: #fff0a3; --accent-text: #173a5e; --mark: #ffeb85; --focus: #0b62c4;
   --green: #14683a; --green-soft: #ffffff; --amber: #7c4a00; --amber-soft: #fff7dd; --red: #b01c16; --red-soft: #fdf0ef; --blue: #1a5a9e; --blue-soft: #eef4fb;
 
@@ -55,7 +55,7 @@ html[data-look="a"] {
   & .look-table th, & .look-table td, & .wp750-table th, & .wp750-table td, & .wp750-table .num, & .review-table th, & .review-table td { height: 23px; padding: 2px 8px; font-size: 12.5px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); vertical-align: middle; }
   & .look-table thead th, & .wp750-table thead th, & .review-table thead th { height: 24px; color: var(--text); font-size: 12px; font-weight: 600; border-top: 1px solid var(--text); border-bottom: 1px solid var(--text); background: var(--surface-subtle); }
   & .look-table tbody tr:hover td, & .wp750-table tbody tr:hover td, & .review-table tbody tr:hover td { background: var(--surface-hover); }
-  & .wp750-total td { height: 25px; border-top: 1px solid var(--text); border-bottom: 3px double var(--text); background: none; font-weight: 650; }
+  & .wp750-table .wp750-total td { height: 25px; border-top: 1px solid var(--text); border-bottom: 3px double var(--text); background: none; font-weight: 650; }
 
   /* Home */
   & .main-content.home-active { max-width: none; padding: 0; gap: 0; }
@@ -66,7 +66,7 @@ html[data-look="a"] {
   & .look-main { padding-left: 4px; } & .look-side { border-left: 1px solid var(--border-strong); }
   & .look-side .look-table td, & .look-side .look-table th { border-right: 0; }
   & .look-side p { padding: 6px 8px; color: var(--text-muted); }
-  & .look-papers .ref { width: 58px; color: var(--text-muted); } & .look-papers .num { width: 104px; } & .look-group th { background: var(--surface-subtle); font-weight: 600 !important; border-right: 0 !important; } & .look-key { padding: 7px 8px; color: var(--text-muted); }
+  & .look-papers .ref { width: 58px; color: var(--text-muted); } & .look-papers .num { width: 104px; } & .look-group th { background: var(--surface-subtle); font-weight: 600 !important; border-right: 0 !important; } & .look-home .look-key { padding: 7px 8px; color: var(--text-muted); }
   & .wp-index-sub.is-done, & .look-papers .is-done, & .look-parts .is-done td { color: var(--green); font-weight: 600; }
   & .look-parts .is-now th, & .look-parts .is-now td { font-weight: 650; }
   & .look-parts .look-item td { padding-left: 20px; }
@@ -99,7 +99,6 @@ html[data-look="a"] {
   & .wp750-tick { color: var(--blue); } & .wp750-tick-ref { color: var(--text-muted); font-size: 11.5px; }
 
   /* Sign-off */
-  & .main-content:has(.signoff-steps) .approval-note { order: -1; display: none; }
   & .main-content:has(.signoff-steps) { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); column-gap: 20px; align-content: start; }
   & .main-content:has(.signoff-steps) > :not(.card), & .card:has(> .signoff-steps) { grid-column: 1 / -1; }
   & .card:has(#btnRunChecks) { grid-column: 2; grid-row: span 2; }
