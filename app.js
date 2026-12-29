@@ -133,6 +133,7 @@ let groupActorName = '';
     try {
       const res = await fetch(API_BASE + pathname, {
         cache: "no-store",
+        ...(leaving ? { keepalive: true } : {}),
         ...options,
         headers: { "Content-Type": "application/json", ...(options.headers || {}) },
       });
@@ -151,6 +152,7 @@ let groupActorName = '';
   // The server announces every change, including the ones made on this page. While this page is
   // writing, hold the "someone else changed this" check and make it once the write has settled.
   let ownWrites = 0;
+  let leaving = false;
   let ownWritesTimer = 0;
   let outsideChange = false;
 
@@ -972,8 +974,16 @@ let groupActorName = '';
       }, 5000);
     }
     window.addEventListener("beforeunload", (event) => {
-      if (!state.engagements.some((eng) => !eng.sealed && adapter.mode === "server" && pendingChanges(eng))) return;
-      autosave();
+      const waiting = state.engagements.filter((eng) => !eng.sealed && adapter.mode === "server" && pendingChanges(eng));
+      if (!waiting.length) return;
+      const eng = waiting[0];
+      // A browser finishes a small save after the page has gone. Anything else needs the person to stay.
+      if (waiting.length === 1 && savesItself(eng) && !eng.draft.refused && !ownWrites && JSON.stringify(eng.draft.changes).length < 40000) {
+        leaving = true;
+        sendPendingChanges(eng, { quiet: true });
+        leaving = false;
+        return;
+      }
       event.preventDefault();
     });
     const main = document.getElementById("mainContent");
@@ -9805,7 +9815,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
             const match = state.engagements.find((e) => e.shortName === shortName && String(e.fy) === String(fy));
             if (match) state.activeEngagementId = match.id;
           }
-          renderAll();
+          switchTab("home");
           refreshAgentTelemetry();
           toast(`${clientName} is ready. Start by bringing in the trial balance.`);
         } catch (err) {

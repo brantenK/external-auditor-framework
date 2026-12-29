@@ -127,8 +127,8 @@ export default async function audit() {
       await page.waitForSelector(".nav-tab");
       await nav("workpapers");
       await page.click('[data-wp-select="planning"]');
-      const value = await page.inputValue("#profMandate");
-      if (!value) throw new Error("What was typed in planning was lost when the page reloaded.");
+      await page.waitForFunction(() => document.getElementById("profMandate").value === "Companies Act statutory audit", null, { timeout: 8000 })
+        .catch(() => { throw new Error("What was typed in planning was lost when the page reloaded."); });
     });
     await step("sample form", async () => { await nav("data"); await page.click("#btnRunSample"); await page.waitForSelector("#dataSamplePopulation"); });
     await step("escape closes a dialog", async () => {
