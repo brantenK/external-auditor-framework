@@ -2298,13 +2298,12 @@ let groupActorName = '';
     const holds = (s) => ["lead", "template"].includes(s.mode || (s.leadSheet && s.leadSheet.mode) || "lead");
     const option = (s) => `<option value="${esc(s.code)}">${esc(wpReconSectionLabel(s))}</option>`;
     const inFile = wpActiveScopedSections(eng).filter((s) => s.code && holds(s));
-    const known = new Set((eng.sections || []).map((s) => s && s.code));
-    const more = (CAT.SECTIONS || []).filter((s) => holds(s) && !known.has(s.code));
+    const more = (CAT.SECTIONS || []).filter((s) => holds(s) && !CAT.findSection(eng.sections, s.code));
     return inFile.map(option).join("") + (more.length ? `<optgroup label="Not in this file yet">${more.map(option).join("")}</optgroup>` : "");
   }
 
   function tbSectionFor(eng, sectionCode) {
-    let sec = (eng.sections || []).find((s) => s && s.code === sectionCode);
+    let sec = CAT.findSection(eng.sections, sectionCode);
     if (!sec) {
       sec = CAT.createSection(sectionCode, { ...eng, now: nowLocal(), idSuffix: Date.now().toString(36).slice(-4) });
       if (sec) eng.sections = [...(eng.sections || []), sec];

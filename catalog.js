@@ -963,6 +963,15 @@
     return null;
   }
 
+  /** The section already in a file for a catalogue reference, whichever scheme its code was written in. */
+  function findSection(sections, ref) {
+    const list = (sections || []).filter((s) => s && typeof s === "object");
+    const meta = sectionByRef(ref);
+    const known = meta ? [meta.areaId, meta.casewareRef, meta.internationalRef].filter(Boolean) : [];
+    return list.find((s) => s.code === ref)
+      || list.find((s) => meta && ((meta.areaId && s.areaId === meta.areaId) || known.includes(s.code))) || null;
+  }
+
   /** A new section for a catalogue area, with its assertions and planned procedures. */
   function createSection(ref, options = {}) {
     const meta = sectionByRef(ref);
@@ -1047,7 +1056,7 @@
         unplaced.push({ accountCode: row.accountCode, accountName: row.accountName || "", balance: row.balance });
         return;
       }
-      let section = sections.find((s) => s && s.code === suggestion.section);
+      let section = findSection(sections, suggestion.section);
       if (section && (section.scoped === false || (section.dormantTemplate === true && section.scoped !== true))) {
         unplaced.push({ accountCode: row.accountCode, accountName: row.accountName || "", balance: row.balance, note: `Suggested section ${section.code} is out of scope` });
         return;
@@ -1125,6 +1134,7 @@
     createDefaultChecklist,
     getProceduresForSection,
     suggestSectionForAccount,
+    findSection,
     createSection,
     addAccountToLeadSheet,
     fillLeadSheets,

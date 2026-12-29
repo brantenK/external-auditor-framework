@@ -54,6 +54,16 @@ test("filling keeps what the auditor recorded and only adds what is missing", ()
   assert.equal(filled.unplaced.map((row) => row.accountCode).join(), "1500", "a section taken out of scope is not filled quietly");
 });
 
+test("a section already in the file under another reference is used and not added twice", () => {
+  for (const existing of [{ code: "INV", areaId: "A23" }, { code: "INV" }, { code: "BS-20" }, { code: "STOCK", areaId: "A23" }]) {
+    const eng = { sections: [{ ...existing, leadSheet: { accounts: [] } }], adjustedTb: { unmappedAccounts: [{ accountCode: "1200", accountName: "Inventory", unadjustedBalance: 9, balance: 9 }] } };
+    const filled = catalog.fillLeadSheets(eng);
+    assert.equal(filled.sections.length, 1, JSON.stringify(existing));
+    assert.equal(filled.sections[0].leadSheet.accounts[0].code, "1200");
+    assert.equal(filled.placed[0].section, existing.code);
+  }
+});
+
 test("importing the demo trial balance and filling puts every account on one lead sheet", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "eaf-fill-"));
   try {
