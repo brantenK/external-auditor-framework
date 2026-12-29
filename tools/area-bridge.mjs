@@ -500,6 +500,7 @@ export function buildExportContext(engagement, sectionCode, live = false) {
     assertionLabels,
     taxRate: Number.isFinite(ownRate) ? ownRate / 100 : vouching.taxRate,
     verifiedTax: vouching.verifiedTax,
+    salesTests: catalog.SALES_TESTS,
   }));
 }
 

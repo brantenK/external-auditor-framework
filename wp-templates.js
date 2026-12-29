@@ -1278,6 +1278,7 @@ const eafWpTemplates = (function () {
                 <th style="width:115px">GL date</th>
                 <th style="width:165px">Period check</th>
                 <th style="width:95px">Correct period</th>
+                <th style="width:140px">Evidence</th>
                 <th style="width:160px">Comments</th>
                 <th style="width:76px">Action</th>
               </tr>
@@ -1302,11 +1303,12 @@ const eafWpTemplates = (function () {
                           <option value="N" ${r.correctPeriod === "N" ? "selected" : ""}>N</option>
                         </select>
                       </td>
+                      <td><input class="wp750-input" data-wp-cutoff-field="evidenceRef" data-wp-cutoff-kind="${esc(k)}" data-wp-cutoff-side="${esc(s)}" data-wp-cutoff-idx="${idx}" value="${esc(r.evidenceRef || "")}" placeholder="Document" aria-label="Evidence ${idx + 1}" /></td>
                       <td><input class="wp750-input" data-wp-cutoff-field="comments" data-wp-cutoff-kind="${esc(k)}" data-wp-cutoff-side="${esc(s)}" data-wp-cutoff-idx="${idx}" value="${esc(r.comments || "")}" placeholder="Cut-off comment" aria-label="Comments ${idx + 1}" /></td>
                       <td><button type="button" class="btn btn-sm" data-wp-cutoff-del="${idx}" data-wp-cutoff-kind="${esc(k)}" data-wp-cutoff-side="${esc(s)}">Remove</button></td>
                     </tr>`;
                 }).join("")
-                : `<tr><td colspan="10" class="wp750-empty">No ${esc(s)}-year-end items captured yet.</td></tr>`}
+                : `<tr><td colspan="11" class="wp750-empty">No ${esc(s)}-year-end items captured yet.</td></tr>`}
             </tbody>
           </table>
         </div>

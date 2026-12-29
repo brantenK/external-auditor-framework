@@ -19,23 +19,27 @@ const place = (code) => (/^6/.test(code) ? null : /^4/.test(code) ? ["4000", "Re
   : code === "3000" ? ["3000", "Share Capital"] : /^3/.test(code) ? ["3100", "Retained Earnings"] : ["1000", "Cash at Bank - Current Account"]);
 const money = (value) => value.toFixed(2);
 
-function trialBalance(name) {
-  const sums = new Map();
-  for (const row of rows(name)) {
-    const [code, title] = place(row.accountCode) || [row.accountCode, row.accountName];
-    const at = sums.get(code) || [title, 0];
-    at[1] += Number(row.debit) - Number(row.credit);
-    sums.set(code, at);
+export const cellsOf = cells;
+/** The example client's books, with its accounts grouped the way a test needs them. */
+export function books(place) {
+  function trialBalance(name) {
+    const sums = new Map();
+    for (const row of rows(name)) {
+      const [code, title] = place(row.accountCode) || [row.accountCode, row.accountName];
+      const at = sums.get(code) || [title, 0];
+      at[1] += Number(row.debit) - Number(row.credit);
+      sums.set(code, at);
+    }
+    return `accountCode,accountName,debit,credit\n${[...sums].sort().map(([code, [title, net]]) => `${code},${cell(title)},${money(Math.max(net, 0))},${money(Math.max(-net, 0))}`).join("\n")}\n`;
   }
-  return `accountCode,accountName,debit,credit\n${[...sums].sort().map(([code, [title, net]]) => `${code},${cell(title)},${money(Math.max(net, 0))},${money(Math.max(-net, 0))}`).join("\n")}\n`;
-}
 
-export const TB = trialBalance("trial-balance.csv");
-export const PRIOR_TB = trialBalance("prior-trial-balance.csv");
-export const GL = `date,reference,accountCode,accountName,description,debit,credit\n${rows("general-ledger.csv").map((row) => {
-  const [code, title] = place(row.accountCode) || [row.accountCode, row.accountName];
-  return [row.date, row.reference, code, title, row.description, row.debit, row.credit].map(cell).join(",");
-}).join("\n")}\n`;
+  const gl = `date,reference,accountCode,accountName,description,debit,credit\n${rows("general-ledger.csv").map((row) => {
+    const [code, title] = place(row.accountCode) || [row.accountCode, row.accountName];
+    return [row.date, row.reference, code, title, row.description, row.debit, row.credit].map(cell).join(",");
+  }).join("\n")}\n`;
+  return { TB: trialBalance("trial-balance.csv"), PRIOR_TB: trialBalance("prior-trial-balance.csv"), GL: gl };
+}
+export const { TB, PRIOR_TB, GL } = books(place);
 export const debits = (text) => text.trim().split("\n").slice(1).reduce((sum, line) => sum + Number(cells(line)[2]), 0);
 
 export const DOCUMENTS = [

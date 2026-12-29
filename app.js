@@ -7408,7 +7408,7 @@ let groupActorName = '';
       };
       (renderers[activeLeadSheetSheet] || renderWpLeadSheet)(body, eng, block, def);
       const own = (def.workingPapers || []).find((sheet) => sheet.key === activeLeadSheetSheet);
-      if (own && !["procedures", "schedules", "occurrence", "conclusion", "invoice_testing", "credit_testing"].includes(own.key)) {
+      if (own && !["procedures", "schedules", "occurrence", "conclusion"].includes(own.key)) {
         body.insertAdjacentHTML("beforeend", `<div class="card wp750-card"><h2 class="card-title">Conclusion on this sheet</h2>${wpFieldInput(block, `concl.${own.key}`, `What the work on ${own.name.toLowerCase()} shows`)}</div>`);
       }
       wpBind(body, eng, block);
@@ -7917,6 +7917,7 @@ let groupActorName = '';
       sampleResult: { strict: true, items: SAMPLE_RESULTS },
       leadStatus: { strict: true, items: both(["Planned", "In Progress", "Tested", "Open", "N/A"]) },
       yn: { strict: true, items: [["", "Not concluded"], ["Y", "Yes"], ["N", "NO"]] },
+      answer: { strict: true, items: [["", "Not tested"], ["Y", "Yes"], ["N", "NO"], ["N/A", "Does not apply"]] },
       testResult: { items: both(["Verified", "Exception", "Partial"]) },
       docType: { strict: true, items: both(["Tax invoice", "Contract", "Bank statement", "Confirmation", "Delivery note", "Proforma", "Quote", "Missing"]) },
       sequence: { strict: true, items: both(["Gap", "Void", "Duplicate", "Backdated"]) },
@@ -8043,6 +8044,14 @@ let groupActorName = '';
             .some((row) => row?.result === "Alternative" && !(row.alternativeReason && row.alternativeSupport && row.reviewedBy));
           if (changed || other) list.push({ label: changed ? "Say why the work is still enough" : "Say what other work was done", title: "Opens the form with the question", run: () => { paperView = "form"; activeLeadSheetSheet = "procedures"; renderMainContent(); } });
           list.push({ label: "Change what is tested", title: "The assertions and procedures of this section", run: () => openSectionSetup(sec) });
+        }
+        if (["sales_analysis", "gross_profit"].includes(sheet.key)) {
+          list.push({ label: "Bring in the months from the ledger", title: "Fills in the months that are still empty", run: () => { if (bringInMonths(eng, block, sheet.key)) saveAll(eng, sec, block); } });
+        }
+        if (["invoice_cutoff", "credit_cutoff"].includes(sheet.key)) {
+          list.push({ label: "Bring in year-end entries", title: "The ledger entries of the month before and the month after year end", run: () => {
+            if (bringInYearEndEntries(eng, block, sheet.key.split("_")[0])) saveAll(eng, sec, block);
+          } });
         }
         if (sheet.key === "cutoff" || (sheet.key === "completeness" && !paperGrid.sheets().some((one) => one.key === "cutoff"))) {
           list.push({ label: "Bring in year-end entries", title: "The ledger entries of the month before and the month after year end", run: () => {
@@ -9094,12 +9103,12 @@ let groupActorName = '';
   const YEAR_END_ENTRIES = 40;  // On each side. More than this is a sample to choose, not a list to read.
 
   /** The ledger entries of the last month of the year and the month after it, for the accounts on this lead sheet. */
-  function yearEndEntries(eng, block) {
+  function yearEndEntries(eng, block, kind = "entries") {
     const end = String(eng.yearEnd || "").slice(0, 10);
     const day = (at) => new Date(Date.parse(`${end}T00:00:00Z`) + at * 86400000).toISOString().slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(end)) return null;
     const accounts = new Set((block.accounts || []).map((row) => String(row.code || row.accountCode || "").trim()).filter(Boolean));
-    const near = wpGlLines(eng).filter((line) => accounts.has(String(line.accountCode || "").trim()));
+    const near = wpGlLines(eng).filter((line) => accounts.has(String(line.accountCode || "").trim()) && (kind === "entries" || (kind === "credit" ? wpGlAmount(line) > 0 : wpGlAmount(line) < 0)));
     const pick = (from, to) => {
       const found = near.filter((line) => String(line.date || "") >= from && String(line.date || "") <= to);
       const kept = found.length > YEAR_END_ENTRIES ? [...found].sort((a, b) => Math.abs(wpGlAmount(b)) - Math.abs(wpGlAmount(a))).slice(0, YEAR_END_ENTRIES) : found;
@@ -9110,16 +9119,16 @@ let groupActorName = '';
   }
 
   /** Lists them on the cut-off sheet. What is already there stays as it is. */
-  function bringInYearEndEntries(eng, block) {
-    const found = yearEndEntries(eng, block);
+  function bringInYearEndEntries(eng, block, kind = "entries") {
+    const found = yearEndEntries(eng, block, kind);
     if (!found) { toast("Set the year end under Settings first."); return false; }
     block.cutoffRows ||= {};
-    const entries = block.cutoffRows.entries ||= {};
+    const entries = block.cutoffRows[kind] ||= {};
     let added = 0;
     const left = [];
     for (const side of ["before", "after"]) {
       const rows = entries[side] = (Array.isArray(entries[side]) ? entries[side] : []).filter((row) => row && Object.entries(row).some(([key, value]) => key !== "source" && String(value ?? "").trim()));
-      const same = (row) => [row.account, row.glRef, row.glDate, wpNum(row.amount)].join("|");
+      const same = (row) => (kind === "entries" ? [row.account, row.glRef, row.glDate, wpNum(row.amount)] : [row.docNo, row.glDate, wpNum(row.amount)]).join("|");
       // A listed line is known by its place in the ledger, so correcting what it says doesn't list it again. A ledger
       // brought in anew has other places, and a line typed by hand has none: those are known by what they say.
       const place = (line) => (line.sourceKey ? `${line.batchId || ""}|${line.sourceKey}` : "");
@@ -9129,7 +9138,9 @@ let groupActorName = '';
       rows.filter((row) => !listed.has(row.source)).forEach((row) => held.set(same(row), (held.get(same(row)) || 0) + 1));
       for (const line of found[side].rows) {
         if (listed.has(place(line))) continue;
-        const row = { account: String(line.accountCode).trim(), glRef: String(line.reference || line.sourceKey || line.sourceRow || ""), glDate: String(line.date || "").slice(0, 10), details: String(line.description || ""), amount: wpGlAmount(line), source: place(line) };
+        const reference = String(line.reference || line.sourceKey || line.sourceRow || "");
+        const row = { ...(kind === "entries" ? { account: String(line.accountCode).trim(), glRef: reference } : { docNo: reference }), glDate: String(line.date || "").slice(0, 10),
+          details: String(line.description || ""), amount: kind === "entries" ? wpGlAmount(line) : Math.abs(wpGlAmount(line)), source: place(line) };
         const times = held.get(same(row)) || 0;
         if (times) { held.set(same(row), times - 1); continue; }
         rows.push(row);
@@ -9156,7 +9167,7 @@ let groupActorName = '';
     };
     return `<div class="card wp750-card">
       <h2 class="card-title">Entries tested around year end</h2>
-      <button type="button" class="btn btn-sm" data-wp-entry-bring>Bring in year-end entries</button>
+      <button type="button" class="btn btn-sm" data-wp-entry-bring="entries">Bring in year-end entries</button>
       ${wpDatList("wp-entry-evidence", (eng.evidence || []).map((item) => item.ref))}
       ${["before", "after"].map((side) => {
         const rows = Array.isArray(held[side]) ? held[side] : [];
@@ -9174,7 +9185,8 @@ let groupActorName = '';
       const entries = block.cutoffRows.entries ||= {};
       return entries[side] = Array.isArray(entries[side]) ? entries[side] : [];
     };
-    container.querySelector("[data-wp-entry-bring]")?.addEventListener("click", () => { if (bringInYearEndEntries(eng, block)) commit(() => {}, true); });
+    container.querySelector("[data-wp-entry-bring]")?.addEventListener("click", (event) => { if (bringInYearEndEntries(eng, block, event.currentTarget.dataset.wpEntryBring)) commit(() => {}, true); });
+    container.querySelector("[data-wp-months]")?.addEventListener("click", (event) => { if (bringInMonths(eng, block, event.currentTarget.dataset.wpMonths)) commit(() => {}, true); });
     container.querySelectorAll("[data-wp-entry-add]").forEach((btn) => btn.addEventListener("click", () => commit(() => list(btn.dataset.wpEntryAdd).push({}), true)));
     container.querySelectorAll("[data-wp-entry-del]").forEach((btn) => btn.addEventListener("click", () => commit(() => list(btn.dataset.wpEntrySide).splice(Number(btn.dataset.wpEntryDel), 1), true)));
     container.querySelectorAll("[data-wp-entry]").forEach((el) => el.addEventListener("change", () => commit(() => {
@@ -9320,6 +9332,43 @@ let groupActorName = '';
     const month = Number(/^\d{4}-(\d{2})/.exec(String(eng?.yearEnd || "").replace(/\//g, "-"))?.[1]);
     const first = month ? (month + 10) % 12 : 0; // WP_MONTHS starts in March.
     return [...WP_MONTHS.slice(first), ...WP_MONTHS.slice(0, first)];
+  }
+
+  /** Each month's total in the ledger for the accounts of one section. Income shows as a positive amount when flip is -1. */
+  function wpLedgerMonths(eng, accounts, flip) {
+    const end = /^(\d{4})-(\d{2})/.exec(String(eng?.yearEnd || ""));
+    if (!end) return null;
+    const last = Number(end[1]) * 12 + Number(end[2]) - 1;
+    const codes = new Set((accounts || []).map((row) => wpAccountCode(row)).filter(Boolean));
+    const sums = new Map();
+    for (const line of wpGlLines(eng)) {
+      const date = /^(\d{4})-(\d{2})/.exec(String(line.date || ""));
+      if (!date || !codes.has(String(line.accountCode || "").trim())) continue;
+      const at = Number(date[1]) * 12 + Number(date[2]) - 1;
+      if (at > last || at <= last - 12) continue;
+      const month = WP_MONTHS[(at % 12 + 10) % 12];
+      sums.set(month, wpRound2((sums.get(month) || 0) + flip * wpGlAmount(line)));
+    }
+    return sums.size ? sums : null;
+  }
+
+  /** Puts the ledger's monthly totals on the sales or gross profit sheet. A month that was typed stays as it is. */
+  function bringInMonths(eng, block, sheet) {
+    const sales = wpLedgerMonths(eng, block.accounts, -1);
+    const wanted = sheet === "sales_analysis" ? [["sa", "cy", sales]]
+      : [["gp", "turnover", sales], ["gp", "cost", wpLedgerMonths(eng, leadSheetSection(eng, "720")?.leadSheet?.accounts, 1)]];
+    block.fields ||= {};
+    let added = 0, differs = 0;
+    for (const [group, name, sums] of wanted) {
+      for (const [month, value] of sums || []) {
+        const key = `${group}.${month}.${name}`;
+        if (String(block.fields[key] ?? "").trim() === "") { block.fields[key] = String(value); added += 1; } else if (Math.abs(wpNum(block.fields[key]) - value) >= 0.005) differs += 1;
+      }
+    }
+    toast(!sales ? "The ledger has no entries on the accounts of this section for this year."
+      : [added ? `${added} monthly total${added === 1 ? " is" : "s are"} filled in from the ledger.` : "Every month was already filled in.",
+        differs ? `${differs} typed ${differs === 1 ? "month differs" : "months differ"} from the ledger and ${differs === 1 ? "was" : "were"} left as typed.` : ""].filter(Boolean).join(" "));
+    return added > 0;
   }
 
   function wpF(block, key) {
@@ -9538,6 +9587,7 @@ let groupActorName = '';
       <div class="card wp750-card">
         ${wpWorkPaperTitle(def, "sales_analysis", "Sales analysis",
           "Monthly sales, current against prior year. The graph is not enough: every movement is explained. Must agree to the annual financial statements.")}
+        <button type="button" class="btn btn-sm" data-wp-months="sales_analysis">Bring in the months from the ledger</button>
         <div class="table-scroll"><table class="wp750-table">
           <thead><tr><th>Month</th><th class="num">${esc(yearLabel(eng))}</th><th class="num">${esc(yearLabel(eng, -1))}</th><th class="num">Movement</th><th class="num">Movement %</th><th>Explanation</th></tr></thead>
           <tbody>
@@ -9562,7 +9612,7 @@ let groupActorName = '';
 
   function renderWpGrossProfit(container, eng, block, def) {
     const months = wpMonthsFor(eng);
-    const totals = months.reduce(
+    const totals = [...months, "journals"].reduce(
       (t, m) => {
         t.turnover += wpNum(wpF(block, `gp.${m}.turnover`));
         t.cost += wpNum(wpF(block, `gp.${m}.cost`));
@@ -9575,15 +9625,16 @@ let groupActorName = '';
       <div class="card wp750-card">
         ${wpWorkPaperTitle(def, "gp", "Gross profit analysis",
           "Monthly turnover and cost of sales, with gross profit and margin recalculated. Any negative or abnormal month is investigated, including a cost recorded in a different month to the sale.")}
+        <button type="button" class="btn btn-sm" data-wp-months="gross_profit">Bring in the months from the ledger</button>
         <div class="table-scroll"><table class="wp750-table">
           <thead><tr><th style="width:120px">Month</th><th class="num" style="width:150px">Turnover</th><th class="num" style="width:150px">Cost of sales</th><th class="num" style="width:130px">Gross profit</th><th class="num" style="width:90px">GP %</th><th style="width:200px">Comment</th></tr></thead>
           <tbody>
-            ${months
+            ${[...months, "journals"]
               .map((m) => {
                 const t = wpF(block, `gp.${m}.turnover`);
                 const c = wpF(block, `gp.${m}.cost`);
                 const gp = wpNum(t) - wpNum(c);
-                return `<tr${t || c ? (gp < 0 ? ' class="wp750-attention"' : "") : ""}><td>${esc(m)}</td><td class="num">${wpNumInput(block, `gp.${m}.turnover`, "0.00")}</td><td class="num">${wpNumInput(block, `gp.${m}.cost`, "0.00")}</td><td class="num">${t || c ? wpMoney(gp) : "&ndash;"}</td><td class="num">${wpNum(t) ? ((gp / Math.abs(wpNum(t))) * 100).toFixed(1) + "%" : "n/a"}</td><td>${wpFieldInput(block, `gp.${m}.note`, "comment")}</td></tr>`;
+                return `<tr${t || c ? (gp < 0 ? ' class="wp750-attention"' : "") : ""}><td>${m === "journals" ? "Journals" : esc(m)}</td><td class="num">${wpNumInput(block, `gp.${m}.turnover`, "0.00")}</td><td class="num">${wpNumInput(block, `gp.${m}.cost`, "0.00")}</td><td class="num">${t || c ? wpMoney(gp) : "&ndash;"}</td><td class="num">${wpNum(t) ? ((gp / Math.abs(wpNum(t))) * 100).toFixed(1) + "%" : "n/a"}</td><td>${wpFieldInput(block, `gp.${m}.note`, "comment")}</td></tr>`;
               })
               .join("")}
           </tbody>
@@ -9636,6 +9687,7 @@ let groupActorName = '';
           credit
             ? "Credit notes raised after the year end are compared with the date of the invoice they credit. A sale credited in the following year is a cut-off matter and a provision for credit notes."
             : "The last invoices before the year end and the first after it. The delivery note date decides the period, not the invoice date.")}
+        <button type="button" class="btn btn-sm" data-wp-entry-bring="${credit ? "credit" : "invoice"}">Bring in year-end entries</button>
         ${cutoffHtml}
         <p class="wp750-note">On any line where the period is wrong, the test is extended by the same number of items until no further errors are found.</p>
       </div>`;
@@ -9775,15 +9827,21 @@ let groupActorName = '';
     const credit = kind === "credit";
     const key = credit ? "credit_testing" : "invoice_testing";
     const wpRef = (def.workingPapers.find((w) => w.key === key) || {}).ref || (credit ? "700.75" : "700.70");
-    const ticks = credit ? ["a", "b", "c", "d", "e"] : ["6a", "6b", "6c", "8a", "8b", "8c", "8d", "8e", "8f", "8g", "8h", "8i"];
     const routed = wpTestingRouteSamples(eng, kind);
     const rows = routed.rows;
     const unrouted = routed.unrouted;
     const summary = wpTestingSummary(block, rows);
-    const totalCols = 14 + ticks.length + 4;
+    const named = CAT.SALES_TESTS[credit ? "credit" : "invoice"].map(([name, words]) => [name, words.replace("{tax}", taxLabelFor(eng))]);
+    // Answers kept under the audit programme's own numbers, from before the tests had names, stay on the paper.
+    const numbered = [...new Set(rows.flatMap((s, idx) => Object.entries(wpTestingRowState(block, s, idx).ticks).filter(([, value]) => value).map(([name]) => name)))]
+      .filter((name) => !named.some(([one]) => one === name)).sort((a, b) => a.length - b.length || a.localeCompare(b));
+    const ticks = [...named, ...numbered.map((name) => [name, `Audit programme ${name}`])];
+    const more = credit ? [["origInvoiceNo", "Invoice credited"], ["origInvoiceDate", "Original invoice date", "date"], ["reason", "Reason for the credit"]]
+      : [["deliveryNo", "Delivery note number"], ["deliveryDate", "Delivery date", "date"], ["orderNo", "Order or contract"]];
+    const totalCols = 18 + ticks.length + 4;
     const docNumLabel = credit ? "Credit note no." : "Invoice no.";
     const tickOptions = (val) => ["", "Y", "N", "N/A"]
-      .map((opt) => `<option value="${opt}" ${val === opt ? "selected" : ""}>${opt === "" ? "–" : opt === "Y" ? "✓" : opt === "N" ? "✗" : "N/A"}</option>`)
+      .map((opt) => `<option value="${opt}" ${val === opt ? "selected" : ""}>${{ "": "Not tested", Y: "Yes", N: "NO", "N/A": "Does not apply" }[opt]}</option>`)
       .join("");
     const resultOptions = (val) => ["", "Agreed", "Exception", "N/A", "Alternative"]
       .map((opt) => `<option value="${opt}" ${(val === "Verified" ? "Agreed" : val) === opt ? "selected" : ""}>${opt === "" ? "Open" : opt}</option>`)
@@ -9819,13 +9877,13 @@ let groupActorName = '';
           <thead>
             <tr class="wp750-caption-row">
               <th colspan="7">1 &middot; Source sample selection</th>
-              <th colspan="7" class="wp750-sep">2 &middot; Supporting document (captured independently)</th>
+              <th colspan="11" class="wp750-sep">2 &middot; Supporting document (captured independently)</th>
               <th colspan="${ticks.length + 4}" class="wp750-sep">3 &middot; Work done</th>
             </tr>
             <tr>
               <th>Sample ID</th><th>Stratum</th><th>Date</th><th>Reference</th><th>Description</th><th class="num">Amount</th><th>Source row</th>
-              <th class="wp750-sep">Doc date</th><th>${esc(docNumLabel)}</th><th>Counterparty</th><th class="num">Excl VAT</th><th class="num">VAT</th><th class="num">Incl VAT</th><th>Evidence ref</th>
-              ${ticks.map((t, ti) => `<th class="num${ti === 0 ? " wp750-sep" : ""}">${esc(t)}</th>`).join("")}
+              <th class="wp750-sep">Doc date</th><th>${esc(docNumLabel)}</th><th>Counterparty</th><th class="num">Excl VAT</th><th class="num">VAT</th><th class="num">Incl VAT</th><th class="num">Difference</th>${more.map(([, words]) => `<th>${esc(words)}</th>`).join("")}<th>Evidence ref</th>
+              ${ticks.map(([, words], ti) => `<th${ti === 0 ? ' class="wp750-sep"' : ""}>${esc(words)}</th>`).join("")}
               <th>Result</th><th>Exception ref</th><th>Notes</th><th>Exception</th>
             </tr>
           </thead>
@@ -9850,8 +9908,10 @@ let groupActorName = '';
                   <td><input class="wp750-input num" data-wp-test-doc="excl" data-wp-sample="${esc(sid)}" value="${d.excl === "" ? "" : esc(d.excl)}" inputmode="decimal" placeholder="0.00" aria-label="Document excl VAT ${esc(sid)}" /></td>
                   <td><input class="wp750-input num" data-wp-test-doc="vat" data-wp-sample="${esc(sid)}" value="${d.vat === "" ? "" : esc(d.vat)}" inputmode="decimal" placeholder="0.00" aria-label="Document VAT ${esc(sid)}" /></td>
                   <td><input class="wp750-input num" data-wp-test-doc="incl" data-wp-sample="${esc(sid)}" value="${d.incl === "" ? "" : esc(d.incl)}" inputmode="decimal" placeholder="0.00" aria-label="Document incl VAT ${esc(sid)}" /></td>
+                  <td class="num">${d.excl === "" ? "&ndash;" : wpMoney(wpNum(s.amount) - wpNum(d.excl))}</td>
+                  ${more.map(([name, words, type]) => `<td><input class="wp750-input" ${type ? `type="${type}"` : ""} data-wp-test-doc="${name}" data-wp-sample="${esc(sid)}" value="${esc(block.testingRows?.[sid]?.doc?.[name] || "")}" ${type ? "" : 'placeholder="not held"'} aria-label="${esc(words)} ${esc(sid)}" /></td>`).join("")}
                   <td><input class="wp750-input wp750-wref" data-wp-test-doc="evidenceRef" data-wp-sample="${esc(sid)}" value="${esc(st.evidenceRef)}" placeholder="EV-..." aria-label="Evidence reference ${esc(sid)}" /></td>
-                  ${ticks.map((t, ti) => `<td class="num${ti === 0 ? " wp750-sep" : ""}"><select class="wp750-input wp750-tick-select" data-wp-test-tick="${esc(t)}" data-wp-sample="${esc(sid)}" aria-label="Tick ${esc(t)} ${esc(sid)}">${tickOptions(st.ticks[t] || "")}</select></td>`).join("")}
+                  ${ticks.map(([t, words], ti) => `<td${ti === 0 ? ' class="wp750-sep"' : ""}><select class="wp750-input" data-wp-test-tick="${esc(t)}" data-wp-sample="${esc(sid)}" aria-label="${esc(words)}, ${esc(sid)}">${tickOptions(st.ticks[t] || "")}</select></td>`).join("")}
                   <td><select class="wp750-input" data-wp-test-field="result" data-wp-sample="${esc(sid)}" aria-label="Result ${esc(sid)}">${resultOptions(st.result)}</select></td>
                   <td><input class="wp750-input wp750-wref" data-wp-test-field="exceptionRef" data-wp-sample="${esc(sid)}" value="${esc(st.exceptionRef)}" placeholder="EXC-..." aria-label="Exception reference ${esc(sid)}" /></td>
                   <td>
@@ -9876,6 +9936,7 @@ let groupActorName = '';
               <td class="num">${summary.docCapturedCount ? wpMoney(summary.docExcl) : "&ndash;"}</td>
               <td class="num">${summary.docCapturedCount ? wpMoney(summary.docVat) : "&ndash;"}</td>
               <td class="num">${summary.docCapturedCount ? wpMoney(summary.docIncl) : "&ndash;"}</td>
+              <td colspan="4"></td>
               <td>${summary.evRefCount} ref${summary.evRefCount === 1 ? "" : "s"}</td>
               <td colspan="${ticks.length + 4}" class="wp750-sep">Agreed to captured document: ${summary.verifiedCount} of ${rows.length} &middot; ${summary.pct == null ? "&ndash;" : wpPct(summary.pct)}</td>
             </tr>
@@ -9886,12 +9947,14 @@ let groupActorName = '';
           <div class="wp750-band-row"><span>Value agreed to captured documents</span><strong>${rows.length ? currencySymbolFor(eng) + " " + wpMoney(summary.verifiedAmount) : "&ndash;"}</strong><span class="wp750-band-note">${summary.verifiedCount} agreed &middot; ${summary.docCapturedCount} document${summary.docCapturedCount === 1 ? "" : "s"} captured</span></div>
           <div class="wp750-band-row wp750-band-pct"><span>% agreed</span><strong>${summary.pct == null ? "&ndash;" : wpPct(summary.pct)}</strong></div>
         </div>
-        <p class="wp750-note">The head numbers are the procedures in the audit work programme. Rows are loaded from the sample selection; supporting document fields are captured independently from source evidence, and every line that cannot be supported is logged as an exception rather than left blank.</p>
+        <p class="wp750-note">Each test is named after the procedure it answers. Rows are loaded from the sample selection; supporting document fields are captured independently from source evidence, and every line that cannot be supported is logged as an exception rather than left blank.</p>
       </div>`;
   }
 
   function renderWpTurnover(container, eng, block, def) {
-    const periods = ["March/April", "May/June", "July/August", "September/October", "November/December", "January/February"];
+    const pairs = ["March/April", "May/June", "July/August", "September/October", "November/December", "January/February"];
+    const start = pairs.findIndex((pair) => pair.split("/").includes(wpMonthsFor(eng)[0]));
+    const periods = [...pairs.slice(start), ...pairs.slice(0, start)];
     const sum = (suffix) => periods.reduce((s, p) => s + wpNum(wpF(block, `vat.${p}.${suffix}`)), 0);
     const totalSales = sum("sales") + sum("exempt");
     const wpt = wpTemplatesLib();
@@ -10298,53 +10361,25 @@ let groupActorName = '';
         const { entry, sample } = ensureTestingRow(sid);
         const doc = entry.doc || {};
         const ledgerAmt = wpNum(sample ? sample.amount : entry.amount);
-        const docAmt = doc.incl !== "" && doc.incl != null
-          ? wpNum(doc.incl)
-          : (doc.excl !== "" && doc.excl != null ? wpNum(doc.excl) : null);
+        // The ledger can hold the amount before or after tax, so the document is compared on the basis that is nearer.
+        const docAmt = [doc.excl, doc.incl].filter((value) => value !== "" && value != null).map(wpNum)
+          .sort((a, b) => Math.abs(ledgerAmt - a) - Math.abs(ledgerAmt - b))[0] ?? null;
         const variance = docAmt != null ? Math.round((ledgerAmt - docAmt) * 100) / 100 : ledgerAmt;
-        const secMeta = CAT.SECTIONS.find((s) => s.code === activeLeadSheet);
-        const sectionLabel = secMeta ? `${secMeta.code} - ${secMeta.name}` : activeLeadSheet;
         const sampleRef = (sample && sample.reference) || entry.reference || "";
         const sourceRef = `${wpRef} · ${entry.sampleId}${sampleRef ? " (" + sampleRef + ")" : ""}`;
-        eng.exceptions = eng.exceptions || [];
-        const ex = {
-          id: nextId("EXC", eng.exceptions),
-          section: sectionLabel,
-          assertion: "Occurrence / Accuracy",
-          sourceRef,
-          sampleId: entry.sampleId,
-          paper: wpRef,
-          expected: `Sample ${entry.sampleId}${sampleRef ? " (" + sampleRef + ")" : ""} supported for ${formatMoney2(ledgerAmt, eng)}`,
-          actual: docAmt != null
-            ? `Supporting doc ${doc.docNumber || "captured"} shows ${formatMoney2(docAmt, eng)}${entry.notes ? " — " + entry.notes : ""}`
-            : (entry.notes || "Supporting document or verification incomplete"),
-          variance: String(variance),
-          disposition: "Further Evidence",
-          status: "Open",
-          createdAt: nowLocal(),
-        };
-        eng.exceptions.unshift(ex);
-        entry.exceptionRef = ex.id;
-        if (!entry.result) {
-          entry.result = "Exception";
-        }
-        syncTestingSummary();
-        const sec = leadSheetSection(eng, activeLeadSheet);
-        if (sec) sec.leadSheet = block;
-        markPending(eng, "sections");
-        markPending(eng, "exceptions");
-        appendHistoryEntry(eng, {
-          actor: state.preferences.preparerInitials || effectiveInitials("AUD"),
-          phase: "07 - Evidence & Vouching",
-          section: sectionLabel,
-          action: `Drafted exception ${ex.id} from ${wpRef}`,
-          summary: `Sample ${entry.sampleId} (${sourceRef}). Expected: ${ex.expected}. Actual: ${ex.actual}. Variance: ${formatMoney(ex.variance)}.`,
-          sources: [sourceRef],
-          evidenceStatus: "Open",
+        openAddExceptionModal({
+          fields: { exAssert: "Occurrence / Accuracy", exSource: sourceRef, exExp: `${formatMoney2(ledgerAmt, eng)}, as in the ledger`,
+            exAct: docAmt != null ? `${doc.docNumber || "The document"} shows ${formatMoney2(docAmt, eng)}` : "", exVar: String(variance) },
+          record: { sampleId: entry.sampleId, paper: wpRef },
+          added(ex) {
+            entry.exceptionRef = ex.id;
+            entry.result ||= "Exception";
+            syncTestingSummary();
+            const sec = leadSheetSection(eng, activeLeadSheet);
+            if (sec) sec.leadSheet = block;
+            markPending(eng, "sections");
+          },
         });
-        saveState();
-        renderAll();
-        toast(`Exception ${ex.id} drafted for ${entry.sampleId} on ${wpRef}.`);
       });
     });
   }
@@ -11334,7 +11369,8 @@ let groupActorName = '';
 
   const ASSERTION_CHOICES = ["Accuracy", "Existence", "Completeness", "Valuation", "Cut-off", "Classification", "Occurrence", "Presentation & Disclosure", "Rights & Obligations"];
 
-  function openAddExceptionModal() {
+  function openAddExceptionModal(from) {
+    const about = from?.fields ? from : { fields: {}, record: {} };
     const eng = getActiveEngagement();
     const defaultOwner = state.preferences.preparerInitials || effectiveInitials("AUD");
     const sections = wpActiveScopedSections(eng);
@@ -11401,6 +11437,7 @@ let groupActorName = '';
     `);
     document.getElementById("mClose").addEventListener("click", closeModal);
     document.getElementById("mCancel").addEventListener("click", closeModal);
+    for (const [id, value] of Object.entries(about.fields)) document.getElementById(id).value = value;
     document.getElementById("mSaveEx").addEventListener("click", () => {
       const sourceRef = document.getElementById("exSource").value.trim();
       const expected = document.getElementById("exExp").value.trim();
@@ -11428,8 +11465,11 @@ let groupActorName = '';
         disposition,
         status: "Open",
         createdAt: nowLocal(),
+        ...about.record,
       };
+      eng.exceptions = eng.exceptions || [];
       eng.exceptions.unshift(ex);
+      about.added?.(ex);
       markPending(eng, "exceptions");
       appendHistoryEntry(eng, {
         actor: ex.owner || defaultOwner,

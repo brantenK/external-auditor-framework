@@ -340,6 +340,43 @@ class CompletePaperTests(unittest.TestCase):
         lead["classes"] = []
         self.assertEqual(self.row(self.export(eng).worksheets[0], "S-9")[8], 3450.0)
 
+    # --- revenue ---
+
+    def revenue(self, **lead):
+        tests = {"invoice": [["delivery", "Delivery note or proof of service signed"], ["tax", "Recalculate {tax}"]], "credit": [["authorised", "Credit authorised"]]}
+        section = {"code": "700", "name": "Revenue", "type": "IS", "procedures": [], "leadSheet": {"accounts": [{"code": "4000", "name": "Sales", "unadjusted": -900.0, "adjustments": 100.0, "cy": -800.0}], "totalCy": -800.0, **lead}}
+        eng = engagement(sections=[section], samples=[
+            {"sampleId": "S1", "section": "700", "paper": "700.70", "reference": "INV-7", "date": "2026-05-04", "description": "May sale", "amount": 500.0},
+            {"sampleId": "S2", "section": "700", "paper": "700.75", "reference": "CRN-2", "date": "2026-06-04", "description": "June return", "amount": 40.0}])
+        return self.export(eng, "700", context={"salesTests": tests, "workingPapers": [{"ref": "700.45", "key": "gross_profit"}, {"ref": "700.80", "key": "turnover_recon"}]})
+
+    def test_each_sale_shows_every_test_by_its_name(self) -> None:
+        book = self.revenue(testingRows={
+            "S1": {"paper": "700.70", "doc": {"date": "2026-05-04", "docNumber": "7", "excl": 480.0, "vat": 72.0, "incl": 552.0, "deliveryNo": "DN-7", "evidenceRef": "EV-1"}, "ticks": {"delivery": "Y", "tax": "N", "6a": "Y"}, "result": "Exception"},
+            "S2": {"paper": "700.75", "doc": {"date": "2026-06-04", "docNumber": "2", "excl": 40.0, "origInvoiceNo": "7"}, "ticks": {}}},
+            fields={"concl.invoice_testing": "One sale differs."})
+        sheets = {ws.title.split(" ")[0]: ws for ws in book.worksheets}
+        sale = self.text(sheets["700.70"])
+        for words in ("Delivery note or proof of service signed", "Recalculate tax", "Audit programme 6a", "DN-7", "One sale differs.", "NO"):
+            self.assertIn(words, sale)
+        head = next(row for row in self.rows(sheets["700.70"]) if "Difference" in row)
+        item = self.row(sheets["700.70"], "S1")
+        self.assertRegex(str(item[head.index("Difference")]), r"^=IF\(COUNT\(")
+        credit = self.text(sheets["700.75"])
+        self.assertIn("Credit authorised", credit)
+        self.assertIn("Not tested", credit)
+        self.assertNotIn("Audit programme", credit)
+
+    def test_a_correction_and_the_returns_agree_to_revenue(self) -> None:
+        book = self.revenue(turnoverReconItems=[{"item": "Shipped in January", "amount": 100.0, "treatment": "Timing difference", "taxReconRef": "EV-1"}],
+                            fields={"gp.March.turnover": "900", "gp.March.cost": "500", "gp.journals.turnover": "-100", "vat.March/April.sales": "850", "vat.March/April.exempt": "50"})
+        sheets = {ws.title.split(" ")[0]: ws for ws in book.worksheets}
+        said = lambda ref, label: [cell for cell in self.row(sheets[ref], label) if cell is not None][1]
+        self.assertEqual(said("700.45", "Difference"), 0)
+        self.assertIn("Journals", self.text(sheets["700.45"]))
+        self.assertEqual(said("700.80", "Declared more or (less)"), 100)
+        self.assertEqual(said("700.80", "Left to explain"), 0)
+
     def test_the_year_starts_on_the_right_day(self) -> None:
         cases = json.loads((Path(__file__).parents[1] / "fixtures/year-starts.json").read_text(encoding="utf-8"))
         for end, start in cases.items():

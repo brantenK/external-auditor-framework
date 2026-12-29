@@ -38,7 +38,7 @@ const FUNCTIONS = [
   "wpRound2", "wpGlAmount", "wpGlVat", "wpLedgerRowFromGl", "wpSectionSamples", "wpSampleAccountCode",
   "wpHasCaptured", "wpSampleLedgerRow", "wpGlLedgerRow", "wpRowKeys", "wpClassLetter", "wpClassAccountCodes",
   "wpSyncExpenseClasses", "wpClassGlLines", "wpClassStatus", "wpPerformanceMateriality",
-  "wpLedgerForAccount", "wpCompletenessTb", "yearEndEntries", "bringInYearEndEntries", "wpCutoffEntriesHtml",
+  "wpLedgerForAccount", "wpCompletenessTb", "wpLedgerMonths", "bringInMonths", "yearEndEntries", "bringInYearEndEntries", "wpCutoffEntriesHtml",
   "docShare", "yearLabel", "renderWpAnalytical", "renderWpCompleteness", "renderWpOccurrence", "wpScheduleHtml", "renderWpConclusion",
 ];
 
@@ -49,7 +49,8 @@ function load() {
     "let activeLeadSheet = '750'; let activeLeadSheetClass = '';",
     /const TICK_WORDS = \{.*?\};/s.exec(appSource)[0],
     "function wpHeader() { return ''; }",
-    /const YEAR_END_ENTRIES = \d+;/.exec(appSource)[0], /const CUTOFF_ENTRY_FIELDS = \[.*?\]\];/s.exec(appSource)[0],
+    /const WP_MONTHS = \[[\s\S]*?\];/.exec(appSource)[0], /const YEAR_END_ENTRIES = \d+;/.exec(appSource)[0], /const CUTOFF_ENTRY_FIELDS = \[.*?\]\];/s.exec(appSource)[0],
+    "const leadSheetSection = (eng, code) => eng.sections.find((one) => one.code === code);",
     "const said = []; const toast = (words) => said.push(words);",
     "function effectiveInitials() { return 'AUD'; }",
     "const CAT = catalog.EAF_CATALOG || catalog;",
@@ -342,6 +343,32 @@ test("the entries around year end are listed once, and what was typed on them st
   assert.equal(other.cutoffRows.entries.before.length, 40);
   assert.equal(Math.min(...other.cutoffRows.entries.before.map((row) => row.amount)), 51);
   assert.match(api.said.at(-1), /40 largest of 90 before year end/);
+});
+
+test("the months of revenue and its cost fill in from the ledger, and a typed month stays", () => {
+  const api = load();
+  const line = (at, date, accountCode, debit, credit = 0) => ({ ...glLine(at, date, accountCode, "", `R-${at}`, debit, credit) });
+  const eng = { yearEnd: "2026-02-28", glLines: [line(1, "2025-02-28", "4000", 0, 5), line(2, "2025-03-01", "4000", 0, 100), line(3, "2025-03-09", "4000", 10), line(4, "2026-02-28", "4000", 0, 70), line(5, "2026-02-01", "5000", 30)],
+    sections: [{ code: "720", leadSheet: { accounts: [{ code: "5000" }] } }] };
+  const block = { accounts: [{ code: "4000" }], fields: { "sa.February.cy": "65" } };
+  assert.equal(api.bringInMonths(eng, block, "sales_analysis"), true);
+  assert.equal(block.fields["sa.March.cy"], "90");
+  assert.equal(block.fields["sa.February.cy"], "65");
+  assert.match(api.said.at(-1), /1 typed month differs from the ledger and was left as typed/);
+  assert.equal(api.bringInMonths(eng, block, "gross_profit"), true);
+  assert.equal(block.fields["gp.February.turnover"], "70");
+  assert.equal(block.fields["gp.February.cost"], "30");
+});
+
+test("the invoices and credit notes around year end go to their own sheets", () => {
+  const api = load();
+  const eng = { yearEnd: "2026-12-31", glLines: [glLine(1, "2026-12-20", "4000", "", "INV-1", 0, 80), glLine(2, "2026-12-21", "4000", "", "CRN-1", 8), glLine(3, "2027-01-04", "4000", "", "INV-2", 0, 90)] };
+  const block = { accounts: [{ code: "4000" }] };
+  assert.equal(api.bringInYearEndEntries(eng, block, "invoice"), true);
+  assert.equal(api.bringInYearEndEntries(eng, block, "credit"), true);
+  const kept = (kind, side) => [...block.cutoffRows[kind][side]].map((row) => `${row.docNo} ${row.amount}`);
+  assert.deepEqual([kept("invoice", "before"), kept("invoice", "after"), kept("credit", "before"), kept("credit", "after")], [["INV-1 80"], ["INV-2 90"], ["CRN-1 8"], []]);
+  assert.equal(api.bringInYearEndEntries(eng, block, "invoice"), false);
 });
 
 test("engine exposes imported GL lines to the engagement without changing its revision inputs", () => {
