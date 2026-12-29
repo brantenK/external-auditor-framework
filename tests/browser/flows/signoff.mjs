@@ -1,49 +1,12 @@
 // One small client from an empty app to a sealed file and next year's draft, using only the screens.
 import { openBrowser, startApp } from "../harness.mjs";
-
-const TB = `accountCode,accountName,debit,credit
-1000,Cash at Bank - Current Account,60000.00,0
-3000,Share Capital,0,10000.00
-4000,Revenue - Consulting Fees,0,100000.00
-5300,Repairs and Maintenance,50000.00,0
-`;
-const GL = `date,reference,accountCode,accountName,description,debit,credit
-2026-01-01,JE-001,1000,Cash at Bank - Current Account,Capital paid in,10000.00,0
-2026-01-01,JE-001,3000,Share Capital,Capital paid in,0,10000.00
-2026-03-15,INV-001,1000,Cash at Bank - Current Account,Fees received,40000.00,0
-2026-03-15,INV-001,4000,Revenue - Consulting Fees,Consulting March,0,40000.00
-2026-08-20,INV-002,1000,Cash at Bank - Current Account,Fees received,60000.00,0
-2026-08-20,INV-002,4000,Revenue - Consulting Fees,Consulting August,0,60000.00
-2026-05-10,PV-010,5300,Repairs and Maintenance,Roof repairs,30000.00,0
-2026-05-10,PV-010,1000,Cash at Bank - Current Account,Roof repairs,0,30000.00
-2026-11-02,PV-021,5300,Repairs and Maintenance,Paint,20000.00,0
-2026-11-02,PV-021,1000,Cash at Bank - Current Account,Paint,0,20000.00
-`;
-const PDF = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
-const file = (name, text, mimeType = "text/csv") => ({ name, mimeType, buffer: Buffer.from(text) });
+import { GL, PDF, TB, screens } from "../small-client.mjs";
 
 export default async function signoff() {
   const app = await startApp();
   const ui = await openBrowser("signoff");
   const { page, step, shot, time } = ui;
-  const nav = (group) => page.click(`.nav-tab[data-group="${group}"]`);
-  const hub = (tab) => page.click(`#hubBar [data-tab="${tab}"]`);
-  const text = (sel) => page.$eval(sel, (el) => el.textContent.replace(/\s+/g, " ").trim());
-  const toast = (re) => page.waitForFunction((src) => new RegExp(src, "i").test(document.getElementById("toast").textContent), re.source, { timeout: 60000 });
-  const quiet = () => page.evaluate(() => { document.getElementById("toast").textContent = ""; });
-  const saved = async () => {
-    await page.evaluate(() => document.activeElement.blur());
-    await page.waitForFunction(() => document.getElementById("syncText").textContent === "All changes saved", null, { timeout: 45000 })
-      .catch(async () => { throw new Error(`Not saved: ${await text("#syncText")}. ${await text("#saveProblem")}`); });
-  };
-  const role = async (name, who) => {
-    await page.click("#btnRoleSwitcher");
-    await page.click(`[data-choose-role="${name}"]`);
-    await page.fill("#rsActor", who);
-    await page.fill("#rsApprovalSource", name === "preparer" ? "" : `Signed memo by ${who}`);
-    await page.click("#roleSwitchForm [type=submit]");
-    await page.waitForFunction(() => document.getElementById("modalBackdrop").classList.contains("hidden"));
-  };
+  const { nav, hub, text, toast, quiet, saved, role, start, bringIn } = screens(ui, app);
   // Fields can be redrawn while the form is filled in, so find each one again.
   const each = async (sel, fn) => { for (let i = 0, n = await page.locator(sel).count(); i < n; i += 1) await fn(page.locator(sel).nth(i)); };
   const left = async () => {
@@ -53,27 +16,9 @@ export default async function signoff() {
     return page.$$eval(".gap li", (els) => els.map((el) => el.textContent.replace(/\s+/g, " ").trim()));
   };
   try {
-    await step("start a small client", async () => {
-      await page.goto(app.url);
-      await page.click("#btnWelcomeNew");
-      await page.fill("#ncName", "Protea Advisory Ltd");
-      await page.selectOption("#ncCurrency", "ZAR");
-      await page.fill("#ncYe", "2026-12-31");
-      await page.click("#mCreateAndFolder");
-      await toast(/is ready/);
-    });
-    await step("bring in the figures", async () => {
-      await nav("data");
-      for (const [kind, name, rows] of [["tb", "Trial balance.csv", TB], ["gl", "Ledger.csv", GL]]) {
-        await page.click(`[data-import-kind="${kind}"]`);
-        await page.setInputFiles("#impFile", file(name, rows));
-        await page.waitForFunction(() => !document.getElementById("impSubmit").disabled);
-        await quiet();
-        await page.click("#impSubmit");
-        await toast(/brought in/);
-      }
-      await toast(/They all agree/);
-    });
+    await step("start a small client", () => start("Protea Advisory Ltd"));
+    await step("home for a new client", () => shot("home for a new client full", { fullPage: true }));
+    await step("bring in the figures", () => bringIn(TB, GL));
     await step("fill the lead sheets", async () => { await page.click("#tbFillLeadSheets"); await saved(); });
     await step("add a document as evidence", async () => {
       await page.setInputFiles("#evidenceFileInput", { name: "Client documents.pdf", mimeType: "application/pdf", buffer: PDF });
@@ -172,6 +117,7 @@ export default async function signoff() {
     const sign = async (action) => {
       await page.click(`[data-review-action="${action}"]`);
       await page.fill("#reviewReference", "Read the whole file");
+      if (!await page.inputValue("#reviewApprovalSource")) await page.fill("#reviewApprovalSource", "Signed memo of 2 March 2027");
       await page.click("#reviewForm [type=submit]");
       await page.waitForFunction(() => document.getElementById("modalBackdrop").classList.contains("hidden"), null, { timeout: 30000 })
         .catch(async () => { throw new Error(await text("#modalCard")); });
@@ -196,6 +142,7 @@ export default async function signoff() {
           .catch(async () => { throw new Error(`${id} was not recorded: ${await text("#modalCard")}`); });
       }
     });
+    await step("home before sign-off", async () => { await nav("home"); await shot("home before sign-off full", { fullPage: true }); });
     await step("nothing is left to finish", async () => {
       const gaps = await left();
       if (gaps.length) throw new Error(`Still left: ${gaps.join(" | ")}`);
@@ -217,6 +164,10 @@ export default async function signoff() {
       const editable = await page.$$eval("#mainContent input:not(#wpIndexSearch), #mainContent select, #mainContent textarea",
         (els) => els.filter((el) => !el.disabled && !el.readOnly && el.offsetParent).map((el) => el.id || el.outerHTML.slice(0, 80)));
       if (editable.length) throw new Error(`A sealed paper can still be typed in: ${editable.slice(0, 3).join(" | ")}`);
+    });
+    await step("home of a sealed file", async () => {
+      await nav("home");
+      if (!/signed off and sealed/.test(await text(".home-next h2"))) throw new Error(await text(".home-next"));
     });
     await step("start next year from the sealed file", async () => {
       await nav("settings");

@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- **Home shows where the file stands:** five stages from client records to sign-off, what each still needs, and one next step that opens the right place. What an AI assistant is doing is below it, and moves to the top when it needs a decision.
+- **Open what the app writes:** after a letter or a working paper is saved, a link opens a copy. The message used to show only a path.
+- **Long pages list their parts:** planning and completion have a line of links at the top, with how much is left in each part.
 - **Do the work on the working paper:** every section has a Work to do page with its procedures, what was found, the evidence and the conclusion. Add a document there and it becomes the evidence. A procedure counts as tested only once it has evidence, and until then it is kept as in progress. The list of papers shows how far each one is.
 - **Check totals and names:** Sign-off runs the two checks that need a result file, on every section's working paper, and keeps the results in `07_Review_Closeout/checks`. A person still records each outcome. Agents and scripts can use `run-review-checks`.
 - **Sealed files can be read:** the working papers of a sealed file open as they were signed, with nothing to type in. They used to show only a message.
@@ -31,6 +34,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Country:** can be chosen for a new file and changed in the engagement profile.
 
 ### Changed
+- **Risks, walkthroughs, estimates and later events** each open as a form that fits a laptop screen. They used to be tables up to twelve columns wide that ran off the side.
+- **Plain words on every screen:** planning, findings, completion, settings, the review checks and the role window say what they mean. What is stored, and every audit control, is unchanged.
+- **One slim bar at the top** with the client, year end and materiality, in place of three.
 - **Sign-off says what is left in plain words:** the list is grouped by planning, papers, exceptions, completion and checks, one line for each paper, and each line opens the right place. It used to list every code separately.
 - **One way to start next year's file:** the form says what is carried over and what starts empty.
 - **The three steps every lead sheet shares** are in plain words and no longer mention links the exported papers don't have. A file in progress keeps any step already worked on.

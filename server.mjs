@@ -1314,6 +1314,16 @@ async function route(req, res) {
       return streamFile(req, res, file, type);
     }
 
+    // A copy of a document the app wrote. Records the engine keeps, such as the engagement itself, are not served.
+    if (rest.startsWith("/documents/") && req.method === "GET") {
+      const ref = decodeURIComponent(rest.slice("/documents/".length));
+      const allowed = /^0\d_[A-Za-z_]+\/[^\0]+\.(xlsx|docx|pdf|csv|md)$/i.test(ref) && !ref.split("/").includes("..");
+      const file = allowed && safeFile(path.join(PATHS.dataRoot, meta.folderName), encodeURIComponent(ref));
+      if (!file) return fail(res, 404, "ENOTFOUND", "That document is not in this client's folder.");
+      res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(file))}`);
+      return streamFile(req, res, file, CONTENT_TYPES.get(path.extname(file).toLowerCase()) || "application/octet-stream");
+    }
+
     if (rest === "/export" && req.method === "POST") {
       const body = await readJsonBody(req);
       const kind = String(body.kind || "");

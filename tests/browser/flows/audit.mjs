@@ -206,7 +206,7 @@ export default async function audit() {
     await step("export a working paper", async () => {
       await nav("workpapers");
       await page.click('[data-wp-select="750"]');
-      await time("export a working paper", async () => { await page.click("#wpDetailExport"); await toast(/Exported|export|Working Paper/); });
+      await time("export a working paper", async () => { await page.click("#wpDetailExport"); await toast(/is saved in/); });
     });
     await step("small window", async () => { await page.setViewportSize({ width: 1024, height: 700 }); await page.waitForTimeout(300); });
   } finally {

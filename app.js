@@ -723,11 +723,21 @@ let groupActorName = '';
 
   const dialog = KIT.createDialog(document.getElementById("modalBackdrop"), document.getElementById("modalCard"));
   let notice = null;
-  function toast(msg, kind) {
+  function toast(msg, kind, link) {
     const el = document.getElementById("toast");
     if (!el) return;
     notice ||= KIT.createNotice(el);
-    notice(msg, kind);
+    notice(msg, kind, link);
+  }
+
+  // Says where a document was written and offers a copy to open.
+  function toastDocument(eng, fullPath, note = "") {
+    const parts = String(fullPath || "").split(/[\\/]+/);
+    const inFile = parts.slice(parts.lastIndexOf(eng.folderName) + 1);
+    const name = inFile[inFile.length - 1] || "The document";
+    const link = parts.includes(eng.folderName) && inFile.length > 1
+      ? { label: "Open a copy", href: `${API_BASE}/api/engagements/${encodeURIComponent(eng.id)}/documents/${inFile.map(encodeURIComponent).join("/")}` } : null;
+    toast(`${name} is saved${inFile.length > 1 ? ` in ${inFile.slice(0, -1).join("/")}` : ""}.${note ? ` ${note}` : ""}`, "done", link);
   }
 
   // Something the auditor has to read or fix. It stays until it is dismissed.
@@ -3568,6 +3578,15 @@ let groupActorName = '';
     "SR-03": ["The totals in the working papers add up", "The app checks every total on every working paper."],
     "SR-04": ["No other client's name appears", "The app looks through every working paper for names listed under Settings."],
     "SR-05": ["CaseWare links are safe", "Only for a file linked to CaseWare. Otherwise record it as not applicable, with a reason."],
+    "SR-06": ["Each procedure tests what it claims to", "The work fits the assertion, runs in the right direction, and nothing is marked Tested that was not done."],
+    "SR-07": ["Samples were chosen from the whole population", "Totals, item counts, large items, credits and reversals were checked, and the client's request list holds no audit notes."],
+    "SR-08": ["Evidence was really looked at", "Details come from the invoice or document itself, never copied from the ledger. Anything unresolved is still open."],
+    "SR-09": ["Every exception is explained", "Each one has its source, the amount expected and found, an owner, a status and a treatment."],
+    "SR-10": ["Journals follow the rules", "Reclassifications stay within one statement, and differences passed over are below clearly trivial."],
+    "SR-11": ["The reviewer redid a few tests", "One debit, one reversal, one large item and one missing or borderline item, traced to the client's own records."],
+    "SR-12": ["The papers are complete and easy to follow", "Headings, dates, purpose, risk, sample, results, conclusion, references and tick marks."],
+    "SR-13": ["Conclusions follow from the work done", "Each one says what was found and names anything still unresolved."],
+    "SR-14": ["The work history is complete", "It shows every decision, source and check, and is saved with the file."],
   };
   const checkWords = (item) => ({ title: CHECK_WORDS[item.id]?.[0] || item.title, detail: CHECK_WORDS[item.id]?.[1] || item.detail });
 
@@ -3581,6 +3600,7 @@ let groupActorName = '';
     if (tab === "planning") { wpSelectedKey = "planning"; switchTab("workpapers", true); } else switchTab(tab, true);
     if (!target) return;
     const field = document.querySelector(target);
+    for (let fold = field?.closest("details"); fold; fold = fold.parentElement.closest("details")) fold.open = true;
     field?.scrollIntoView({ block: "center" });
     field?.focus({ preventScroll: true });
   }
@@ -3751,8 +3771,8 @@ let groupActorName = '';
           <div class="inline-form-grid" style="margin-top:8px">
             <div class="field"><label for="reviewActor">Your name</label>
               <input class="input" id="reviewActor" value="${esc(effectiveActor(""))}" placeholder="Full name" required /></div>
-            <div class="field"><label for="reviewApprovalSource">Where the approval is recorded${["reviewed","final","reopen","seal","unseal","recover-archive"].includes(action) ? "" : " (optional)"}</label>
-              <input class="input" id="reviewApprovalSource" value="${esc(adapter.approvalSource || "")}" placeholder="e.g. Review memo of 5 March" ${["reviewed","final","reopen","seal","unseal","recover-archive"].includes(action) ? "required" : ""} /></div>
+            <div class="field"><label for="reviewApprovalSource">Where this is recorded outside the app</label>
+              <input class="input" id="reviewApprovalSource" value="${esc(adapter.approvalSource || "")}" placeholder="e.g. Signed memo of 5 March" required /></div>
           </div>
         </div>
         <div class="modal-footer"><button type="button" class="btn" id="mCancel">Cancel</button>
@@ -3774,8 +3794,8 @@ let groupActorName = '';
       if (action === "raise" && !value("reviewTitle")) { toastProblem("Write the point you are raising.", "reviewTitle"); return; }
       if (action === "check" && checkpoint?.requiresCheck && result === "Passed" && !checkRef) { toastProblem("Run the check first, so its result is on file."); return; }
       if (!reference) { toastProblem("Say what this is based on.", "reviewReference"); return; }
-      if (["reviewed","final","reopen","seal","unseal","recover-archive"].includes(action) && !approvalSource) {
-        toastProblem("Say where the approval is recorded, for example a signed memo.", "reviewApprovalSource");
+      if (!approvalSource) {
+        toastProblem("Say where this is recorded outside the app, for example a signed memo or an email.", "reviewApprovalSource");
         return;
       }
       const fields = {
@@ -6692,7 +6712,7 @@ let groupActorName = '';
       const { res, payload } = await apiFetch("/api/engagements/" + encodeURIComponent(eng.id) + "/export", { method: "POST", body: JSON.stringify(body) });
       if (!res.ok || !payload?.ok) throw new Error(payload?.error?.message || `Server returned ${res.status}`);
       const { path, toComplete } = payload.result || {};
-      toast(toComplete ? `Draft saved to ${path}. ${toComplete.length} item(s) are marked for you to complete before anyone signs it.` : `Saved to ${path}`);
+      toastDocument(eng, path, toComplete ? `It is a draft${toComplete.length ? `, with ${toComplete.length} place${toComplete.length === 1 ? "" : "s"} marked for you to complete` : ""}.` : "");
     } catch (err) {
       toastProblem(`The document was not written. ${err?.message || "The app did not answer."}`);
     }
@@ -6712,8 +6732,7 @@ let groupActorName = '';
           }
         );
         if (res.ok && payload && payload.ok) {
-          const outPath = payload.result?.path || payload.path || (isWp ? "04_Working_Papers/" : "03_Sampling/");
-          toast(`Exported ${label} to ${outPath}`);
+          toastDocument(eng, payload.result?.path || payload.path);
           return;
         }
         const errMsg = payload?.error?.message || `Server returned ${res.status}`;
@@ -12165,8 +12184,9 @@ let groupActorName = '';
     let detailSub = "";
     let detailActionsHtml = "";
     if (selectedKey === "planning") {
-      detailTitle = "Planning & Risk";
-      detailSub = "Acceptance, independence, materiality and the risk register";
+      detailActionsHtml = `<button type="button" class="btn btn-sm" id="wpDetailRisk">Add a risk</button>`;
+      detailTitle = "Planning";
+      detailSub = "Taking on the client, materiality and the risks";
     } else if (selectedKey === "allocation") {
       detailTitle = "Team & allocation";
       detailSub = "Section owners, workload and budgeted hours";
@@ -12260,6 +12280,12 @@ let groupActorName = '';
       }
     }
 
+    container.querySelector("#wpDetailRisk")?.addEventListener("click", () => {
+      container.querySelector("#btnAddRisk")?.click();
+      const added = [...document.querySelectorAll('[data-risk-field="description"]')].pop();
+      added?.scrollIntoView({ block: "center" });
+      added?.focus({ preventScroll: true });
+    });
     container.querySelector("#wpDetailAreaLib")?.addEventListener("click", () => wpOpenAreaLibraryModal(eng, false));
     container.querySelector("#wpDetailExport")?.addEventListener("click", () => wpExportWorkbook(eng, "wp-xlsx", activeLeadSheet));
 

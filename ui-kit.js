@@ -214,7 +214,7 @@
   function createNotice(el) {
     let timer = 0;
     const hide = () => { clearTimeout(timer); el.classList.remove("show", "is-problem"); };
-    return function notice(message, kind = "done") {
+    return function notice(message, kind = "done", link = null) {
       clearTimeout(timer);
       const problem = kind === "problem";
       el.setAttribute("role", problem ? "alert" : "status");
@@ -222,6 +222,13 @@
       const text = document.createElement("span");
       text.textContent = String(message || "");
       el.append(text);
+      if (link) {
+        const open = document.createElement("a");
+        open.href = link.href;
+        open.setAttribute("download", "");
+        open.textContent = link.label;
+        el.append(" ", open);
+      }
       if (problem) {
         const close = document.createElement("button");
         close.type = "button";
@@ -233,7 +240,7 @@
       }
       el.classList.toggle("is-problem", problem);
       el.classList.add("show");
-      if (!problem) timer = setTimeout(hide, Math.min(9000, 2600 + String(message || "").length * 45));
+      if (!problem) timer = setTimeout(hide, link ? 20000 : Math.min(9000, 2600 + String(message || "").length * 45));
     };
   }
 

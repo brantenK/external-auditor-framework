@@ -2366,3 +2366,4 @@ th {
 @media (max-width: 1100px) { .settings-cols, .home-cols { grid-template-columns: minmax(0, 1fr); } .home-stages { grid-template-columns: minmax(0, 1fr); } .home-stages li + li { border-left: 0; border-top: 1px solid var(--border); } }
 @media (max-width: 700px) { .welcome-steps li { grid-template-columns: 26px 1fr; } .welcome-steps li span { grid-column: 2; } }
 @media (prefers-reduced-motion: reduce) { .record-fold > summary::before { transition: none; } }
+#toast a { color: inherit; font-weight: 700; text-underline-offset: 3px; white-space: nowrap; }
