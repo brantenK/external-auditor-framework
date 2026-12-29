@@ -13,3 +13,4 @@ tools/scan-rules.json
 ~$*.xlsx
 node_modules/
 .superpowers/
+tests/browser/output/
