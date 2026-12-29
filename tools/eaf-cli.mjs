@@ -1178,7 +1178,7 @@ function findSection(sections, code) {
   return section;
 }
 
-function verbSection(ctx) {
+async function verbSection(ctx) {
   const action = text(ctx.positional[1]) || "list";
   assertKnownFlags(
     ctx.flags,
@@ -1208,6 +1208,19 @@ function verbSection(ctx) {
         ? rows.map((row) => `${row.code} ${row.name} · ${row.status} · ${row.assertions.length} assertions · ${row.tested}/${row.procedures} procedures tested`)
         : ["No sections configured."],
     };
+  }
+
+  if (action === "fill") {
+    const { catalog } = await loadAreaBridge();
+    const filled = catalog.fillLeadSheets(engagement, { now: new Date().toISOString(), idSuffix: randomUUID().slice(0, 4) });
+    const lines = [
+      ...filled.placed.map((row) => `${row.accountCode} ${row.accountName} -> ${row.section} (${row.basis})`),
+      ...filled.unplaced.map((row) => `${row.accountCode} ${row.accountName} -> not placed${row.note ? `: ${row.note}` : ", its name doesn't settle it"}`),
+    ];
+    const report = { placed: filled.placed, unplaced: filled.unplaced, updated: filled.updated, created: filled.created };
+    if (!filled.changed) return { ok: true, ...report, lines: [...lines, "No lead sheet changed."] };
+    const outcome = mutate(ctx, entry, { changes: { sections: filled.sections }, summary: "Filled the lead sheets from the trial balance", _engagement: engagement });
+    return { ...outcome, ...report, lines };
   }
 
   if (action === "add") {
@@ -2137,7 +2150,7 @@ commands:
   workflow | readiness
   area list|show|schema|calc | wp get|set
   planning show|set | completion show|set | materiality set
-  section add|set|list | recon sync|accounts|list | sample select|reperform|migrate|list
+  section add|set|list|fill | recon sync|accounts|list | sample select|reperform|migrate|list
   exception raise|clear|list | journal propose|list | alloc show|preview|import|export
   group show|save|consolidate | history log|list|export
   review prepare|raise|check|clear|reviewed|final|reopen|list

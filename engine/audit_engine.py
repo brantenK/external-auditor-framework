@@ -3204,6 +3204,20 @@ def _account_sections(eng: dict) -> dict[str, set[str]]:
     return covered
 
 
+def _prior_year_balances(child: Path | None) -> dict[str, float]:
+    """The imported prior-year trial balance by account code."""
+    if child is None:
+        return {}
+    store = load_json(_batches_path(child, "py"), {})
+    balances: dict[str, float] = {}
+    for batch in (store.get("batches") if isinstance(store, dict) else None) or []:
+        for row in (batch.get("rows") if isinstance(batch, dict) else None) or []:
+            code = str(row.get("accountCode") or row.get("code") or "").strip()
+            if code:
+                balances[code] = _money(Decimal(str(balances.get(code, 0))) + _tb_row_balance(row, code))
+    return balances
+
+
 def unmapped_tb_accounts(eng: dict, adjusted_tb: dict | None) -> list[dict]:
     """Trial balance accounts with a balance that no section covers and nobody has explained."""
     if adjusted_tb is None:
@@ -3264,12 +3278,22 @@ def adjusted_tb_summary(eng: dict, child: Path | None) -> dict | None:
     adjusted_tb = adjusted_trial_balance(eng, child)
     if adjusted_tb is None:
         return None
+    try:
+        prior = {_account_key(code): balance for code, balance in _prior_year_balances(child).items()}
+    except EngineError:
+        prior = {}
+
+    def with_prior(row: dict, *keys) -> dict:
+        key = _account_key(row["accountCode"])
+        return {**{name: row[name] for name in keys}, **({"priorBalance": prior[key]} if key in prior else {})}
+
+    figures = ("accountCode", "accountName", "balance", "unadjustedBalance")
     return {
         **{key: adjusted_tb[key] for key in ("totalDebits", "totalCredits", "variance", "balanced", "source")},
         "appliedJournalIds": adjusted_tb["appliedJournalIds"],
         "sectionTotals": {code: _tb_total_for({"tbSections": [code]}, eng, adjusted_tb)[0] for code in _account_sections(eng) if code},
-        "accounts": [{key: row[key] for key in ("accountCode", "accountName", "balance")} for row in adjusted_tb["rows"]],
-        "unmappedAccounts": [] if eng.get("sealed") else unmapped_tb_accounts(eng, adjusted_tb),
+        "accounts": [with_prior(row, *figures) for row in adjusted_tb["rows"]],
+        "unmappedAccounts": [] if eng.get("sealed") else [with_prior(row, *figures) for row in unmapped_tb_accounts(eng, adjusted_tb)],
     }
 
 
@@ -7352,13 +7376,7 @@ def _export_figures(child: Path, eng: dict) -> dict:
                 continue
             figures["sources"].append({"kind": label, "file": str(batch.get("sourceName") or ""),
                                        "period": str(batch.get("period") or ""), "rows": len(batch.get("rows") or [])})
-            if kind != "py":
-                continue
-            for row in batch.get("rows") or []:
-                code = str(row.get("accountCode") or row.get("code") or "").strip()
-                if code:
-                    prior = figures["priorTrialBalance"]
-                    prior[code] = _money(Decimal(str(prior.get(code, 0))) + _tb_row_balance(row, code))
+    figures["priorTrialBalance"] = _prior_year_balances(child)
     adjusted = adjusted_trial_balance(eng, child)
     for row in adjusted["rows"] if adjusted else []:
         figures["trialBalance"][row["accountCode"]] = {"unadjusted": row["unadjustedBalance"], "adjusted": row["balance"]}

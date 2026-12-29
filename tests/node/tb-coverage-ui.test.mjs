@@ -23,19 +23,22 @@ function extractFn(name) {
 const FUNCTIONS = [
   "esc", "wpTemplatesLib", "plainAmountText", "parseMoney", "currencySymbolFor", "formatMoney", "formatMoney2", "wpNum",
   "wpNormalizeAccountKey", "tbAccountExclusions", "tbUnmappedAccounts", "tbCoverageHtml", "tbMapAccount",
+  "tbSectionLabel", "tbSectionOptions", "tbSectionFor", "tbPlacedByName", "tbMoveAccount",
   "tbExcludeAccount", "afsTrialBalanceTotal", "computeAfsTieOutVariance", "afsTieOutState",
 ];
 
 function load() {
   const templates = {};
   vm.runInNewContext(read("wp-templates.js"), { window: templates });
-  const sandbox = { window: templates, state: { preferences: { currency: "ZAR" } }, getActiveEngagement: () => null };
+  const shared = {};
+  vm.runInNewContext(read("catalog.js"), { window: shared });
+  const sandbox = { CAT: shared.EAF_CATALOG, window: templates, state: { preferences: { currency: "ZAR" } }, getActiveEngagement: () => null };
   vm.runInNewContext([
     /const CURRENCY_SYMBOLS = \{[\s\S]*?\};/.exec(appSource)[0],
     "function effectiveInitials() { return 'JD'; } function nowLocal() { return '2026-12-29 10:00'; }",
     "function wpActiveScopedSections(eng) { return eng.sections; } function wpReconSectionLabel(s) { return s.code; }",
     ...FUNCTIONS.map(extractFn),
-    `this.api = { ${FUNCTIONS.join(", ")} };`,
+    `this.api = { CAT, ${FUNCTIONS.join(", ")} };`,
   ].join("\n"), sandbox);
   return sandbox.api;
 }
@@ -73,6 +76,29 @@ test("accounts in no section can be added to a lead sheet or left out with a rea
   assert.equal(ui.tbUnmappedAccounts(eng).length, 0);
   assert.match(ui.tbCoverageHtml(eng), /7600 · Audit fee: Our own fee/);
   assert.equal(ui.tbCoverageHtml({ ...eng, sealed: true }), "");
+});
+
+test("suggested accounts fill the lead sheets, and an unclear one stays on the list", () => {
+  const ui = load();
+  const eng = engagement();
+  eng.adjustedTb.unmappedAccounts.push({ accountCode: "9999", accountName: "Sundry <x>", balance: 5, unadjustedBalance: 5 });
+  const html = ui.tbCoverageHtml(eng);
+  assert.match(html, /Fill lead sheets with the 2 suggested/);
+  assert.match(html, /Not clear from the name/);
+  assert.match(html, /<optgroup label="Not in this file yet">.*<option value="750">/);
+
+  eng.sections = ui.CAT.fillLeadSheets(eng).sections;
+  assert.equal(ui.tbUnmappedAccounts(eng).map((row) => row.accountCode).join(), "9999");
+  assert.match(ui.tbCoverageHtml(eng), /Placed by name, to be checked/);
+  assert.equal(ui.CAT.fillLeadSheets(eng).placed.length, 0, "filling twice adds nothing");
+
+  assert.equal(ui.tbMoveAccount(eng, "7600", "720"), true);
+  const lead = (code) => eng.sections.find((s) => s.code === code).leadSheet;
+  assert.equal(lead("750").accounts.length, 0);
+  assert.equal(lead("750").totalCy, 0);
+  assert.equal(lead("720").accounts[0].cy, 48000);
+  assert.equal(lead("720").accounts[0].mappingBasis, undefined);
+  assert.equal(lead("720").totalCy, 48000);
 });
 
 test("the tie-out badge checks the trial balance before it says tied out", () => {
