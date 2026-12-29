@@ -129,7 +129,8 @@ class RollforwardEngineTests(unittest.TestCase):
                 "scoped": True,
                 "status": "COMPLETE",
                 "conclusion": "Cash agreed.",
-                "procedures": [{"id": "C-1", "ref": "420.1", "active": True, "status": "Tested", "evidenceRef": "EV-BANK"}],
+                "procedures": [{"id": "C-1", "ref": "420.1", "active": True, "status": "Tested", "evidenceRef": "EV-BANK", "schedule": "420.30", "risk": "Cash is missing"},
+                               {"id": "C-0", "ref": "420.0", "active": False, "status": "N/A", "replaced": True, "naReason": "Replaced"}],
                 "leadSheet": {
                     "ref": "420",
                     "name": "Cash",
@@ -312,6 +313,8 @@ class RollforwardEngineTests(unittest.TestCase):
 
         # Procedures reset to Pending with no evidenceRef
         cash_proc = sec_by_code["420"]["procedures"][0]
+        self.assertEqual(len(sec_by_code["420"]["procedures"]), 1, "a replaced procedure stays in the year it was replaced")
+        self.assertEqual((cash_proc["schedule"], cash_proc["risk"]), ("420.30", "Cash is missing"))
         self.assertEqual(cash_proc["status"], "Pending")
         self.assertEqual(cash_proc["evidenceRef"], "")
 

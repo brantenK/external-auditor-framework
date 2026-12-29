@@ -925,6 +925,7 @@ export const MCP_TOOLS = [
         rationale: { type: "string" },
         dormantTemplate: { type: "boolean" },
         documentedZeroScope: { type: "boolean" },
+        standardProcedures: { type: "boolean", description: "Add the catalogue's procedures the section doesn't have yet. Work already done, reworded or added by the auditor is kept" },
         expectedRev: { type: "string" },
         actor: { type: "string" },
         agentRunId: { type: "string" },
@@ -1790,7 +1791,7 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
       const hasSectionCoverageUpdate = [
         "code", "name", "mode", "scoped", "linkedTo", "assertions", "procedures",
         "leadSheet", "accounts", "leadSheetConclusion", "notes", "scopeNote", "vouching",
-        "rationale", "dormantTemplate", "documentedZeroScope", "status", "conclusion",
+        "rationale", "dormantTemplate", "documentedZeroScope", "status", "conclusion", "standardProcedures",
       ].some((k) => args[k] !== undefined);
       if (!hasScheduleUpdate && !hasSectionCoverageUpdate) {
         throw new Error("Provide scheduleRef/payload or section coverage fields (assertions, procedures, leadSheet, etc.).");
@@ -1906,6 +1907,13 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
         ...(args.status ? { status: args.status } : {}),
         updatedAt: nowIso,
       };
+      let procedureChanges = null;
+      if (args.standardProcedures === true) {
+        const { catalog } = await loadAreaBridge();
+        const { procedures, added, replaced } = catalog.updateProcedures(sections[idx], eng);
+        sections[idx].procedures = procedures;
+        procedureChanges = { added, replaced };
+      }
       const outcome = await handleCommand(
         paths,
         meta.id,
@@ -1926,6 +1934,7 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
         scheduleRef: args.scheduleRef || null,
         calculatorResult: calcResult,
         ...(vouchingResults ? { vouching: vouchingResults } : {}),
+        ...(procedureChanges ? { standardProcedures: procedureChanges } : {}),
       };
       summary = hasScheduleUpdate
         ? `Updated schedule ${args.areaId}/${args.scheduleRef}`

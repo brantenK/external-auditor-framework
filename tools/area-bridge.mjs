@@ -451,7 +451,7 @@ export function buildExportContext(engagement, sectionCode) {
     }
     schedules[key] = {
       ref: schema.casewareRef, internationalRef: schema.internationalRef, title: schema.title, prompt: schema.prompt,
-      isaRefs: schema.isaRefs, requiredDocuments: schema.requiredDocuments, fields: schema.fields, result,
+      isaRefs: catalog.standardsForEngagement(schema.isaRefs, eng), requiredDocuments: schema.requiredDocuments, fields: schema.fields, result,
     };
   }
 
@@ -465,7 +465,7 @@ export function buildExportContext(engagement, sectionCode) {
   return JSON.parse(JSON.stringify({
     title: source?.title || source?.name || "",
     internationalRef: source?.internationalRef || "",
-    isaRefs: source?.isaRefs || [],
+    isaRefs: catalog.standardsForEngagement(source?.isaRefs || [], eng),
     aliases: [section?.code, section?.areaId, ...[area, lead].filter(Boolean)
       .flatMap((item) => [item.areaId, item.key, item.casewareRef, item.internationalRef])].filter(Boolean),
     schedules,

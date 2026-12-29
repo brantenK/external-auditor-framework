@@ -1223,6 +1223,24 @@ async function verbSection(ctx) {
     return { ...outcome, ...report, lines };
   }
 
+  if (action === "procedures") {
+    const { catalog } = await loadAreaBridge();
+    const code = stringFlag(ctx.flags, "code");
+    if (code && !sections.some((section) => text(section.code) === code)) throw new CliError(EXIT.validation, `No section ${code} in this engagement.`);
+    const changed = [];
+    const next = sections.map((section) => {
+      if ((code && text(section.code) !== code) || section.scoped === false) return section;
+      const { procedures, added, replaced } = catalog.updateProcedures(section, engagement);
+      if (!added.length && !replaced.length) return section;
+      changed.push({ code: section.code, name: section.name, added: added.length, replaced: replaced.length });
+      return { ...section, procedures, updatedAt: formatStamp() };
+    });
+    const lines = changed.map((row) => `${row.code} ${row.name}: ${row.added} added, ${row.replaced} older one${row.replaced === 1 ? "" : "s"} replaced`);
+    if (!changed.length) return { ok: true, sections: [], lines: ["Every section already has the standard procedures."] };
+    const outcome = mutate(ctx, entry, { changes: { sections: next }, summary: "Added the standard procedures for the sections", _engagement: engagement });
+    return { ...outcome, sections: changed, lines };
+  }
+
   if (action === "add") {
     const code = requiredFlag(ctx.flags, "code");
     const name = requiredFlag(ctx.flags, "name");

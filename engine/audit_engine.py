@@ -3530,11 +3530,11 @@ def _roll_forward_sections(
             ))
         new_procs = []
         for proc in prior.get("procedures") or []:
-            if not isinstance(proc, dict):
+            if not isinstance(proc, dict) or proc.get("replaced") is True:
                 continue
             cleaned_proc = _roll_forward_fields(proc, (
                 "id", "ref", "name", "title", "procedure", "description", "instruction", "prompt",
-                "assertionId", "assertionLabel", "text", "custom", "workbook", "active",
+                "assertionId", "assertionLabel", "text", "schedule", "risk", "custom", "workbook", "active",
             ))
             cleaned_proc["status"] = "Pending"
             cleaned_proc["evidenceRef"] = ""

@@ -172,6 +172,27 @@ class CompletePaperTests(unittest.TestCase):
                 self.assertGreaterEqual(ws.column_dimensions[cell.column_letter].width, 14)
         self.assertEqual(self.beside(book["700 Sales analysis"], "Difference"), "30000")
 
+    def test_months_run_from_the_start_of_the_financial_year(self) -> None:
+        self.assertEqual(wps._months_for("2026-12-31")[0], "January")
+        self.assertEqual(wps._months_for("2027-02-28")[0], "March")
+        self.assertEqual(wps._months_for("2026/06/30")[0], "July")
+        self.assertEqual(wps._months_for("")[0], "March")
+        self.assertEqual(set(wps._months_for("2026-06-30")), set(wps._MONTHS))
+
+    def test_a_procedure_names_the_risk_and_links_to_its_schedule(self) -> None:
+        eng = engagement()
+        eng["sections"][0]["procedures"] += [
+            {"ref": "S1", "text": "Agree the ageing.", "status": "Planned", "schedule": "750.AGE", "risk": "Creditors are left out"},
+            {"ref": "S2", "text": "Test cut-off.", "status": "Planned", "schedule": "750.60"},
+        ]
+        main = self.export(eng).worksheets[0]
+        linked, unlinked = self.row(main, "S1"), self.row(main, "S2")
+        self.assertIn("Risk: Creditors are left out", linked[1])
+        self.assertEqual((linked[6], unlinked[6]), ("750.AGE", "750.60"))
+        cells = {cell.value: cell.hyperlink for row in main.iter_rows() for cell in row if cell.column == 7}
+        self.assertEqual(cells["750.AGE"].location, "'750.AGE'!A1")
+        self.assertIsNone(cells["750.60"])
+
     # --- sign-offs ---
 
     def test_sign_offs_are_blank_until_recorded(self) -> None:
