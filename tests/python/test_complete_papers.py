@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import sys
 import tempfile
 import types
@@ -118,6 +119,29 @@ class CompletePaperTests(unittest.TestCase):
         cell = next(cell for row in ws.iter_rows() for cell in row if cell.value == label)
         merged = next((area for area in ws.merged_cells.ranges if cell.coordinate in area), None)
         return str(ws.cell(cell.row, (merged.max_col if merged else cell.column) + 1).value or "")
+
+    # --- occurrence testing ---
+
+    def test_the_occurrence_items_say_what_the_screen_says(self) -> None:
+        cases = json.loads((REPO_ROOT / "tests" / "fixtures" / "occurrence-cases.json").read_text(encoding="utf-8"))
+        found = [{"id": item["row"]["id"], "marks": "".join({True: "y", False: "n", None: "-"}[item["marks"][mark]] for mark, _ in wps.OCCURRENCE_MARKS),
+                  "gap": item["gap"], "open": item["open"], "proven": item["proven"], "queries": item["queries"]}
+                 for item in wps.occurrence_items(cases["lead"], cases["yearEnd"], cases["taxRate"])]
+        self.assertEqual(found, cases["expected"])
+
+    def test_the_occurrence_sheet_sets_the_ledger_beside_the_invoice(self) -> None:
+        cases = json.loads((REPO_ROOT / "tests" / "fixtures" / "occurrence-cases.json").read_text(encoding="utf-8"))
+        eng = engagement(yearEnd=cases["yearEnd"])
+        eng["sections"][0]["leadSheet"] = cases["lead"]
+        papers = {"workingPapers": [{"ref": "750.40", "key": "occurrence", "name": "Occurrence testing"}, {"ref": "750.40-A", "key": "schedules", "name": "Invoices by class"}],
+                  "taxRate": cases["taxRate"]}
+        book = self.export(eng, context=papers)
+        self.assertIn("Occurrence testing", book.sheetnames)
+        ws = book["Occurrence testing"]
+        said = self.text(ws)
+        for words in ("Kopanong Park", "KIP-3", "The invoice is 300.00 less than the ledger.", "EXC-0001", "Bank charges", "A provision, supported by the attorney's letter.",
+                      "The expenses tested happened and belong to the client."):
+            self.assertIn(words, said)
 
     # --- schedules ---
 

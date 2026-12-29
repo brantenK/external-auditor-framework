@@ -425,7 +425,7 @@ def export_working_paper_xlsx(
     taken = {"legends", "ledger tie-out", "misstatements"}
     main_sheet = _sheet_name(f"WP {code}", taken)
     for paper in papers:
-        paper.sheet = _sheet_name(paper.ref, taken)
+        paper.sheet = _sheet_name(paper.sheet_title or paper.ref, taken)
     paper_sheets = {ref.casefold(): paper.sheet for paper in papers for ref in (paper.ref, paper.other_ref) if ref}
 
     wb = Workbook()

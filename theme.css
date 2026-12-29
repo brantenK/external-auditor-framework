@@ -173,6 +173,19 @@ html:root {
   & .progress-track { height: 3px; } & .nav-tab { transition: none; } & .wp750-scrollhint { font-size: 13px; } & :has(> .field > #gcPeriod) > .field + .field, & .field:has(> [id*="onfirmedBy"]) { margin-top: 10px; }
   & :is(.input, .select-input:not(.switcher-select), .textarea, .wp750-input):disabled, & :is(.input, .textarea, .wp750-input)[readonly] { border-color: transparent !important; background-color: transparent !important; transition: none; color: var(--ink); opacity: 1; padding-left: 0; resize: none; -webkit-text-fill-color: currentColor; } & .select-input:not(.switcher-select):disabled { appearance: none; background-image: none; }
 
+  /* Occurrence testing: the ledger on the left page, the invoice on the right */
+  & .occ > p { max-width: 82ch; margin: 6px 0 10px; } & .occ-facts { width: auto; min-width: 520px; } & .occ-facts td.num { padding-left: 26px; }
+  & .occ-table { font-size: 13.5px; } & .occ-table :is(td, th) { min-width: 0 !important; padding: 4px 6px; vertical-align: top; } & .occ-table small { display: block; font-size: 12.5px; color: var(--text-muted); font-weight: 400; }
+  & .occ-table td:nth-child(2), & .occ-table .occ-doc { white-space: nowrap; } & .occ-table .occ-doc { border-left: 1px solid var(--spine); padding-left: 10px; }
+  & .occ-table .occ-ref { font-size: 12.5px; overflow-wrap: anywhere; } & .occ-table .occ-mark { width: 22px; padding-inline: 2px; text-align: center; }
+  & .occ-table .occ-class > * { padding-top: 12px; border-bottom: 1px solid var(--border-strong); text-align: left; font-weight: 600; } & .occ-table .occ-class > td.num { text-align: right; } & .occ-table .occ-class > td:last-child { font-weight: 400; color: var(--text-muted); }
+  & .occ-table .occ-item > td { border-bottom: 0; border-top: 1px solid var(--border); } & .occ-table .occ-note > td { border: 0; padding-top: 0; font-size: 13px; color: var(--text-muted); } & .occ-note span + span::before { content: " "; }
+  & .occ-query { color: var(--red); } & .occ-yes { color: var(--green); font-weight: 700; } & .occ-no { color: var(--red); font-weight: 700; } & .occ-blank { color: var(--text-muted); }
+  & .occ-number { min-width: 24px; padding: 0 3px; border: 1px solid var(--border-strong); background: var(--sheet); color: var(--ink); font: 600 13px/1.5 var(--font); cursor: pointer; } & .occ-number[aria-expanded="true"] { background: var(--ink); color: var(--sheet); }
+  & .occ-edit > td { padding: 6px 6px 14px; border: 0; } & .occ-edit fieldset { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 12px; margin: 0 0 10px; padding: 0; border: 0; } & .occ-edit legend { margin-bottom: 4px; font: 600 14px/1.3 var(--paper); } & .occ-edit .field { margin: 0; } & .occ-edit .field > span { font-size: 13px; }
+  & .occ-exception { display: flex; gap: 10px; align-items: end; margin-bottom: 8px; } & .occ-exception .field { flex: 0 1 420px; }
+  & .occ-key { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 2px 18px; margin: 8px 0 14px; padding: 0; list-style: none; font-size: 13px; }
+
   /* First open */
   & .welcome { max-width: 760px; margin: 34px 0 0; } & .welcome h1 { font: 600 34px/1.1 var(--paper); } & .welcome > p { color: var(--text); font: 400 17px/1.4 var(--paper); } & .welcome-steps { border-top-color: var(--ink); } & .welcome-steps li { padding: 9px 0; font: 400 15px/1.4 var(--paper); } & .welcome-steps li::before { color: var(--text); font-weight: 600; } & .welcome-steps span { color: var(--text); }
 

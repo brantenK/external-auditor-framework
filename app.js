@@ -825,6 +825,8 @@ let groupActorName = '';
     return n < 0 ? `<span class="neg">(${digits}<span class="hang">)</span></span>` : digits;
   }
 
+  const hasAmount = (value) => value !== "" && value != null && isFinite(Number(value));
+
   function moneyCell(value) {
     const n = Number(value);
     if (value === "" || value == null || !isFinite(n)) return value == null ? "" : esc(value);
@@ -1823,7 +1825,7 @@ let groupActorName = '';
   }, true);
 
   // A sealed file opens as it was signed: everything can be read, and nothing can be typed.
-  const READING_CONTROLS = "[data-wp-select], [data-wp-sheet], [data-wp-class], [data-lead], [data-go], [data-closeout-tab], #wpIndexSearch, #wpDetailExport, #btnExportWpXlsx, #btnRollForward, [data-review-action], summary";
+  const READING_CONTROLS = "[data-wp-select], [data-occ-open], [data-wp-sheet], [data-wp-class], [data-lead], [data-go], [data-closeout-tab], #wpIndexSearch, #wpDetailExport, #btnExportWpXlsx, #btnRollForward, [data-review-action], summary";
   function lockForReading(main) {
     main.querySelectorAll("input, select, textarea, button").forEach((el) => {
       if (el.matches(READING_CONTROLS)) return;
@@ -7378,7 +7380,7 @@ let groupActorName = '';
         disclosure: renderWpDisclosure,
         analytical: renderWpAnalytical,
         schedules: renderWpOccurrence,
-        occurrence: renderWpOccurrence,
+        occurrence: (def.workingPapers || []).some((sheet) => sheet.key === "schedules") ? renderWpOccurrenceTest : renderWpOccurrence,
         intercompany: renderWpIntercompany,
         completeness: renderWpCompleteness,
         cutoff: renderWpCutoff,
@@ -8352,6 +8354,146 @@ let groupActorName = '';
       ${cls ? wpScheduleHtml(eng, block, def, cls) : ""}`;
   }
 
+  // Occurrence testing on one sheet: the population, how the items were chosen, each ledger entry beside its invoice,
+  // the marks, what had to be asked, the exceptions and the conclusion.
+  let openOccurrenceItem = "";
+
+  const SAMPLE_METHODS = {
+    systematic_count: "every nth ledger entry", key_plus_residual: "every large entry, then every nth of the rest",
+    monetary_unit: "by value, so larger entries are more likely", random_seed: "at random, from a recorded starting number", full_population: "every entry",
+  };
+
+  function wpOccurrenceSelection(eng, code) {
+    return (eng.sampleDesigns || []).filter((design) => design && String(design.section || "").trim() === code).map((design) => {
+      const method = SAMPLE_METHODS[design.approvedMethod] || String(design.approvedMethod || "").replace(/_/g, " ");
+      const parts = [`${design.effectiveSize} of ${Number(design.populationCount).toLocaleString("en-US")} entries worth ${formatMoney2(design.eligibleTotal, eng)}, chosen ${method}`];
+      if (design.interval && design.approvedMethod !== "monetary_unit") parts.push(`starting at entry ${design.start} and then every ${design.interval}`);
+      if (design.seed) parts.push(`starting number ${design.seed}`);
+      if (design.keyItemThreshold) parts.push(`everything of ${formatMoney2(design.keyItemThreshold, eng)} or more is tested (${design.keyItemCount || 0})`);
+      if (design.excludedCount) parts.push(`${design.excludedCount} left out: ${design.exclusions || "no reason recorded"}`);
+      if (design.replacementReason) parts.push(`replaced an earlier choice: ${design.replacementReason}`);
+      return `${parts.join(", ")}.`;
+    });
+  }
+
+  function occurrenceItemsFor(eng, block) {
+    const cfg = vouchingCfg();
+    return wpTemplatesLib().occurrenceItems(block, { taxRate: taxRateFor(eng) / 100, verifiedTax: cfg.verifiedTax, yearEnd: eng.yearEnd || block.yearEnd });
+  }
+
+  function renderWpOccurrenceTest(container, eng, block, def) {
+    const items = occurrenceItemsFor(eng, block);
+    const marks = wpTemplatesLib().OCCURRENCE_MARKS;
+    const classes = block.classes || [];
+    const total = wpNum(block.totalCy);
+    const chosen = wpRound2(items.reduce((sum, item) => sum + wpNum(item.row.excl), 0));
+    const proven = items.filter((item) => item.proven);
+    const open = items.filter((item) => item.open);
+    const ids = new Set(items.flatMap((item) => [item.row.sampleId, item.row.id]).filter(Boolean));
+    const exceptions = (eng.exceptions || []).filter((ex) => ex && (ids.has(ex.sampleId) || ids.has(ex.sourceRef) || items.some((item) => item.exception === ex.id)));
+    const share = (part) => (total ? `${((part / total) * 100).toFixed(1)}%` : "");
+    const entries = classes.reduce((sum, cls) => sum + wpClassGlLines(eng, cls).length, 0);
+    const say = (value) => esc(value) || '<span class="occ-blank">not recorded</span>';
+    const mark = (value) => (value === true ? '<span class="occ-yes" title="Yes">&#10003;</span>' : value === false ? '<span class="occ-no" title="No">&#10007;</span>' : '<span class="occ-blank" title="Not recorded">&middot;</span>');
+    const editor = (item) => {
+      const { row, doc, work } = item;
+      const id = esc(row.id);
+      const field = (kind, key, label, value, extra = "") => `<label class="field"><span>${label}</span><input class="input" data-wp-${kind}="${key}" data-wp-row="${id}" value="${esc(value ?? "")}" ${extra} /></label>`;
+      return `<tr class="occ-edit"><td></td><td colspan="${8 + marks.length}">
+        <fieldset><legend>What the invoice says</legend>
+          ${field("doc", "date", "Date", doc.date, 'type="date"')}
+          ${field("doc", "invoiceNumber", "Invoice number", doc.invoiceNumber)}
+          ${field("doc", "supplier", "Supplier", doc.supplier)}
+          ${field("doc", "description", "What it is for", doc.description)}
+          ${field("doc", "excl", "Amount before VAT", doc.excl, 'inputmode="decimal"')}
+          ${field("doc", "vat", "VAT", doc.vat, 'inputmode="decimal"')}
+          ${field("doc", "evidenceRef", "Evidence", doc.evidenceRef, 'list="occEvidence"')}</fieldset>
+        <fieldset><legend>What was checked</legend>
+          ${field("work", "companyName", "Made out to the client", work.companyName, 'list="wp-yesno-list" placeholder="Yes or No"')}
+          ${field("work", "received", "What shows it was received", work.received, 'placeholder="e.g. Signed delivery note"')}
+          ${field("work", "approvedBy", "Who approved it at the client", work.approvedBy)}
+          ${field("work", "vatCorrect", "VAT", work.vatCorrect, 'list="occVat"')}
+          ${field("work", "casts", "Invoice adds up", work.casts, 'list="wp-cast-list"')}
+          ${field("work", "capital", "Capital in nature", work.capital, 'list="wp-yesno-list" placeholder="Yes or No"')}
+          ${field("work", "classification", "In the right account", work.classification, 'list="wp-class-list"')}</fieldset>
+        ${row.sampleId && (item.queries.length || item.exception) ? `<div class="occ-exception"><label class="field"><span>Exception, if it is an error</span><select class="select-input" data-occ-exception="${id}"><option value="">None</option>${(eng.exceptions || []).map((ex) => `<option value="${esc(ex.id)}" ${item.exception === ex.id ? "selected" : ""}>${esc(ex.id)} ${esc(String(ex.actual || "").slice(0, 60))}</option>`).join("")}</select></label><button type="button" class="btn btn-sm" data-sample-exception>Add an exception</button></div>` : ""}
+        ${item.queries.length ? `<label class="field occ-answer"><span>What the client said, and what you did about it</span><textarea class="textarea" rows="2" data-wp-work="answer" data-wp-row="${id}">${esc(work.answer || "")}</textarea></label>` : ""}
+      </td></tr>`;
+    };
+    let number = 0;
+    const body = classes.map((cls) => {
+      const own = items.filter((item) => item.cls === cls);
+      if (!own.length) return "";
+      const balance = wpClassTotals(block, cls);
+      const tested = own.reduce((sum, item) => sum + wpNum(item.row.excl), 0);
+      return `<tr class="occ-class"><th colspan="4" scope="colgroup">${esc(cls.class)}</th><td class="num">${wpMoney(tested)}</td><td colspan="${4 + marks.length}">${own.length} of ${wpClassGlLines(eng, cls).length} entries, ${balance.cy ? ((tested / balance.cy) * 100).toFixed(1) : "0.0"}% of ${wpMoney(balance.cy)}</td></tr>
+        ${own.map((item) => {
+          const { row, doc, work } = item;
+          number += 1;
+          const isOpen = openOccurrenceItem === row.id;
+          const notes = [...item.queries.map((text) => `<span class="${item.open ? "occ-query" : ""}">${esc(text)}</span>`),
+            item.answer ? `<span>Answer: ${esc(item.answer)}</span>` : "", item.exception ? `<span>Exception ${esc(item.exception)}</span>` : ""].filter(Boolean);
+          return `<tr class="occ-item ${isOpen ? "is-open" : ""}" data-occ-row="${esc(row.id)}">
+            <td><button type="button" class="occ-number" data-occ-open="${esc(row.id)}" aria-expanded="${isOpen}" aria-label="Item ${number}, ${esc(row.glRef || row.description)}. ${isOpen ? "Close" : "Fill in"}">${number}</button></td>
+            <td>${esc(row.date)}</td><td class="occ-ref">${esc(row.glRef)}</td><td>${esc(row.description)}</td><td class="num">${wpMoney(row.excl)}</td>
+            <td class="occ-doc">${say(doc.date)}</td><td>${doc.supplier || doc.invoiceNumber ? `${esc(doc.supplier)}<small>${esc(doc.invoiceNumber)}</small>` : say("")}</td>
+            <td class="num">${hasAmount(doc.excl) ? wpMoney(doc.excl) : ""}<small>${hasAmount(doc.vat) ? wpMoney(doc.vat) : ""}</small></td>
+            <td class="num ${item.gap ? "wp750-differs" : ""}">${item.gap === null ? "" : wpMoney(item.gap)}</td>
+            ${marks.map(([letter]) => `<td class="occ-mark">${mark(item.marks[letter])}</td>`).join("")}</tr>
+            ${notes.length || work.received || work.approvedBy ? `<tr class="occ-note"><td></td><td colspan="${8 + marks.length}">${[work.received ? `<span>Received: ${esc(work.received)}</span>` : "", work.approvedBy ? `<span>Approved by ${esc(work.approvedBy)}</span>` : "", ...notes].filter(Boolean).join(" ")}</td></tr>` : ""}
+            ${isOpen ? editor(item) : ""}`;
+        }).join("")}`;
+    }).join("");
+    const untested = classes.filter((cls) => !items.some((item) => item.cls === cls) && Math.abs(wpClassTotals(block, cls).cy) > 0.005);
+    const selection = wpOccurrenceSelection(eng, activeLeadSheet);
+    container.innerHTML = `
+      ${wpHeader(eng, block, def, null)}
+      <div class="card wp750-card occ">
+        <h2 class="card-title">Occurrence testing</h2>
+        <p class="card-sub">Did each expense in the ledger really happen, and does it belong to this client? Each entry chosen is agreed to an invoice that did not come from the ledger, and to something that shows the goods or services arrived.</p>
+        <table class="file-table occ-facts"><tbody>
+          <tr><th scope="row">Population</th><td>${entries ? `${entries.toLocaleString("en-US")} ledger entries` : "The ledger is not brought in yet"}</td><td class="num">${wpMoney(total)}</td><td></td></tr>
+          <tr><th scope="row">Items chosen</th><td>${items.length}</td><td class="num">${wpMoney(chosen)}</td><td class="num">${share(chosen)}</td></tr>
+          <tr><th scope="row">Shown to have happened</th><td>${proven.length} of ${items.length}</td><td class="num">${wpMoney(proven.reduce((sum, item) => sum + wpNum(item.row.excl), 0))}</td><td></td></tr>
+          ${open.length ? `<tr class="is-exceeded"><th scope="row">Queries without an answer</th><td>${open.length}</td><td class="num">${wpMoney(open.reduce((sum, item) => sum + wpNum(item.row.excl), 0))}</td><td></td></tr>` : ""}
+        </tbody></table>
+        <p><strong>How the items were chosen.</strong> ${selection.length ? selection.map(esc).join(" ") : "No sample is saved for this section."}</p>
+        ${items.length ? `<div class="table-scroll"><table class="wp750-table occ-table">
+          <thead><tr class="wp750-caption-row"><th></th><th colspan="4">General ledger</th><th colspan="3" class="occ-doc">Invoice</th><th></th><th colspan="${marks.length}">Checked</th></tr>
+            <tr><th>#</th><th>Date</th><th>Reference</th><th>Description</th><th class="num">Amount</th><th class="occ-doc">Date</th><th>Supplier and number</th><th class="num">Amount<small>VAT</small></th><th class="num">Difference</th>${marks.map(([letter, words]) => `<th class="occ-mark" title="${esc(words)}">${letter}</th>`).join("")}</tr></thead>
+          <tbody>${body}</tbody>
+          <tfoot><tr class="wp750-total"><td colspan="4">${items.length} item${items.length === 1 ? "" : "s"}</td><td class="num">${wpMoney(chosen)}</td><td colspan="2" class="occ-doc"></td><td class="num">${wpMoney(items.reduce((sum, item) => sum + wpNum(item.doc.excl), 0))}</td><td class="num">${wpMoney(items.reduce((sum, item) => sum + (item.gap || 0), 0))}</td><td colspan="${marks.length}"></td></tr></tfoot>
+        </table></div>
+        <ul class="occ-key">${marks.map(([letter, words]) => `<li><strong>${letter}</strong> ${esc(words)}</li>`).join("")}</ul>` : `<p class="wp750-empty">No items are chosen for this section yet. Choose a sample from the ledger under Data, and each entry is listed here beside its invoice. <button type="button" class="btn btn-sm" data-occ-sample>Go to samples</button></p>`}
+        ${untested.length ? `<p class="wp750-note">No item was chosen from ${untested.map((cls) => `${esc(cls.class)} (${wpMoney(wpClassTotals(block, cls).cy)})`).join(", ")}. Say in the conclusion which other work covers these.</p>` : ""}
+        ${exceptions.length ? `<h3 class="card-title">Exceptions</h3><table class="file-table"><thead><tr><th>Ref</th><th>What was expected</th><th>What was found</th><th class="num">Amount</th><th>Status</th></tr></thead><tbody>${exceptions.map((ex) => `<tr><td class="ref">${esc(ex.id)}</td><td>${esc(ex.expected)}</td><td>${esc(ex.actual)}</td><td class="num">${moneyCell(ex.variance)}</td><td>${esc(ex.status)}</td></tr>`).join("")}</tbody></table>` : ""}
+        <div class="wp750-conclusion"><h3 class="card-title">Conclusion on occurrence</h3>
+          <textarea class="wp750-textarea" data-wp-block-prop="occurrenceConclusion" rows="4" placeholder="Say whether the expenses tested happened and belong to the client, what the queries came to, and what covers the entries not chosen" aria-label="Conclusion on occurrence">${esc(block.occurrenceConclusion || "")}</textarea></div>
+        <datalist id="occEvidence">${(eng.evidence || []).map((item) => `<option value="${esc(item.ref)}">${esc(item.file || "")}</option>`).join("")}</datalist>
+        ${wpDatList("occVat", [...vouchingCfg().verifiedTax, "Exempt", "Zero-rated", "Supplier not registered"])}${wpDatList("wp-cast-list", vouchingCfg().casts)}${wpDatList("wp-yesno-list", vouchingCfg().yesNo)}${wpDatList("wp-class-list", vouchingCfg().classification)}
+      </div>`;
+    container.querySelectorAll("[data-occ-open]").forEach((button) => button.addEventListener("click", () => {
+      openOccurrenceItem = openOccurrenceItem === button.dataset.occOpen ? "" : button.dataset.occOpen;
+      renderMainContent();
+      document.querySelector(`[data-occ-open="${CSS.escape(button.dataset.occOpen)}"]`)?.focus();
+    }));
+    container.querySelectorAll("[data-sample-exception]").forEach((button) => button.addEventListener("click", openAddExceptionModal));
+    container.querySelectorAll("[data-occ-exception]").forEach((select) => select.addEventListener("change", () => {
+      const found = wpFindRow(block, select.dataset.occException);
+      if (!found) return;
+      const entry = occurrenceEntry(block, found.row);
+      entry.exceptionRef = select.value;
+      entry.result = select.value ? "Exception" : "";
+      if (!select.value) syncOccurrenceResult(eng, block, found.row);
+      const sec = leadSheetSection(eng, activeLeadSheet);
+      if (sec) sec.leadSheet = block;
+      markPending(eng, "sections");
+      saveState();
+      renderSoon();
+    }));
+    container.querySelector("[data-occ-sample]")?.addEventListener("click", () => document.querySelector('.nav-tab[data-group="data"]')?.click());
+  }
+
   function wpScheduleHtml(eng, block, def, cls) {
     const t = wpClassTotals(block, cls);
     const rows = cls.rows || [];
@@ -8728,7 +8870,7 @@ let groupActorName = '';
     container.innerHTML = `
       ${wpHeader(eng, block, def, null)}
       <div class="card wp750-card">
-        <h2 class="card-title">Classification findings carried from ${esc((def.workingPapers.find((w) => w.key === "schedules") || {}).ref || "")}</h2>
+        <h2 class="card-title">Classification findings carried from ${esc((def.workingPapers.find((w) => w.key === "occurrence" || w.key === "schedules") || {}).ref || "")}</h2>
         <div class="table-scroll"><table class="wp750-table">
           <thead><tr><th>Schedule</th><th>Date</th><th>Description</th><th class="num">Amount</th><th>Finding</th><th>Cleared?</th></tr></thead>
           <tbody>
@@ -9409,6 +9551,28 @@ let groupActorName = '';
     return null;
   }
 
+  function occurrenceEntry(block, row) {
+    if (!block.testingRows || (Array.isArray(block.testingRows) && !block.testingRows.length)) block.testingRows = {};
+    let entry = testingRow(block, row.sampleId);
+    if (!entry) {
+      entry = { sampleId: row.sampleId, section: activeLeadSheet, reference: row.glRef || "", amount: row.excl, doc: {}, result: "", evidenceRef: "", exceptionRef: "", notes: "" };
+      if (Array.isArray(block.testingRows)) block.testingRows.push(entry); else block.testingRows[row.sampleId] = entry;
+    }
+    return entry;
+  }
+
+  // The work page lists the same items with one result each. What is filled in beside the invoice is carried there, so
+  // nothing is typed twice. A result somebody chose there as an exception or other work is left alone.
+  function syncOccurrenceResult(eng, block, row) {
+    if (!row.sampleId || activeLeadSheetSheet !== "occurrence") return;
+    const item = occurrenceItemsFor(eng, block).find((one) => one.row === row);
+    if (!item) return;
+    const entry = occurrenceEntry(block, row);
+    entry.doc = { ...entry.doc, amount: row.doc?.excl ?? entry.doc?.amount ?? "", evidenceRef: row.doc?.evidenceRef || entry.doc?.evidenceRef || "" };
+    entry.evidenceRef = row.doc?.evidenceRef || entry.evidenceRef || "";
+    if (["", "Verified"].includes(entry.result || "")) entry.result = item.proven && entry.evidenceRef ? "Verified" : item.open || item.gap ? "" : entry.result || "";
+  }
+
   function wpBind(container, eng, block) {
     const commit = (mutate, rerender) => {
       mutate();
@@ -9460,6 +9624,7 @@ let groupActorName = '';
           if (["excl", "vat"].includes(field) && row.doc.excl !== "" && row.doc.vat !== "") {
             row.doc.incl = Math.round((wpNum(row.doc.excl) + wpNum(row.doc.vat)) * 100) / 100;
           }
+          syncOccurrenceResult(eng, block, row);
         });
         toast("Document captured on " + found.cls.ref + ".");
       });
@@ -9472,6 +9637,7 @@ let groupActorName = '';
         commit(() => {
           found.row.work = found.row.work || {};
           found.row.work[field] = input.value.trim();
+          syncOccurrenceResult(eng, block, found.row);
         });
       });
     });

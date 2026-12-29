@@ -1362,6 +1362,92 @@ const eafWpTemplates = (function () {
     };
   }
 
+  /* Occurrence testing: did each recorded expense really happen? engine/wp_schedules.py prints the same marks and queries. */
+  const OCCURRENCE_MARKS = [
+    ["a", "Invoice seen, with its number and supplier"],
+    ["b", "Amount agrees to the ledger"],
+    ["c", "Dated in the financial year"],
+    ["d", "Made out to the client"],
+    ["e", "Goods or services received"],
+    ["f", "Approved by the client"],
+    ["g", "VAT treated correctly"],
+  ];
+  const EXEMPT_VAT = /exempt|zero|n\/a|not registered/i;
+
+  function occurrenceYear(yearEnd) {
+    const end = new Date(`${String(yearEnd || "").slice(0, 10)}T00:00:00Z`);
+    if (Number.isNaN(end.getTime())) return null;
+    const start = new Date(end);
+    start.setUTCDate(start.getUTCDate() + 1);
+    start.setUTCFullYear(start.getUTCFullYear() - 1);
+    return [start.toISOString().slice(0, 10), end.toISOString().slice(0, 10)];
+  }
+
+  /** Every item chosen for testing, with its marks and what the auditor still has to ask about. */
+  function occurrenceItems(block, options = {}) {
+    const rate = options.taxRate == null ? 0 : Number(options.taxRate) || 0;
+    const verified = (options.verifiedTax || ["Tax shown", "No tax shown"]).map((word) => word.toLowerCase());
+    const year = occurrenceYear(options.yearEnd);
+    const tested = Array.isArray(block?.testingRows) ? Object.fromEntries(block.testingRows.map((row) => [row?.sampleId, row])) : block?.testingRows || {};
+    const items = [];
+    (block?.classes || []).forEach((cls) => (cls?.rows || []).forEach((row) => {
+      if (!row) return;
+      const other = (row.sampleId && tested[row.sampleId]) || {};
+      const has = (obj) => Object.values(obj || {}).some((value) => value !== "" && value != null);
+      if (row.origin !== "sample" && !has(row.doc) && !has(row.work)) return;
+      const doc = { ...(row.doc || {}) };
+      if ((doc.excl === "" || doc.excl == null) && hasRawValue(other.doc?.amount)) doc.excl = wpNum(other.doc.amount);
+      if (!doc.evidenceRef) doc.evidenceRef = other.evidenceRef || "";
+      items.push({ cls, row, doc, work: row.work || {}, exceptionRef: other.exceptionRef || "" });
+    }));
+    const key = (text) => String(text || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const days = (a, b) => Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86400000);
+    const said = (value) => String(value ?? "").trim();
+    items.forEach((item) => {
+      const { row, doc, work, cls } = item;
+      const seen = Boolean(said(doc.invoiceNumber) && said(doc.supplier));
+      const priced = hasRawValue(doc.excl);
+      const gap = priced ? round2(wpNum(doc.excl) - wpNum(row.excl)) : null;
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(said(doc.date)) ? said(doc.date) : "";
+      const answer = (value) => (!said(value) ? null : !/^no\b/i.test(said(value)));
+      const vat = said(work.vatCorrect).toLowerCase();
+      const vatDue = round2(wpNum(doc.excl) * rate);
+      item.gap = gap;
+      item.marks = {
+        a: seen ? true : null,
+        b: gap === null ? null : Math.abs(gap) <= 0.005,
+        c: date && year ? date >= year[0] && date <= year[1] : null,
+        d: answer(work.companyName),
+        e: answer(work.received),
+        f: answer(work.approvedBy),
+        g: vat ? verified.includes(vat) || EXEMPT_VAT.test(vat) : null,
+      };
+      const queries = [];
+      if (!seen && (said(work.received) || said(work.approvedBy) || said(work.answer))) queries.push("There is no invoice. Say what supports the entry instead.");
+      if (gap !== null && Math.abs(gap) > 0.005) queries.push(`The invoice is ${wpMoney(Math.abs(gap))} ${gap < 0 ? "less" : "more"} than the ledger.`);
+      if (item.marks.c === false) queries.push(`The invoice is dated ${date}, outside the financial year.`);
+      else if (date && /^\d{4}-\d{2}-\d{2}$/.test(said(row.date)) && Math.abs(days(date, said(row.date))) > 31) queries.push(`The invoice is dated ${Math.abs(days(date, said(row.date)))} days from the ledger entry.`);
+      if (rate && priced && hasRawValue(doc.vat)) {
+        if (!wpNum(doc.vat) && wpNum(doc.excl) && !EXEMPT_VAT.test(vat)) queries.push("The invoice shows no VAT. Find out why.");
+        else if (wpNum(doc.vat) && Math.abs(wpNum(doc.vat) - vatDue) > 0.02) queries.push(`VAT on the invoice is ${wpMoney(doc.vat)}, and ${Math.round(rate * 1000) / 10}% is ${wpMoney(vatDue)}.`);
+      }
+      const elsewhere = key(doc.supplier) && [...new Set(items.filter((o) => o.cls !== cls && key(o.doc.supplier) === key(doc.supplier)).map((o) => o.cls.class || o.cls.ref))];
+      if (elsewhere && elsewhere.length) queries.push(`${said(doc.supplier)} is also the supplier for ${elsewhere.join(" and ")}. Check that it sells both.`);
+      if (seen && items.some((o) => o !== item && key(o.doc.supplier) === key(doc.supplier) && key(o.doc.invoiceNumber) === key(doc.invoiceNumber))) queries.push("The same invoice supports another item.");
+      if (item.marks.d === false) queries.push("The invoice is not made out to the client.");
+      if (item.marks.e === false) queries.push("Nothing shows that the goods or services were received.");
+      if (item.marks.f === false) queries.push("The client did not approve the invoice.");
+      if (/^yes\b/i.test(said(work.capital))) queries.push("This may be an asset, not an expense.");
+      if (said(work.classification) && !/^yes\b/i.test(said(work.classification))) queries.push(`Classification: ${said(work.classification)}.`);
+      item.queries = queries;
+      item.answer = said(work.answer);
+      item.exception = said(item.exceptionRef);
+      item.open = queries.length > 0 && !item.answer && !item.exception;
+      item.proven = ["a", "b", "c", "d", "e"].every((mark) => item.marks[mark] === true) && !item.open;
+    });
+    return items;
+  }
+
   function renderTurnoverReconItems(block, ctx) {
     if (ctx && ctx.currencySymbol) _activeCurSym = wpCurSym(ctx);
     else if (block && block.currencySymbol) _activeCurSym = wpCurSym(block);
@@ -2377,6 +2463,8 @@ const eafWpTemplates = (function () {
     summarizeCutoffRows,
     renderTurnoverReconItems,
     summarizeTurnoverRecon,
+    OCCURRENCE_MARKS,
+    occurrenceItems,
     bindSequenceRows,
     bindCutoffRows,
     bindTurnoverReconItems,

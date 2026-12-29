@@ -59,8 +59,8 @@ const RELEASE_DIR = path.resolve(HERE, "..");
 // as the fallback for an account without a selected sample. Existing classes,
 // captured document fields and work-done checks are preserved.
 
-const MCP_DOC_FIELDS = ["date", "invoiceNumber", "supplier", "description", "excl", "vat", "incl"];
-const MCP_WORK_FIELDS = ["vatCorrect", "casts", "capital", "companyName", "classification"];
+const MCP_DOC_FIELDS = ["date", "invoiceNumber", "supplier", "description", "excl", "vat", "incl", "evidenceRef"];
+const MCP_WORK_FIELDS = ["vatCorrect", "casts", "capital", "companyName", "classification", "received", "approvedBy", "answer"];
 
 function mcpNum(value) {
   const n = Number(value);
@@ -926,7 +926,7 @@ export const MCP_TOOLS = [
         leadSheet: { type: "object" },
         vouching: {
           type: "array",
-          description: "750.40 substantive vouching entries. Each identifies a ledger line by rowId, sampleId or sourceRow and records doc { date, invoiceNumber, supplier, description, excl, vat, incl } and/or work { vatCorrect, casts, capital, companyName, classification }. Expense classes are derived from the lead sheet accounts first when missing.",
+          description: "750.40 substantive vouching entries. Each identifies a ledger line by rowId, sampleId or sourceRow and records doc { date, invoiceNumber, supplier, description, excl, vat, incl, evidenceRef } and/or work { vatCorrect, casts, capital, companyName, classification, received (what shows the goods or services were received), approvedBy, answer (what the client said to a query on the item) }. Expense classes are derived from the lead sheet accounts first when missing.",
           items: { type: "object" },
         },
         accounts: { type: "array", items: { type: "object" } },

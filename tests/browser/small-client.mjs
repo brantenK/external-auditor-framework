@@ -40,13 +40,14 @@ export function screens(ui, app) {
     await page.click("#roleSwitchForm [type=submit]");
     await page.waitForFunction(() => document.getElementById("modalBackdrop").classList.contains("hidden"));
   };
-  const start = async (name, country = "") => {
+  const start = async (name, country = "", yearEnd = "2026-12-31") => {
     await page.goto(app.url);
     await page.click("#btnWelcomeNew");
     await page.fill("#ncName", name);
     if (country) await page.selectOption("#ncCountry", country);
     else await page.selectOption("#ncCurrency", "ZAR");
-    await page.fill("#ncYe", "2026-12-31");
+    await page.fill("#ncYe", yearEnd);
+    await page.fill("#ncFy", yearEnd.slice(0, 4));
     await page.click("#mCreateAndFolder");
     await toast(/is ready/);
   };

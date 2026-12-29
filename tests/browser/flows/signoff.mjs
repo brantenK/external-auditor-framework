@@ -1,20 +1,14 @@
 // One small client from an empty app to a sealed file and next year's draft, using only the screens.
 import { openBrowser, startApp } from "../harness.mjs";
 import { GL, PDF, TB, file, screens } from "../small-client.mjs";
+import { wholeFile } from "../whole-file.mjs";
 
 export default async function signoff() {
   const app = await startApp();
   const ui = await openBrowser("signoff");
   const { page, step, shot, time, expect } = ui;
   const { nav, hub, text, toast, quiet, saved, role, start, bringIn } = screens(ui, app);
-  // Fields can be redrawn while the form is filled in, so find each one again.
-  const each = async (sel, fn) => { for (let i = 0, n = await page.locator(sel).count(); i < n; i += 1) await fn(page.locator(sel).nth(i)); };
-  const left = async () => {
-    await nav("review"); await hub("review");
-    await page.waitForSelector(".signoff-steps");
-    await page.waitForTimeout(400);
-    return page.$$eval(".gap li", (els) => els.map((el) => el.textContent.replace(/\s+/g, " ").trim()));
-  };
+  const { each, left, plan, complete, checks, sign, recordChecks } = wholeFile(ui, app);
   try {
     await step("start a small client", () => start("Protea Advisory Ltd"));
     await step("home for a new client", () => shot("home for a new client full", { fullPage: true }));
@@ -79,23 +73,7 @@ export default async function signoff() {
       await toast(/chosen for/);
       await page.waitForFunction(() => !document.getElementById("replacedGl"));
     });
-    await step("plan the audit", async () => {
-      await nav("workpapers");
-      await page.click('[data-wp-select="planning"]');
-      await each("[data-ac-status]", (el) => el.selectOption("Done"));
-      await each("[data-ac-note]", (el) => el.fill("Engagement letter of 5 January 2026"));
-      for (const [id, value] of [["profEngagementType", "Statutory audit"], ["profMandate", "Companies Act"], ["profTeam", "Sipho prepares, Lerato reviews, Thandi signs"], ["profTimetable", "January to March 2027"], ["profApproval", "Client documents"]]) await page.fill(`#${id}`, value);
-      await page.selectOption("#profContinuance", { index: 1 });
-      await page.selectOption("#indConfirmed", { label: "Independent — no threats" });
-      await page.fill("#indSafeguards", "Declarations signed by all three team members");
-      await page.click("#btnAddRisk");
-      const risk = (field) => page.locator(`[data-risk="0"][data-risk-field="${field}"]`);
-      await risk("section").selectOption("700");
-      await risk("description").fill("Revenue recorded before the work is done");
-      await risk("response").fill("Agree every invoice to signed timesheets");
-      await saved();
-      await shot("planning filled full", { fullPage: true });
-    });
+    await step("plan the audit", () => plan());
     let papers = [];
     await step("finish the work on every paper", async () => {
       papers = await page.$$eval(".wp-index-section", (els) => els.map((el) => el.dataset.wpSelect));
@@ -132,35 +110,8 @@ export default async function signoff() {
       await saved();
       if (await row.locator("[data-proc-status]").inputValue() !== "Tested") throw new Error("Adding the evidence did not finish the procedure.");
     });
-    await step("complete the audit", async () => {
-      await nav("review"); await hub("completion");
-      await each("[data-rep-status]", (el) => el.selectOption("Obtained"));
-      await each("[data-rep-ref]", (el) => el.fill("Representation letter, 1 March 2027"));
-      await page.fill("#afsAdjustedTbTotal", "110000"); await page.fill("#afsStatementTotal", "110000"); await page.fill("#afsNotesTotal", "110000");
-      await page.check("#afsComparativesAgreed"); await page.check("#afsCashFlowAgreed");
-      await page.selectOption("#faConclusion", "Consistent with audit evidence");
-      await page.selectOption("#gcConclusion", "No material uncertainty");
-      await page.fill("#gcPeriod", "2028-03-31"); await page.fill("#gcEvidence", "Client documents");
-      await page.fill("#repAfsDate", "2027-03-01");
-      await each("[data-afs]", (el) => el.check());
-      await page.selectOption("#repOpinion", "Unmodified");
-      await page.fill("#repOpinionBasis", "Sufficient evidence, no material misstatement");
-      await page.fill("#repOpinionBy", "Thandi Partner"); await page.fill("#repOpinionDate", "2027-03-05");
-      await saved();
-      await shot("completion filled full", { fullPage: true });
-    });
-    await step("check totals and names", async () => {
-      await left();
-      await time("check totals and names", async () => { await page.click("#btnRunChecks"); await toast(/Both checks passed/); });
-    });
-    const sign = async (action) => {
-      await page.click(`[data-review-action="${action}"]`);
-      await page.fill("#reviewReference", "Read the whole file");
-      if (!await page.inputValue("#reviewApprovalSource")) await page.fill("#reviewApprovalSource", `Signed memo of ${new Date().toISOString().slice(0, 10)}`);
-      await page.click("#reviewForm [type=submit]");
-      await page.waitForFunction(() => document.getElementById("modalBackdrop").classList.contains("hidden"), null, { timeout: 30000 })
-        .catch(async () => { throw new Error(await text("#modalCard")); });
-    };
+    await step("complete the audit", () => complete(110000));
+    await step("check totals and names", checks);
     await step("an approval dated in the future is refused", async () => {
       const allowed = expect(/422.*\/command/);
       await page.click('[data-review-action="prepared"]');
@@ -175,19 +126,7 @@ export default async function signoff() {
       allowed();
     });
     await step("submit for review", () => sign("prepared"));
-    await step("record every review check", async () => {
-      await role("reviewer", "Lerato Reviewer");
-      const ids = await page.$$eval('[data-review-action="check"]', (els) => els.map((el) => el.dataset.reviewItem));
-      for (const id of ids) {
-        await page.click(`[data-review-action="check"][data-review-item="${id}"]`);
-        const outcome = await page.$$eval("#reviewResult option", (els) => (els.some((el) => el.value === "N/A") ? "N/A" : "Passed"));
-        await page.selectOption("#reviewResult", outcome);
-        await page.fill("#reviewReference", outcome === "N/A" ? "Not linked to CaseWare" : "Looked at the working papers");
-        await page.click("#reviewForm [type=submit]");
-        await page.waitForFunction(() => document.getElementById("modalBackdrop").classList.contains("hidden"), null, { timeout: 20000 })
-          .catch(async () => { throw new Error(`${id} was not recorded: ${await text("#modalCard")}`); });
-      }
-    });
+    await step("record every review check", recordChecks);
     await step("home before sign-off", async () => { await nav("home"); await shot("home before sign-off full", { fullPage: true }); });
     await step("nothing is left to finish", async () => {
       const gaps = await left();
