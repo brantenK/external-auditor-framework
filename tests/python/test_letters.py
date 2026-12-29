@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import json
+from datetime import date
 from pathlib import Path
 import re
 import sys
@@ -177,6 +178,19 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(file_records.planning_open(engagement(planning__walkthroughs=[tested])), [])
         self.assertIn("revised approach", file_records.planning_open(engagement(planning__walkthroughs=[{**tested, "testResult": "Did not work as designed"}]))[0])
         self.assertEqual(file_records.planning_open(engagement(planning__walkthroughs=[{**row, "relianceDecision": "Substantive-only"}])), [])
+
+    def test_section_45_steps_are_asked_for_once_they_are_due(self) -> None:
+        def left(day: str, **more) -> str:
+            record = {"conclusion": "Matters recorded and decided", "by": "P Partner", "date": "2027-02-01", "basis": "Read the minutes", "items": [{**MATTER, **more}]}
+            return " ".join(file_records.completion_open(engagement(completion__reportableIrregularities=record), date.fromisoformat(day)))
+        self.assertEqual(left("2027-02-03"), "")
+        self.assertIn("written notice, due by 2027-02-04", left("2027-02-04"))
+        self.assertNotIn("second report", left("2027-02-04"))
+        sent = {"noticeDate": "2027-02-02"}
+        self.assertEqual(left("2027-03-02", **sent), "")
+        for wanted in ("second report, due by 2027-03-03", "outcome for the second report"):
+            self.assertIn(wanted, left("2027-03-03", **sent))
+        self.assertEqual(left("2027-04-01", **sent, secondReportDate="2027-03-01", outcome="stopped"), "")
 
     def test_unknown_choices_and_shapes_are_refused(self) -> None:
         bad = [("completion", {"controlDeficiencies": [{"significance": "Huge"}]}), ("completion", {"otherInformation": []}), ("completion", {"reportableIrregularities": {"items": [{"decision": "Maybe"}]}}),

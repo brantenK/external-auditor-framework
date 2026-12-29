@@ -5,12 +5,13 @@ This checks that the records are complete enough to close the file. It never dec
 """
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 try:
-    from .standards import RI_DECISIONS, RI_OUTCOMES, is_south_africa, parse_day, ri_records
+    from .standards import RI_DECISIONS, RI_OUTCOMES, is_south_africa, parse_day, ri_deadlines, ri_records
 except ImportError:  # pragma: no cover - direct engine-dir import
-    from standards import RI_DECISIONS, RI_OUTCOMES, is_south_africa, parse_day, ri_records
+    from standards import RI_DECISIONS, RI_OUTCOMES, is_south_africa, parse_day, ri_deadlines, ri_records
 
 SIGNIFICANCE = ("Undecided", "Significant", "Other", "Not a deficiency")
 REPORT_TYPES = ("None", "Type 1", "Type 2")
@@ -112,7 +113,7 @@ def planning_open(eng: dict) -> list[str]:
     return found
 
 
-def completion_open(eng: dict) -> list[str]:
+def completion_open(eng: dict, today: date | None = None) -> list[str]:
     completion, found = eng.get("completion") or {}, []
     for number, row in enumerate(_rows(completion, "controlDeficiencies"), start=1):
         label = _name(row, str(number))
@@ -129,11 +130,11 @@ def completion_open(eng: dict) -> list[str]:
                                  | ({"details": "what was found and how it was settled"} if result.startswith("Inconsistency") else {})):
             found.append(f"Other information: record {', '.join(missing)}")
     if is_south_africa(eng):
-        found += _irregularities_open(eng)
+        found += _irregularities_open(eng, today or date.today())
     return found
 
 
-def _irregularities_open(eng: dict) -> list[str]:
+def _irregularities_open(eng: dict, today: date) -> list[str]:
     record, items = ri_records(eng)
     found = []
     missing = _missing(record, {"conclusion": "the auditor's conclusion", "by": "name", "date": "date", "basis": "reasons"})
@@ -149,6 +150,11 @@ def _irregularities_open(eng: dict) -> list[str]:
         missing = _missing(row, {"basis": "reasons", "decidedBy": "who decided", "decidedAt": "date decided"})
         if decision == "Reportable":
             missing += _missing(row, {"firstReportDate": "date of the first report"})
+            due = ri_deadlines(row)  # A later step stays pending until its last day.
+            if due["notice"] and today >= due["notice"]:
+                missing += _missing(row, {"noticeDate": f"date of the written notice, due by {due['notice'].isoformat()}"})
+            if due["second"] and today >= due["second"]:
+                missing += _missing(row, {"secondReportDate": f"date of the second report, due by {due['second'].isoformat()}", "outcome": "outcome for the second report"})
         if missing:
             found.append(f"Possible reportable irregularity {label}: record {', '.join(missing)}")
     return found
