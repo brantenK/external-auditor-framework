@@ -2338,6 +2338,50 @@ def _verify_review_clear_evidence(child: Path, eng: dict, command: dict) -> dict
     return extra
 
 
+def _day(value) -> str:
+    """The date at the start of a recorded value, or nothing when it isn't one."""
+    text = str(value or "").strip()[:10]
+    try:
+        return dt_date.fromisoformat(text).isoformat() if len(text) == 10 else ""
+    except ValueError:
+        return ""
+
+
+def paper_date_conflicts(eng: dict, signed_on: str) -> list[str]:
+    """Papers dated after the day they are signed, or with a typed review date before their own preparation."""
+    found = []
+    for section in eng.get("sections") or []:
+        if not isinstance(section, dict):
+            continue
+        code = str(section.get("code") or "Section").strip()
+        lead = section.get("leadSheet") if isinstance(section.get("leadSheet"), dict) else {}
+        blocks = [(code, section), (code, lead)]
+        for holder in (section, lead):
+            schedules = holder.get("schedules")
+            blocks += [(f"{code} {ref}", block) for ref, block in schedules.items()] if isinstance(schedules, dict) else []
+        for label, block in blocks:
+            if not isinstance(block, dict):
+                continue
+            done = max(_day(block.get("preparedAt")), _day(block.get("performedAt")))
+            if not done:
+                continue
+            if done > signed_on:
+                found.append(f"{label} is dated {done}")
+            for key, stage in (("firstReviewAt", "first"), ("finalReviewAt", "final")):
+                reviewed = _day(block.get(key))
+                if reviewed and reviewed < done:
+                    found.append(f"{label} is dated {done}, after its {stage} review on {reviewed}")
+    return list(dict.fromkeys(found))
+
+
+def require_paper_dates(eng: dict, signed_on: str) -> None:
+    conflicts = paper_date_conflicts(eng, signed_on)
+    if conflicts:
+        more = f"; and {len(conflicts) - 8} more" if len(conflicts) > 8 else ""
+        raise ValueError(f"A paper can't be signed on {signed_on}, before the date it was prepared. "
+                         f"Correct the dates first: {'; '.join(conflicts[:8])}{more}.")
+
+
 def apply_review(child: Path, eng: dict, command: dict, role: str, approval_source: str, principal=None) -> dict:
     ensure_writable(child)
     _reject_auto_report_issued(command)
@@ -2429,6 +2473,7 @@ def apply_review(child: Path, eng: dict, command: dict, role: str, approval_sour
             raise ValueError("Confirm and sync engagement materiality first.")
         if not eng.get("sections"):
             raise ValueError("Sync at least one configured audit section before submitting for review.")
+        require_paper_dates(eng, _day(recorded["date"]))
         review["prepared"] = recorded
         review.pop("reviewed", None)
         review.pop("final", None)
@@ -2445,6 +2490,7 @@ def apply_review(child: Path, eng: dict, command: dict, role: str, approval_sour
         if requested_by and prep.get("requestedBy") and requested_by.casefold() == prep.get("requestedBy").casefold():
             raise ApprovalRequiredError(f"{action.title()} sign-off must be recorded by a different person than the preparer.")
         require_clear(child, eng, review, checklist)
+        require_paper_dates(eng, _day(recorded["date"]))
         if action == "final":
             rev_rec = review.get("reviewed", {})
             if rev_rec.get("role") != "reviewer":

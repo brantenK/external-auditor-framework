@@ -352,6 +352,38 @@ class ExportKeepsReviewTests(unittest.TestCase):
         path.write_bytes(path.read_bytes() + b"edited")
         self.assertNotEqual(self.read()["revision"], before)
 
+    def date_paper(self, **dates) -> None:
+        sections = self.read()["sections"]
+        section = next(row for row in sections if row["code"] == "750")
+        section.setdefault("leadSheet", {}).setdefault("schedules", {})["FC.20"] = {
+            "ref": "FC.20", "preparedBy": "Lindiwe Prep", "rows": [{"facility": "Term loan", "principal": 1000}], **dates}
+        ae.apply_app_update(self.child, self.read(), {"id": f"CMD-date-{'-'.join(dates.values())}", "changes": {"sections": sections}})
+
+    def test_a_paper_dated_after_today_cannot_be_signed(self) -> None:
+        self.date_paper(preparedAt="2999-01-19")
+        with self.assertRaisesRegex(ValueError, r"750 FC\.20 is dated 2999-01-19"):
+            self.sign()
+        self.assertFalse((self.read().get("review") or {}).get("prepared"))
+        self.date_paper(preparedAt="2026-01-19")
+        self.sign()
+        self.assertTrue(self.read()["review"]["reviewed"])
+
+    def test_a_typed_review_date_before_the_preparation_date_cannot_be_signed(self) -> None:
+        self.date_paper(preparedAt="2026-01-19", firstReviewAt="2026-01-10")
+        with self.assertRaisesRegex(ValueError, "after its first review on 2026-01-10"):
+            self.sign()
+
+    def test_a_file_signed_earlier_keeps_its_review_and_the_paper_is_flagged(self) -> None:
+        self.date_paper(preparedAt="2999-01-19")
+        with mock.patch.object(ae, "require_paper_dates"):
+            self.sign()
+        eng = self.read()
+        self.assertTrue(eng["review"]["reviewed"])
+        self.assertFalse(eng["reviewStale"])
+        book = load_workbook(ae.export_wp(self.folder, "750")["path"])
+        self.assertRegex(CompletePaperTests.text(book["FC.20"]), "before this paper was prepared on 2999-01-19")
+        self.assertNotIn("before this paper was prepared", CompletePaperTests.text(book.worksheets[0]))
+
     def test_the_lead_sheet_is_compared_with_the_import(self) -> None:
         ws = load_workbook(ae.export_wp(self.folder, "750")["path"]).worksheets[0]
         rows = {row[0].value: [cell.value for cell in row] for row in ws.iter_rows()}

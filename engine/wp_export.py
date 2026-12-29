@@ -170,6 +170,17 @@ def _signoffs(eng: dict) -> tuple[dict[str, str], list[str]]:
     return current, lapsed
 
 
+def _dated_before(eng: dict, signed: dict[str, str], *done: Any) -> list[str]:
+    """A line for each standing review dated before the work it covers, as older files can hold."""
+    days = [day for day in map(short_date, done) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day)]
+    if not days:
+        return []
+    review = eng.get("review") or {}
+    return [f"{label} is dated {day}, before this paper was prepared on {max(days)}. Check the dates."
+            for stage, label in _STAGES[1:] if stage in signed
+            for day in [short_date(review[stage].get("date"))] if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) and day < max(days)]
+
+
 # --- Ticks for procedures ----------------------------------------------------------
 
 _PROCEDURE_TICKS = (
@@ -397,6 +408,7 @@ def export_working_paper_xlsx(
     client_name = "" if template_mode else str(eng.get("clientName") or "").strip()
     year_end = "" if template_mode else str(lead.get("yearEnd") or eng.get("yearEnd") or "").strip()
     signed, lapsed = ({}, []) if template_mode else _signoffs(eng)
+    section_warnings = lapsed + _dated_before(eng, signed, *(holder.get(key) for holder in (lead, section) for key in ("preparedAt", "performedAt")))
     own_preparer = "" if template_mode else (person(lead.get("preparedBy"), lead.get("preparedAt"))
                                              or person(section.get("preparedBy"), section.get("preparedAt")) or plain(eng.get("preparedBy")))
     prepared = own_preparer or signed.get("prepared", "")
@@ -423,7 +435,7 @@ def export_working_paper_xlsx(
     sheet.title(banner, f"Working paper {ref_text} — {section_name}")
     sheet.pairs(header(ref_text, prepared, performed), across=3)
     sheet.pairs([("Materiality", _materiality_note(eng, template_mode=template_mode))])
-    for text in lapsed:
+    for text in section_warnings:
         sheet.note(text, warn=True)
 
     # 1. Objective
@@ -658,11 +670,11 @@ def export_working_paper_xlsx(
         for mark in names:
             used.update(mark.tick.split())
         render(wb, paper, header(" / ".join(filter(None, (paper.ref, paper.other_ref))), paper.prepared or prepared, paper.performed or performed),
-               banner, main_sheet, build_exceptions, lapsed)
+               banner, main_sheet, build_exceptions, lapsed + _dated_before(eng, signed, *paper.dated) if any(paper.dated) else section_warnings)
     if ledger_rows:
-        _ledger_sheet(wb, ledger_rows, header(f"{code} ledger tie-out", prepared, performed), banner, main_sheet, lapsed)
+        _ledger_sheet(wb, ledger_rows, header(f"{code} ledger tie-out", prepared, performed), banner, main_sheet, section_warnings)
     if has_summary:
-        _misstatement_sheet(wb, eng, summary, header(f"{code} misstatements", prepared, performed), banner, main_sheet, lapsed)
+        _misstatement_sheet(wb, eng, summary, header(f"{code} misstatements", prepared, performed), banner, main_sheet, section_warnings)
     _build_legends_sheet(wb, firm_name=eff_firm, used=used)
 
     out = Path(out_path)

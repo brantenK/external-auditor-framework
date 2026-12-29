@@ -50,6 +50,7 @@ class Paper:
     needs_conclusion: bool = True
     prepared: str = ""
     performed: str = ""
+    dated: tuple = ()
     evidence: str = ""
     exceptions: list = field(default_factory=list)
     items: set = field(default_factory=set)
@@ -374,6 +375,7 @@ def catalogue_paper(key: str, schedule: dict, info: dict) -> Paper:
         notes=plain(schedule.get("notes")), conclusion=plain(schedule.get("conclusion")), evidence=plain(schedule.get("evidenceRef")),
         prepared=person(schedule.get("preparedBy"), schedule.get("preparedAt")),
         performed=person(schedule.get("performedBy"), schedule.get("performedAt")),
+        dated=(schedule.get("preparedAt"), schedule.get("performedAt")),
     )
     if not paper.prepared and recorded(schedule.get("updatedBy")):
         paper.details.append(("Last updated by", person(schedule.get("updatedBy"), schedule.get("updatedAt"))))

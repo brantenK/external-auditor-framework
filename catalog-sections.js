@@ -2308,7 +2308,7 @@
           "Year-end bank reconciliations & statements",
           "Post-YE bank statements & petty cash count sheets"
         ],
-        "prompt": "Obtain bank confirmations independently, reperform reconciliations and inspect subsequent clearing. Record petty cash count evidence separately.",
+        "prompt": "Obtain bank confirmations independently, reperform reconciliations and inspect subsequent clearing. Enter deposits in transit as a plus and outstanding payments as a minus. Record petty cash count evidence separately.",
         "fields": [
           "Account",
           "Confirmation",
@@ -2320,7 +2320,7 @@
           "Clearing date"
         ],
         "formulaRules": [
-          "Adjusted balance = Statement + Outstanding deposits - Outstanding payments",
+          "Adjusted balance = Statement + Outstanding items (deposits in transit as a plus, outstanding payments as a minus)",
           "Difference = Adjusted balance - GL",
           "Evidence rule: zero Difference does not auto-clear Outstanding items; each item requires Clearing date / subsequent bank proof"
         ],
@@ -2614,11 +2614,12 @@
           "Disposals",
           "Impairment",
           "Closing value",
+          "TB",
           "TB difference"
         ],
         "formulaRules": [
           "Closing value = Opening cost + Additions - Disposals - Impairment",
-          "TB difference = Closing value - TB balance"
+          "TB difference = Closing value - TB"
         ],
         "negativeTestRule": "Enter Closing value differing from TB balance or omit Certificate/Impairment support; assert TB difference remains visibly open."
       },
@@ -4543,6 +4544,7 @@
           "Rate",
           "Day basis",
           "Expected",
+          "Ledger interest",
           "GL difference"
         ],
         "formulaRules": [
@@ -5594,6 +5596,7 @@
           "Age",
           "Condition",
           "Unit cost",
+          "Quantity",
           "Selling price",
           "Completion costs",
           "Selling costs",
@@ -6439,6 +6442,8 @@
         ],
         "prompt": "Reconcile movements, check in-use dates and recalculate amortisation independently.",
         "fields": [
+          "Asset",
+          "Licence agreement",
           "Opening",
           "Additions",
           "Available for use",
