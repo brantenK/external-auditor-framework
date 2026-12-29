@@ -14,7 +14,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import readline from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 
@@ -256,10 +256,13 @@ if (await probePort(port)) {
 }
 
 if (!dataPresent) mkdirSync(dataRoot, { recursive: true });
+if (configPresent && dataSource === "your previous copy") {
+  // The command line and connected agents read the folder from here, so they must find the same clients.
+  writeJson(configPath, { ...(readJson(configPath) || { schema: 1, app: "external-auditor-framework", port }), dataRoot });
+}
 if (!configPresent) {
-  const relativeRoot = dataRoot.toLowerCase().startsWith(installDir.toLowerCase())
-    ? dataRoot.slice(installDir.length).replace(/^[\\/]/, "") || "."
-    : dataRoot;
+  const inside = relative(installDir, dataRoot);
+  const relativeRoot = inside.startsWith("..") || isAbsolute(inside) ? dataRoot : inside || ".";
   writeJson(configPath, {
     schema: 1,
     app: "external-auditor-framework",
