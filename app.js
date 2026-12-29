@@ -2979,9 +2979,16 @@ let groupActorName = '';
 
   function bindTbCoverage(eng) {
     document.getElementById("btnUpdateLeadSheets")?.addEventListener("click", () => {
-      const filled = CAT.fillLeadSheets(eng, { now: nowLocal(), idSuffix: Date.now().toString(36).slice(-4), replaceBalances: eng.replacedSourceEffects?.leadSheets || [] });
+      const named = eng.replacedSourceEffects?.leadSheets || [];
+      // How a client's balance is split over lead sheets is the auditor's call, so those are left for them.
+      const codes = named.flatMap((item) => item.accounts.map(wpNormalizeAccountKey));
+      const split = codes.filter((code, i) => codes.indexOf(code) !== i);
+      const whole = named.map((item) => ({ ...item, accounts: item.accounts.filter((code) => !split.includes(wpNormalizeAccountKey(code))) }));
+      const filled = CAT.fillLeadSheets(eng, { now: nowLocal(), idSuffix: Date.now().toString(36).slice(-4), replaceBalances: whole });
+      if (split.length) toastProblem(`${[...new Set(split)].join(", ")} ${split.length === 1 ? "is" : "are"} on more than one lead sheet. Enter the new balance there yourself.`);
+      if (!filled.updated.length) return;
       eng.sections = filled.sections;
-      eng.replacedSourceEffects = { ...eng.replacedSourceEffects, leadSheets: [] };
+      eng.replacedSourceEffects = { ...eng.replacedSourceEffects, leadSheets: named.map((item) => ({ ...item, accounts: item.accounts.filter((code) => split.includes(wpNormalizeAccountKey(code))) })).filter((item) => item.accounts.length) };
       markPending(eng, "sections");
       const action = `Updated ${filled.updated.length} lead sheet balance(s) to the replaced trial balance`;
       appendHistoryEntry(eng, { actor: effectiveInitials("AUD"), phase: "02 - Planning & Materiality", section: "Trial balance coverage", action, summary: action, sources: [], evidenceStatus: "Attempted" });
