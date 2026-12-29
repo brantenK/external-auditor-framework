@@ -65,9 +65,11 @@ export async function startApp() {
   };
 }
 
-export async function openBrowser(name, { width = 1366, height = 768 } = {}) {
+/** `papers` is how working papers open: "form" for the flows that fill in the forms, "sheet" for the workbook. */
+export async function openBrowser(name, { width = 1366, height = 768, papers = "form" } = {}) {
   const browser = await chromium.launch({ channel: process.env.EAF_BROWSER_CHANNEL || "chrome", headless: true });
   const context = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce" });
+  await context.addInitScript((view) => { try { if (!localStorage.getItem("eaf_paper_view")) localStorage.setItem("eaf_paper_view", view); } catch { /* a blank page has no storage */ } }, papers);
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   const dir = path.join(OUT, name);
@@ -82,6 +84,12 @@ export async function openBrowser(name, { width = 1366, height = 768 } = {}) {
     if (msg.type() !== "error") return;
     const said = `${msg.text()} ${msg.location().url || ""}`;
     if (!expected.some((pattern) => pattern.test(said))) run.problems.push(`console: ${said}`);
+  });
+  // What the server said when it refused something, beside the bare status in the console.
+  page.on("response", async (res) => {
+    if (res.status() < 400 || !res.url().includes("/api/") || expected.some((pattern) => pattern.test(`${res.status()} ${res.url()}`))) return;
+    const said = await res.json().then((body) => body?.error?.message, () => "");
+    if (said) console.log(`${name}: ${res.status()} ${new URL(res.url()).pathname}: ${said}`);
   });
   let shots = 0;
   const shot = async (label, options = {}) => {

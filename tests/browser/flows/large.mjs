@@ -31,7 +31,7 @@ export default async function large() {
   const app = await startApp();
   const ui = await openBrowser("large");
   const { page, step, time } = ui;
-  const { nav, saved, start, bringIn } = screens(ui, app);
+  const { nav, saved, workbook, start, bringIn } = screens(ui, app);
   const within = async (label, limit, fn) => {
     await time(label, fn);
     if (ui.run.timings[label] > limit) throw new Error(`${label} took ${ui.run.timings[label]} ms.`);
@@ -54,6 +54,13 @@ export default async function large() {
     await step("type and save", () => within("save one change with a large ledger", 20000, async () => {
       await page.click('[data-wp-sheet="procedures"]');
       await page.locator('[data-proc-field="result"]').first().fill("Agreed to the invoice");
+      await saved();
+    }));
+    await step("open the workbook", () => within("open one paper as a workbook with a large ledger", 20000, async () => { await workbook("750"); }));
+    await step("type in the workbook", () => within("show and save one cell with a large ledger", 25000, async () => {
+      await page.locator(".wb-cell.is-typed").nth(2).click();
+      await page.keyboard.type("Typed with a large ledger");
+      await page.keyboard.press("Enter");
       await saved();
     }));
     await step("reload", () => within("reload the app with a large ledger", 20000, async () => {

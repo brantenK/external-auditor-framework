@@ -70,6 +70,7 @@ test("release build is self-contained and its bundled doctor and demo work", () 
       "docs/agent-setup.md",
       "docs/standards.md",
       "file-records.js",
+      "workbook.js",
       "engine/letters.py",
       "engine/docx_writer.py",
       "engine/file_papers.py",

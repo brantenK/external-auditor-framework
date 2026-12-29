@@ -241,6 +241,42 @@ class Link:
         self.sheet = sheet
 
 
+class Edit:
+    """A value the auditor types, and where it is kept.
+
+    ``path`` starts at ``section`` or ``lead`` and goes down by key. A dict in it picks the entry of a list that
+    has those values, so a typed value still lands on the right row after another row was added. ``raw`` is what
+    is kept when the cell shows it in other words. The exported file holds the value alone.
+    """
+
+    def __init__(self, value: Any, path: list, kind: str = "text", *, options: str = "", raw: Any = None):
+        self.value = value
+        self.path = path
+        self.kind = kind
+        self.options = options
+        self.raw = value if raw is None else raw
+
+
+def bare(value: Any) -> Any:
+    return value.value if isinstance(value, Edit) else value
+
+
+class EntryRow(list):
+    """An empty line at the end of a table to type the next entry on. Only the screen has it."""
+
+
+class Live:
+    """What the screen knows about a workbook beyond its cells: where to type, and which rows Excel doesn't get."""
+
+    def __init__(self):
+        self.edits: dict[str, dict[str, Edit]] = {}
+        self.spare: dict[str, set[int]] = {}
+        self.heads: dict[str, list[tuple[int, int, int]]] = {}
+        self.parts: dict[str, list[tuple[int, str]]] = {}
+        self.blank: set[str] = set()
+        self.keys: dict[str, str] = {}
+
+
 class PaperSheet:
     """Writes one paper from the top down."""
 
@@ -251,6 +287,8 @@ class PaperSheet:
         self.row = 1
         self.tick_words = getattr(ws.parent, "tick_words", None)  # Set when the paper says its ticks in words.
         self.labels = getattr(ws.parent, "word_labels", None) or {}
+        self.live: Live | None = getattr(ws.parent, "live", None)
+        self.spare = False  # Rows written now are for the screen alone.
         for idx, width in enumerate(widths, start=1):
             ws.column_dimensions[get_column_letter(idx)].width = width
         apply_print_setup(ws, landscape=True)
@@ -265,7 +303,21 @@ class PaperSheet:
         self.ws.row_dimensions[row].height = min(MAX_ROW_HEIGHT, max(minimum, lines * _LINE_POINTS + 6))
 
     def gap(self, rows: int = 1) -> None:
+        for row in range(self.row, self.row + rows):
+            self._note_spare(row)
         self.row += rows
+
+    def _note_spare(self, row: int) -> None:
+        if self.live is not None and self.spare:
+            self.live.spare.setdefault(self.ws.title, set()).add(row)
+
+    def _editable(self, cell, value: Any) -> Any:
+        """The value itself. Where the screen is being built, it also remembers what is typed in this cell."""
+        if not isinstance(value, Edit):
+            return value
+        if self.live is not None:
+            self.live.edits.setdefault(self.ws.title, {})[cell.coordinate] = value
+        return value.value
 
     def title(self, left: str, right: str) -> None:
         ws, row = self.ws, self.row
@@ -280,6 +332,7 @@ class PaperSheet:
         ws.cell(row, 1).alignment = Alignment(vertical="center", wrap_text=True)
         ws.cell(row, middle + 1).alignment = Alignment(horizontal="right", vertical="center", wrap_text=True)
         self._height(row, max(self._lines(left, 1, middle, 11), self._lines(right, middle + 1, self.cols)), 24)
+        self._note_spare(row)
         self.row += 1
 
     def banner(self, text: str) -> None:
@@ -290,6 +343,9 @@ class PaperSheet:
         ws.cell(row, 1).font = Font(name=FONT_NAME, bold=True, size=10, color=NAVY_HEX)
         ws.cell(row, 1).alignment = Alignment(vertical="center")
         ws.row_dimensions[row].height = 20
+        self._note_spare(row)
+        if self.live is not None:
+            self.live.parts.setdefault(ws.title, []).append((row, text))
         self.row += 1
 
     def _label_end(self, start: int, end: int) -> int:
@@ -313,6 +369,7 @@ class PaperSheet:
             ws.merge_cells(start_row=row, start_column=start, end_row=row, end_column=end)
         style_box(ws, row, start, end, fill=WHITE_FILL)
         cell = ws.cell(row, start)
+        value = self._editable(cell, value)
         if isinstance(value, Link):
             self._link(cell, value)
             value = value.text
@@ -344,10 +401,14 @@ class PaperSheet:
                     lines = max(lines, self._pair(self.row, label_col, self._label_end(label_col, end) + 1, end,
                                                   label if part == 0 else f"{label} (continued)", text))
                 self._height(self.row, lines)
+                self._note_spare(self.row)
                 self.row += 1
 
     def _pieces(self, value: Any, start: int, end: int) -> list:
         limit = int((MAX_ROW_HEIGHT - 6) / _LINE_POINTS) - 1
+        if isinstance(value, Edit):
+            first, *more = self._pieces(value.value, start, end)
+            return [Edit(first, value.path, value.kind, options=value.options, raw=value.raw), *more]
         if not isinstance(value, str) or self._lines(value, start, end) <= limit:
             return [value]
         pieces, current = [], ""
@@ -365,6 +426,7 @@ class PaperSheet:
         ws.cell(row, 1).font = Font(name=FONT_NAME, size=9, italic=not warn, bold=warn, color=RED_HEX if warn else "404040")
         ws.cell(row, 1).alignment = Alignment(vertical="center", wrap_text=True)
         self._height(row, self._lines(text, 1, self.cols, 9), 16)
+        self._note_spare(row)
         self.row += 1
 
     def _link(self, cell, link: Link) -> None:
@@ -394,7 +456,9 @@ class PaperSheet:
             cell.alignment = Alignment(horizontal="center", vertical="center")
             start = end + 1
         self.ws.row_dimensions[self.row].height = 19
+        self._note_spare(self.row)
         self.row += 1
+        self.grouped = self.row
 
     def table(self, columns: list[Column], rows: list[list], *, total: str = "", totals: dict | None = None) -> dict:
         """Write a table and return where it went: first and last data row, total row and column letters.
@@ -418,10 +482,14 @@ class PaperSheet:
                                        vertical="center", wrap_text=True, indent=0 if column.kind in {"text", "tick"} else 1)
             lines = max(lines, self._lines(label, start, end, 9))
         self._height(self.row, lines, 21)
+        self._note_spare(self.row)
         header_row = self.row
         self.row += 1
         first = self.row
         for values in rows:
+            if isinstance(values, EntryRow) and self.live is not None:
+                self.live.spare.setdefault(ws.title, set()).add(self.row)
+            self._note_spare(self.row)
             lines = 1
             for column, (start, end), value in zip(columns, spans, values):
                 lines = max(lines, self._cell(self.row, column, start, end, value, letters))
@@ -448,9 +516,13 @@ class PaperSheet:
                     if column.kind != "tick":
                         cell.font = font(True, 10)
             self._height(self.row, self._lines(total, *spans[0]), 20)
+            self._note_spare(self.row)
             result["total"] = self.row
             self.row += 1
         result["header"] = header_row
+        if self.live is not None:
+            top = header_row - 1 if getattr(self, "grouped", 0) == header_row else header_row
+            self.live.heads.setdefault(ws.title, []).append((top, header_row, self.row - 1))
         return result
 
     def _cell(self, row: int, column: Column, start: int, end: int, value: Any, letters: dict) -> int:
@@ -460,6 +532,7 @@ class PaperSheet:
         style_box(ws, row, start, end)
         cell = ws.cell(row, start)
         cell.font = font(False, 10)
+        value = self._editable(cell, value)
         numeric = column.kind in {"money", "count", "percent"}
         text = value
         if isinstance(value, Tick):

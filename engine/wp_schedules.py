@@ -18,9 +18,9 @@ except ImportError:
     from standards import year_start
 
 try:
-    from .wp_layout import Column, Formula, Link, PaperSheet, Tick, humanize, plain, short_date, to_float
+    from .wp_layout import Column, Edit, EntryRow, Formula, Link, PaperSheet, Tick, humanize, plain, short_date, to_float, bare
 except ImportError:  # pragma: no cover - direct engine-dir import
-    from wp_layout import Column, Formula, Link, PaperSheet, Tick, humanize, plain, short_date, to_float
+    from wp_layout import Column, Edit, EntryRow, Formula, Link, PaperSheet, Tick, humanize, plain, short_date, to_float, bare
 
 
 @dataclass
@@ -32,6 +32,7 @@ class Table:
     totals: dict = field(default_factory=dict)
     groups: list = field(default_factory=list)
     note: str = ""
+    spare: bool = False  # Nothing is recorded in it, so only the screen shows it.
 
 
 @dataclass
@@ -62,6 +63,9 @@ class Paper:
     items: set = field(default_factory=set)
     sheet: str = ""
     sheet_title: str = ""
+    key: str = ""  # The name the app's screens know it by.
+    blank: bool = False  # Nothing is recorded on it, so only the screen shows it.
+    typed: dict = field(default_factory=dict)  # Where the purpose, evidence, notes and conclusion are kept.
 
 
 # --- What belongs to a section ----------------------------------------------
@@ -83,6 +87,8 @@ def belongs(value: Any, aliases: set[str]) -> bool:
 
 
 def recorded(value: Any) -> bool:
+    if isinstance(value, Edit):
+        return recorded(value.raw)
     if isinstance(value, str):
         return bool(value.strip())
     if isinstance(value, dict):
@@ -150,10 +156,14 @@ def _slug(text: Any) -> str:
     return re.sub(r"[^a-z0-9]+", "_", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", str(text or "")).lower()).strip("_")
 
 
-def records_table(title: str, rows: list, labels: list[str] | None = None) -> Table | None:
+SPARE_LINES = 3  # Empty lines the screen offers under a table.
+
+
+def records_table(title: str, rows: list, labels: list[str] | None = None, path: list | None = None, live: bool = False) -> Table | None:
     """A table of recorded rows: the catalogue's columns first, then any other column that was filled in."""
-    records = [row if isinstance(row, dict) else {"Entry": row} for row in rows if recorded(row)]
-    if not records:
+    numbered = [(at, row if isinstance(row, dict) else {"Entry": row}) for at, row in enumerate(rows) if recorded(row)]
+    records = [row for _, row in numbered]
+    if not records and not (live and labels):
         return None
     columns: dict[str, str] = {_slug(label): str(label) for label in labels or []}
     extra = False
@@ -168,8 +178,8 @@ def records_table(title: str, rows: list, labels: list[str] | None = None) -> Ta
     out, money = [], set()
     for slug, label in columns.items():
         filled = [row[slug] for row in values if slug in row]
-        numbers = bool(filled) and all(not isinstance(v, (bool, dict, list)) and to_float(v, None) is not None for v in filled)
-        typed = numbers and all(isinstance(v, (int, float)) for v in filled)
+        numbers = (bool(filled) or not records) and all(not isinstance(v, (bool, dict, list)) and to_float(v, None) is not None for v in filled)
+        typed = bool(filled) and numbers and all(isinstance(v, (int, float)) for v in filled)
         if numbers and (typed or _AMOUNT_LABEL.search(label)) and not _NOT_AN_AMOUNT.search(label):
             money.add(slug)
             whole = _COUNTED.search(label) and all(float(to_float(v, 0.0)).is_integer() for v in filled)
@@ -177,13 +187,21 @@ def records_table(title: str, rows: list, labels: list[str] | None = None) -> Ta
         else:
             longest = max((len(plain(v)) for v in filled), default=0)
             out.append(Column(label, width=max(12, min(32, longest + 3))))
-    body = [[row.get(slug) for slug in columns] for row in values]
+    body: list = [[row.get(slug) for slug in columns] for row in values]
+    if path is not None:
+        kinds = [column.kind if column.kind in {"money", "count"} else "date" if re.search(r"\bdate\b", label, re.I) else "evidence" if re.search(r"\bevidence\b", label, re.I) else "text"
+                 for column, label in zip(out, columns.values())]
+        names = [{_slug(key): key for key in row} for row in records]
+        body = [[value if isinstance(value, (dict, list)) else Edit(value, [*path, at, name.get(slug, slug)], kind)
+                 for value, slug, kind in zip(line, columns, kinds)] for line, (at, _), name in zip(body, numbered, names)]
+        if live:
+            body += [EntryRow(Edit(None, [*path, len(rows) + extra_line, slug], kind) for slug, kind in zip(columns, kinds)) for extra_line in range(SPARE_LINES)]
     # A total row typed by the preparer would be counted twice, so none is added under it.
-    typed_total = any(_TYPED_TOTAL.match(plain(cell)) for row in body for cell in row[:2])
+    typed_total = any(_TYPED_TOTAL.match(plain(bare(cell))) for row in body for cell in row[:2])
     if out[0].kind != "text":  # The total row needs a label cell.
         out.insert(0, Column("Line", width=8))
-        body = [[str(number), *row] for number, row in enumerate(body, start=1)]
-    return Table(title, out, body, total="Total" if len(body) > 1 and any(column.total for column in out) and not typed_total else "")
+        body = [EntryRow(["", *row]) if isinstance(row, EntryRow) else [str(number), *row] for number, row in enumerate(body, start=1)]
+    return Table(title, out, body, total="Total" if len(records) > 1 and any(column.total for column in out) and not typed_total else "", spare=not records)
 
 
 def _pairs(source: dict, skip: set[str] | None = None, labels: dict | None = None) -> tuple[list, list[Table]]:
@@ -260,9 +278,11 @@ def _supporting_documents(row: dict, documents: list, splits: dict) -> set[int]:
     return held if any(abs(total - abs(ledger)) <= 0.005 for total in covered.values()) else set()
 
 
-def _testing_table(rows: Any) -> Table | None:
-    items = [row for row in (rows.values() if isinstance(rows, dict) else rows or []) if isinstance(row, dict) and recorded(row)]
-    if not items:
+def _testing_table(rows: Any, path: list | None = None, live: bool = False, *, chosen: bool = False) -> Table | None:
+    """``path`` is where the rows are kept. ``chosen`` rows come from a sample, so their ledger side isn't typed."""
+    numbered = [(at, row) for at, row in enumerate(rows.values() if isinstance(rows, dict) else rows or []) if isinstance(row, dict) and recorded(row)]
+    items = [row for _, row in numbered]
+    if not items and not (live and path is not None and not chosen):
         return None
     columns = [
         Column("Item", width=13), Column("Date", width=11), Column("Description", width=24), Column("Source ref", width=13),
@@ -273,9 +293,28 @@ def _testing_table(rows: Any) -> Table | None:
         Column("Exception", width=12), Column("Notes", width=22),
     ]
     splits = _split_use(items)
-    body = []
-    for number, row in enumerate(items, start=1):
-        documents = row.get("documents") if isinstance(row.get("documents"), list) and row["documents"] else [row.get("doc") or {}]
+    body: list = []
+
+    def line(own: list, doc: list, row: dict, values: list) -> list:
+        """The same cells, with where each is typed. Text that the paper puts together shows whole, and is typed on its own."""
+        kept = (*[("sampleId" if "sampleId" in row or not row else "id", own, "text"), ("date", own, "date"), ("description", own, "text"), ("sourceRef", own, "text"), ("ledgerAmount", own, "money")],
+                ("docType", doc, "docType"), ("docDate", doc, "date"), ("docNumber", doc, "text"), ("counterparty", doc, "text"), ("excl", doc, "money"), ("vat", doc, "money"),
+                ("incl", doc, "money"), ("evidenceRef", doc, "evidence"), None, ("workDone", own, "text"), ("result", own, "testResult"), ("exceptionRef", own, "exception"), ("notes", own, "text"))
+        out = []
+        for at, (value, spot) in enumerate(zip(values, kept)):
+            if spot is None or path is None or (chosen and at < 6):
+                out.append(value)
+                continue
+            name, base, kind = spot
+            choice = kind if kind in {"docType", "testResult"} else ""
+            raw = plain(row.get(name)) if name in {"workDone", "notes"} else value
+            out.append(Edit(value, [*base, name], "choice" if choice else kind, options=choice, raw="" if raw is None else raw))
+        return out
+
+    for number, (place, row) in enumerate(numbered, start=1):
+        own = [*path, row["_key"] if "_key" in row else place] if path is not None else []
+        many = isinstance(row.get("documents"), list) and bool(row["documents"])
+        documents = row["documents"] if many else [row.get("doc") or {}]
         ticked = _supporting_documents(row, documents, splits)
         for position, doc in enumerate(document if isinstance(document, dict) else {} for document in documents):
             kind = doc.get("docType") or row.get("docType") or ("Tax invoice" if doc.get("invoiceNumber") else "")
@@ -289,12 +328,12 @@ def _testing_table(rows: Any) -> Table | None:
                 remarks = [plain(row.get("notes")), *remarks, _leftover(row, {
                     "id", "sampleId", "glRef", "reference", "date", "description", "sourceRef", "sourceRow", "ledgerAmount", "amount",
                     "docStatus", "docType", "documents", "doc", "evidenceRef", "ticks", "workDone", "result", "exceptionRef", "notes",
-                    "section", "paper"})]
+                    "section", "paper", "_key"})]
                 status = plain(row.get("docStatus"))
                 if status and status.casefold() != "valid":
                     remarks.insert(0, f"Document status: {status}")
             work = [plain(row.get("workDone")), _checks(row.get("ticks"))] if position == 0 else ["Further document for the item above"]
-            body.append([
+            values = [
                 row.get("sampleId") or row.get("glRef") or row.get("reference") or row.get("id") or number if position == 0 else "",
                 *([row.get("date"), row.get("description"), row.get("sourceRef") or row.get("sourceRow"), ledger] if position == 0 else [""] * 3 + [None]),
                 kind, doc.get("docDate") or doc.get("date"), doc.get("docNumber") or doc.get("invoiceNumber"),
@@ -304,8 +343,14 @@ def _testing_table(rows: Any) -> Table | None:
                 Tick(document_tick(kind)) if supported else "", "; ".join(filter(None, work)),
                 row.get("result") if position == 0 else "", row.get("exceptionRef") if position == 0 else "",
                 "; ".join(filter(None, remarks)),
-            ])
-    return Table("ITEMS TESTED", columns, body, total="Total tested",
+            ]
+            paper = [*own, "documents", position] if many or not (chosen or recorded(row.get("doc"))) else [*own, "doc"]
+            body.append(line(own, paper, row, values) if position == 0 else [*values[:5], *line(own, paper, row, values)[5:13], *values[13:]])
+    if live and path is not None and not chosen:
+        for spare in range(SPARE_LINES):
+            own = [*path, len(rows or []) + spare]
+            body.append(EntryRow(line(own, [*own, "documents", 0], {}, [None] * 13 + ["", *[None] * 4])))
+    return Table("ITEMS TESTED", columns, body, total="Total tested" if items else "", spare=not items,
                  groups=[("LEDGER / SOURCE", 5), ("SUPPORTING DOCUMENT", 8), ("WORK DONE", 5)])
 
 
@@ -322,52 +367,79 @@ def _checks(ticks: Any) -> str:
 
 # --- Sequence, cut-off and turnover rows, used by catalogue schedules and by 700 ----
 
-def _sequence_tables(holder: dict, kinds=("invoice", "credit")) -> list[Table]:
+def _typed_rows(rows: list, path: list | None, names: tuple, kinds: tuple, live: bool, skip: tuple = ()) -> tuple[list, bool]:
+    """Recorded rows with where each cell is kept, and empty lines after them on the screen."""
+    kept = [(at, row) for at, row in enumerate(rows) if isinstance(row, dict) and recorded({key: value for key, value in row.items() if key not in skip})]
+
+    def cells(at: int, row: dict) -> list:
+        return [row.get(name) if path is None else Edit(row.get(name), [*path, at, name], kind if kind in _KINDS else "choice", options="" if kind in _KINDS else kind)
+                for name, kind in zip(names, kinds)]
+    body: list = [cells(at, row) for at, row in kept]
+    if live and path is not None:
+        body += [EntryRow(cells(len(rows) + spare, {})) for spare in range(SPARE_LINES)]
+    return body, bool(kept)
+
+
+_KINDS = {"text", "money", "count", "date", "evidence", "exception"}
+
+
+def _sequence_tables(holder: dict, kinds=("invoice", "credit"), path: list | None = None, live: bool = False) -> list[Table]:
     found = holder.get("sequenceFindings") if isinstance(holder.get("sequenceFindings"), dict) else {}
     tables = []
     for kind in kinds:
         word = "CREDIT NOTE" if kind == "credit" else "INVOICE"
-        rows = [row for row in found.get(kind) or [] if isinstance(row, dict)
-                and recorded({key: value for key, value in row.items() if key != "condition"})]
+        rows, filled = _typed_rows(found.get(kind) or [], [*path, "sequenceFindings", kind] if path is not None else None,
+                                   ("condition", "docNo", "date", "details", "explanation"), ("sequence", "text", "date", "text", "text"), live, ("condition",))
         if rows:
             tables.append(Table(f"{word} SEQUENCE FINDINGS", [
                 Column("Condition"), Column("Number"), Column("Date", width=12), Column("Details", width=30), Column("Explanation", width=36),
-            ], [[row.get(key) for key in ("condition", "docNo", "date", "details", "explanation")] for row in rows]))
+            ], rows, spare=not filled))
     return tables
 
 
-def _cutoff_tables(holder: dict, kinds=("invoice", "credit")) -> list[Table]:
+def _cutoff_tables(holder: dict, kinds=("invoice", "credit"), path: list | None = None, live: bool = False) -> list[Table]:
     saved = holder.get("cutoffRows") if isinstance(holder.get("cutoffRows"), dict) else {}
     tables = []
     for kind in kinds:
         word, other = ("CREDIT NOTES", ("Original invoice date", "origInvoiceDate")) if kind == "credit" else ("INVOICES", ("Delivery date", "deliveryDate"))
         for side in ("before", "after"):
             sides = saved.get(kind) if isinstance(saved.get(kind), dict) else {}
-            rows = [row for row in sides.get(side) or [] if isinstance(row, dict) and recorded(row)]
+            rows, filled = _typed_rows(sides.get(side) or [], [*path, "cutoffRows", kind, side] if path is not None else None,
+                                       ("docNo", "details", "docDate", "amount", other[1], "glDate", "correctPeriod", "comments"),
+                                       ("text", "text", "date", "money", "date", "date", "yn", "text"), live)
             if rows:
                 periods = {"Y": "Yes", "N": "NO", "": "Not concluded"}
+                for row in rows:
+                    if not isinstance(row, EntryRow):
+                        said = str(bare(row[6]) or "")
+                        words = periods.get(said, said)
+                        row[6] = Edit(words, row[6].path, "choice", options="yn", raw=said) if isinstance(row[6], Edit) else words
                 tables.append(Table(f"{word} {side.upper()} YEAR END", [
                     Column("Number"), Column("Details", width=28), Column("Document date", width=13), Column("Amount excl. tax", "money", total=True),
                     Column(other[0], width=13), Column("Ledger date", width=13), Column("Correct period", width=13), Column("Comments", width=30),
-                ], [[row.get("docNo"), row.get("details"), row.get("docDate"), row.get("amount"), row.get(other[1]), row.get("glDate"),
-                     periods.get(str(row.get("correctPeriod") or ""), row.get("correctPeriod")), row.get("comments")] for row in rows], total="Total"))
+                ], rows, total="Total" if filled else "", spare=not filled))
     return tables
 
 
-def _turnover_table(holder: dict) -> list[Table]:
-    rows = [row for row in holder.get("turnoverReconItems") or [] if isinstance(row, dict)
-            and recorded({key: value for key, value in row.items() if key != "treatment"})]
+def _turnover_table(holder: dict, path: list, live: bool = False) -> list[Table]:
+    held = holder.get("turnoverReconItems") or []
+    rows, filled = _typed_rows(held, [*path, "turnoverReconItems"], ("item", "amount", "treatment", "taxReconRef"),
+                               ("text", "money", "text", "text"), live, ("treatment",))
+    for row in rows:  # The reference has had other names.
+        if not isinstance(row, EntryRow):
+            source = held[row[3].path[-2]]
+            row[3] = Edit(source.get("taxReconRef") or source.get("it14sdRef") or source.get("evidenceRef"), row[3].path)
     if not rows:
         return []
     return [Table("RECONCILING ITEMS", [
         Column("Item", width=34), Column("Amount", "money", total=True), Column("Treatment", width=28), Column("Reference", width=20),
-    ], [[row.get("item"), row.get("amount"), row.get("treatment"), row.get("taxReconRef") or row.get("it14sdRef") or row.get("evidenceRef")]
-        for row in rows], total="Total reconciling items")]
+    ], rows, total="Total reconciling items" if filled else "", spare=not filled)]
 
 
 # --- Catalogue schedules --------------------------------------------------------
 
-def catalogue_paper(key: str, schedule: dict, info: dict) -> Paper:
+def catalogue_paper(key: str, schedule: dict, info: dict, live: bool = False) -> Paper:
+    path = ["schedule", key]
     result = info.get("result") if isinstance(info.get("result"), dict) else schedule.get("calculatorResult")
     result = result if isinstance(result, dict) else {}
     labels = info.get("fields") or [item.get("label") for item in schedule.get("fieldSchema") or [] if isinstance(item, dict)]
@@ -382,22 +454,21 @@ def catalogue_paper(key: str, schedule: dict, info: dict) -> Paper:
         notes=plain(schedule.get("notes")), conclusion=plain(schedule.get("conclusion")), evidence=plain(schedule.get("evidenceRef")),
         prepared=person(schedule.get("preparedBy"), schedule.get("preparedAt")),
         performed=person(schedule.get("performedBy"), schedule.get("performedAt")),
-        dated=(schedule.get("preparedAt"), schedule.get("performedAt")),
+        dated=(schedule.get("preparedAt"), schedule.get("performedAt")), key=key,
+        typed={name: Edit(schedule.get(kept), [*path, *(["fields"] if kept == "objective" else []), kept], kind)
+               for name, kept, kind in (("purpose", "objective", "text"), ("evidence", "evidenceRef", "evidence"), ("notes", "notes", "text"), ("conclusion", "conclusion", "text"))},
     )
     if not paper.prepared and recorded(schedule.get("updatedBy")):
         paper.details.append(("Last updated by", person(schedule.get("updatedBy"), schedule.get("updatedAt"))))
     for label, name in (("Audit risk", "auditRisk"), ("Assertions", "assertions")):
-        if recorded(schedule.get(name)):
-            paper.details.append((label, plain(schedule[name])))
+        paper.details.append((label, Edit(plain(schedule.get(name)), [*path, "fields", name])))
     names = {"populationN": "Population (N)", "sampleSizeN": "Sample size (n)", "keyItems": "Key items", "exclusions": "Exclusions",
              "residualMethod": "Residual method", "startSeed": "Start / seed", "interval": "Interval"}
     basis = schedule.get("sampleBasis") if isinstance(schedule.get("sampleBasis"), dict) else {}
-    for name, value in basis.items():
-        if recorded(value):
-            paper.details.append((f"Sample: {names.get(name, humanize(name))}", plain(value)))
+    for name in dict.fromkeys([*basis, *names]):
+        paper.details.append((f"Sample: {names.get(name, humanize(name))}", Edit(plain(basis.get(name)), [*path, "fields", f"sampleBasis.{name}"])))
 
-    rows = [row for row in schedule.get("rows") or [] if recorded(row)]
-    table = records_table("SCHEDULE", rows, [label for label in labels if label])
+    table = records_table("SCHEDULE", schedule.get("rows") or [], [label for label in labels if label], [*path, "rows"], live)
     if table:
         paper.tables.append(table)
     schema = {item.get("key"): item.get("label") for item in schedule.get("fieldSchema") or [] if isinstance(item, dict)}
@@ -407,9 +478,10 @@ def catalogue_paper(key: str, schedule: dict, info: dict) -> Paper:
         singles, tables = _pairs(source, labels=schema)
         paper.details += singles
         paper.tables += tables
-    tested = _testing_table(schedule.get("testingRows"))
+    held = schedule.get("testingRows")
+    tested = _testing_table(held, [*path, "testingRows"] if not isinstance(held, dict) else None, live)
     paper.tables += [tested] if tested else []
-    paper.tables += [*_sequence_tables(schedule), *_cutoff_tables(schedule), *_turnover_table(schedule)]
+    paper.tables += [*_sequence_tables(schedule, path=path), *_cutoff_tables(schedule, path=path), *_turnover_table(schedule, path)]
     open_items = plain(schedule.get("openItems"))
     if open_items:
         paper.findings.append(f"Open item: {open_items}")
@@ -434,6 +506,20 @@ _CHECK_LABELS = (("vatCorrect", "Tax treated correctly"), ("casts", "Invoice cas
                  ("companyName", "In name of company"), ("classification", "Classification correct"))
 
 
+_DOC_KINDS = (("date", "date"), ("invoiceNumber", "text"), ("supplier", "text"), ("description", "text"), ("excl", "money"), ("vat", "money"), ("incl", "money"))
+_WORK_KINDS = {"vatCorrect": "vat", "casts": "casts", "capital": "yesNo", "companyName": "yesNo", "classification": "classification", "period": "period"}
+
+
+def _vouched(cls: dict, row: dict):
+    """Makes a cell of one tested ledger entry: what it shows, and where the answer behind it is kept."""
+    def kept(value: Any, part: str, name: str, kind: str = "text") -> Any:
+        held = row.get(part) if isinstance(row.get(part), dict) else {}
+        path = ["lead", "classes", {"ref": cls.get("ref")}, "rows", {"id": row.get("id")}, part, name]
+        choice = kind if kind in _WORK_KINDS.values() else ""
+        return Edit(value, path, "choice" if choice else kind, options=choice, raw="" if held.get(name) is None else held.get(name)) if row.get("id") else value
+    return kept
+
+
 def vouching_papers(lead: dict, eng: dict, context: dict) -> list[Paper]:
     accounts = {str(row.get("code") or row.get("accountCode") or "").strip(): row for row in lead.get("accounts") or [] if isinstance(row, dict)}
     rate = to_float(context.get("taxRate"), None)
@@ -452,7 +538,9 @@ def vouching_papers(lead: dict, eng: dict, context: dict) -> list[Paper]:
         codes = [str(code).strip() for code in cls.get("accountCodes") or [cls.get("accountCode")] if str(code or "").strip()]
         own = [accounts[code] for code in codes if code in accounts]
         name = plain(cls.get("class") or cls.get("name"))
-        paper = Paper(ref=str(cls.get("ref") or "750.40"), name=f"Substantive vouching: {name}" if name else "Substantive vouching",
+        at = ["lead", "classes", {"ref": cls.get("ref")}]
+        paper = Paper(typed={"notes": Edit(cls.get("notes"), [*at, "notes"]), "conclusion": Edit(cls.get("conclusion"), [*at, "conclusion"])}, key="schedules", sheet_title=f"{cls.get('ref') or '750.40'} {name.split(' - ', 1)[-1]}",
+                      ref=str(cls.get("ref") or "750.40"), name=f"Substantive vouching: {name}" if name else "Substantive vouching",
                       purpose=plain(cls.get("procedure") or lead.get("procedure"))
                       or "Agree the selected ledger entries to supporting documents, and check tax, casts, nature, addressee and classification.",
                       items={str(row["sampleId"]) for row in worked if row.get("sampleId")}, status=plain(cls.get("status")), notes=plain(cls.get("notes")), conclusion=plain(cls.get("conclusion")))
@@ -493,12 +581,14 @@ def vouching_papers(lead: dict, eng: dict, context: dict) -> list[Paper]:
             wanted = round(amount * rate + 1e-9, 2) if rate and amount is not None else None
             recalculated = ("Does not apply" if amount is None or _EXEMPT_VAT.search(plain(work.get("vatCorrect"))) else "Not recorded" if tax is None or wanted is None
                             else "Agrees" if abs(tax - wanted) <= 0.02 else f"Differs by {abs(tax - wanted):,.2f}")
+            kept = _vouched(cls, row)
+            checks = [kept(value, "work", key, _WORK_KINDS[key]) for value, (key, _) in zip(checks, _CHECK_LABELS)]
             body.append([
                 row.get("sampleId") or row.get("id"), row.get("date"), row.get("glRef"), row.get("description"), row.get("excl"), row.get("vat"), row.get("incl"),
-                doc.get("date"), doc.get("invoiceNumber"), doc.get("supplier"), doc.get("description"), doc.get("excl"), doc.get("vat"), doc.get("incl"), own,
+                *(kept(doc.get(key), "doc", key, kind) for key, kind in _DOC_KINDS), kept(own, "doc", "portion", "money"),
                 Formula('=IF(COUNT({Ledger excl. tax},{Part for this entry})=2,ROUND({Ledger excl. tax}-{Part for this entry},2),"")'),
                 Tick(" ".join(ticks)) if ticks else "", *checks[:1], recalculated, *checks[1:],
-                "; ".join(filter(None, [plain(doc.get("evidenceRef") or work.get("evidenceRef") or row.get("evidenceRef")), rest, rest_work])),
+                kept("; ".join(filter(None, [plain(doc.get("evidenceRef") or work.get("evidenceRef") or row.get("evidenceRef")), rest, rest_work])), "doc", "evidenceRef", "evidence"),
             ])
         if body:
             note = f"{supported} of {len(body)} items agree to a supporting document."
@@ -700,7 +790,8 @@ def occurrence_papers(lead: dict, eng: dict, context: dict, section: dict | None
     conclusion = plain(lead.get("occurrenceConclusion"))
     fields = lead.get("fields") if isinstance(lead.get("fields"), dict) else {}
     cover = {key[10:]: plain(value) for key, value in fields.items() if key.startswith("occ.cover.") and recorded(value)}
-    if not items and not conclusion and not cover:
+    live = bool(context.get("live"))
+    if not items and not conclusion and not cover and not live:
         return []
     balance = to_float(lead.get("totalCy"), None)
     if balance is None:
@@ -716,7 +807,8 @@ def occurrence_papers(lead: dict, eng: dict, context: dict, section: dict | None
     paper = Paper(ref=str(info.get("ref") or "750.40"), other_ref=str(info.get("internationalRef") or ""), name=str(info.get("name") or "Occurrence testing"),
                   purpose="Test that each expense chosen from the ledger really happened and belongs to this client, by agreeing it to an invoice that did not "
                           "come from the ledger and to something that shows the goods or services arrived.",
-                  conclusion=conclusion, sheet_title="Occurrence testing",
+                  conclusion=conclusion, key="occurrence", blank=not items and not conclusion and not cover,
+                  typed={"conclusion": Edit(lead.get("occurrenceConclusion"), ["lead", "occurrenceConclusion"])},
                   items={str(value) for item in items for value in (item["row"].get("sampleId"), item["row"].get("id"), item["exception"]) if value})
     outcomes = [(label, [item for item in items if item["result"] == key]) for key, label in OCCURRENCE_RESULTS]
     paper.result = "; ".join(f"{len(found)} {label[0].lower() + label[1:]}" for label, found in outcomes if found)
@@ -739,18 +831,27 @@ def occurrence_papers(lead: dict, eng: dict, context: dict, section: dict | None
         tests = occurrence_tests(item, rate, company, tax)
         said = {test: result for test, _, _, result in tests}
         outcome = labels[item["result"]] + (f" ({item['exception']})" if item["exception"] else "")
+        kept = _vouched(item["cls"], row)
         body.append([number, plain(item["cls"].get("class") or item["cls"].get("ref")), row.get("date"), row.get("glRef"), row.get("description"),
                      row.get("excl"), row.get("vat"), row.get("incl"),
-                     doc.get("date"), doc.get("invoiceNumber") or ("No invoice" if item["result"] == "none" else None), doc.get("supplier"), doc.get("description"),
-                     doc.get("excl"), doc.get("vat"), doc.get("incl"), document_share(doc),
+                     kept(doc.get("date"), "doc", "date", "date"), kept(doc.get("invoiceNumber") or ("No invoice" if item["result"] == "none" else None), "doc", "invoiceNumber"),
+                     *(kept(doc.get(name), "doc", name, kind) for name, kind in _DOC_KINDS[2:]), kept(document_share(doc), "doc", "portion", "money"),
                      Formula('=IF(COUNT({Ledger excl. tax},{Part for this entry})=2,ROUND({Part for this entry}-{Ledger excl. tax},2),"")') if item["result"] != "none" else Formula("=-{Ledger excl. tax}"),
-                     plain(item["work"].get("vatCorrect")) or said[f"{tax} treated correctly"], said[f"Recalculate {tax}"], said["Invoice casts"], said["Capital in nature"], said["In name of company"], said["Classification correct"],
-                     said["In this financial year"], plain(item["work"].get("received")) or said["Goods or services received"], plain(item["work"].get("approvedBy")) or said["Approved by the client"],
-                     doc.get("evidenceRef") or "Not recorded", outcome])
+                     kept(plain(item["work"].get("vatCorrect")) or said[f"{tax} treated correctly"], "work", "vatCorrect", "vat"), said[f"Recalculate {tax}"],
+                     *(kept(said[test], "work", name, _WORK_KINDS[name]) for test, name in (("Invoice casts", "casts"), ("Capital in nature", "capital"), ("In name of company", "companyName"),
+                                                                                             ("Classification correct", "classification"), ("In this financial year", "period"))),
+                     kept(plain(item["work"].get("received")) or said["Goods or services received"], "work", "received"),
+                     kept(plain(item["work"].get("approvedBy")) or said["Approved by the client"], "work", "approvedBy"),
+                     kept(doc.get("evidenceRef") or "Not recorded", "doc", "evidenceRef", "evidence"), outcome,
+                     "See the queries below" if item["queries"] else kept(item["answer"], "work", "answer")])
         for at, (test, file, document, result) in enumerate(tests):
             tested.append([number if not at else "", plain(row.get("glRef")) if not at else "", test, file or "-", document or "-", result])
         if item["queries"] or item["answer"]:
-            asked.append([number, "\n".join(item["queries"]) or "Nothing", item["answer"] or ("See the exception" if item["exception"] else "Not yet answered"), item["exception"] or "-"])
+            sample = row.get("sampleId")
+            asked.append([number, "\n".join(item["queries"]) or "Nothing", kept(item["answer"] or ("See the exception" if item["exception"] else "Not yet answered"), "work", "answer"),
+                          Edit(item["exception"] or "-", ["lead", "testingRows", str(sample), "exceptionRef"], "exception", raw=item["exception"]) if sample else item["exception"] or "-"])
+    if not items:
+        paper.tables = [Table("Items tested", [Column("What to do first")], [["No items are chosen yet. Choose a sample, and each entry chosen from the ledger is listed here to be tested."]], spare=True)]
     if body:
         money = {"kind": "money", "width": 13, "total": True}
         paper.tables.append(Table("Items tested", [
@@ -761,19 +862,19 @@ def occurrence_papers(lead: dict, eng: dict, context: dict, section: dict | None
             Column("Tax treated correctly", width=15), Column("Recalculate tax", width=15), Column("Invoice casts", width=14), Column("Capital in nature", width=14),
             Column("In name of company", width=15), Column("Classification correct", width=16),
             Column("In this financial year", width=16), Column("Goods or services received", width=26), Column("Approved by the client", width=20),
-            Column("Evidence", width=22), Column("Result", width=26)], body, total="Total",
-            groups=[("GENERAL LEDGER", 8), ("SUPPORTING DOCUMENT", 8), ("", 1), ("WORK DONE", 6), ("MORE WORK DONE", 5)]))
+            Column("Evidence", width=22), Column("Result", width=26), Column("Notes", width=26)], body, total="Total",
+            groups=[("GENERAL LEDGER", 8), ("SUPPORTING DOCUMENT", 8), ("", 1), ("WORK DONE", 6), ("MORE WORK DONE", 6)]))
         paper.tables.append(Table("What was tested on each item", [
             Column("No.", width=6), Column("Ledger ref", width=20), Column("Test", width=26, span=2), Column("What the ledger or the file says", width=60, span=4),
             Column("What the document says", width=60, span=4), Column("Result", width=60, span=16)], tested))
         paper.tables.append(Table("Queries and answers", [
             Column("No.", width=6), Column("What had to be asked", width=40, span=6), Column("What the client said, and what was done", width=50, span=8),
             Column("Exception", width=14, span=13)], asked) if asked else Table("Queries and answers", [Column("Result", span=8)], [["No item needed a query."]]))
-    left = [cls for cls in lead.get("classes") or [] if isinstance(cls, dict)
+    left = [cls for cls in (lead.get("classes") or [] if items or cover else []) if isinstance(cls, dict)
             and (cover.get(str(cls.get("ref"))) or id(cls) not in used and abs(to_float(cls.get("amountCy"), 0.0) or 0.0) > 0.005)]
     if left:
         paper.tables.append(Table("Accounts with no item chosen", [Column("Expense", width=30, span=5), Column("Current year", "money", total=True), Column("The work that covers it", width=60, span=22)],
-                                  [[plain(cls.get("class") or cls.get("ref")), cls.get("amountCy"), cover.get(str(cls.get("ref"))) or "Not recorded"] for cls in left], total="Total"))
+                                  [[plain(cls.get("class") or cls.get("ref")), cls.get("amountCy"), Edit(cover.get(str(cls.get("ref"))) or "Not recorded", ["lead", "fields", f"occ.cover.{cls.get('ref')}"], raw=cover.get(str(cls.get("ref"))) or "")] for cls in left], total="Total"))
     return [paper]
 
 
@@ -828,126 +929,162 @@ def _months_table(accounts: list[dict], eng: dict) -> Table | None:
                  *[Column(names[int(key[5:]) - 1], "money", width=11.5) for key in keys], Column("Months with an entry", "count", width=10)], rows)
 
 
+_LEAD = ["lead"]
+_FIELD = ["lead", "fields"]
+
+
 def _by_period(fields: _Fields, prefix: str, periods: tuple, names: tuple) -> list[list]:
-    rows = [[period, *(fields.get(f"{prefix}.{period}.{name}") for name in names)] for period in periods]
-    return rows if any(recorded(row[1:]) for row in rows) else []
+    return [[period, *(Edit(fields.get(f"{prefix}.{period}.{name}"), [*_FIELD, f"{prefix}.{period}.{name}"], "text" if name in {"note", "tick"} else "money") for name in names)]
+            for period in periods]
+
+
+def _ledger_totals(eng: dict) -> dict[str, tuple[float, int]]:
+    """What the imported ledger holds for each account, and in how many lines."""
+    held: dict[str, tuple[float, int]] = {}
+    for line in eng.get("glLines") or []:
+        if isinstance(line, dict):
+            code = str(line.get("accountCode") or "").strip()
+            total, count = held.get(code, (0.0, 0))
+            held[code] = (total + (to_float(line.get("debit"), 0.0) or 0.0) - (to_float(line.get("credit"), 0.0) or 0.0), count + 1)
+    return {code: (round(total, 2), count) for code, (total, count) in held.items()}
 
 
 def fixed_papers(code: str, lead: dict, eng: dict, context: dict) -> list[Paper]:
     """Work kept directly on the 700, 720 and 750 lead sheets rather than in a schedule."""
     listed = {str(item.get("key")): item for item in context.get("workingPapers") or [] if isinstance(item, dict)}
+    live = bool(context.get("live"))
     fields = _Fields(lead.get("fields"))
     months = _months_for(eng.get("yearEnd") or lead.get("yearEnd"))
     accounts = [row for row in lead.get("accounts") or [] if isinstance(row, dict)]
     papers: list[Paper] = []
 
     def paper(keys, fallback: str, purpose: str, tables: list, details: list | None = None, **extra) -> None:
-        tables = [table for table in tables if table]
-        if not tables and not details:
+        """A paper with nothing recorded is made for the screen alone, and only where the section has such a paper."""
+        tables = [table for table in tables if table and (live or not table.spare)]
+        details = [pair for pair in details or [] if live or recorded(pair[1])]
+        filled = any(not table.spare for table in tables) or any(recorded(pair[1]) for pair in details)
+        key = next((key for key in ([keys] if isinstance(keys, str) else keys) if key in listed), "")
+        if not filled and not (key and (tables or details)):
             return
-        info = next((listed[key] for key in ([keys] if isinstance(keys, str) else keys) if key in listed), {})
+        info = listed.get(key, {})
         papers.append(Paper(ref=str(info.get("ref") or f"{code} {fallback}"), other_ref=str(info.get("internationalRef") or ""),
-                            name=str(info.get("name") or fallback), purpose=purpose, tables=tables, details=details or [],
-                            needs_conclusion=False, **extra))
+                            name=str(info.get("name") or fallback), purpose=purpose, tables=tables, details=details,
+                            needs_conclusion=False, key=key, blank=not filled, **extra))
 
-    def account_rows(source: Any, *keys) -> list[list]:
-        saved = source if isinstance(source, dict) else {}
-        out = []
-        for row in accounts:
-            number = str(row.get("code") or row.get("accountCode") or "").strip()
-            entry = saved.get(number)
-            if recorded(entry):
-                out.append([number, row.get("name") or row.get("accountName"), *([entry.get(key) for key in keys] if isinstance(entry, dict) else [entry])])
-        return out
+    def number_of(row: dict) -> str:
+        return str(row.get("code") or row.get("accountCode") or "").strip()
+
+    def field_cell(key: str, kind: str = "text") -> Edit:
+        return Edit(fields.get(key), [*_FIELD, key], kind)
 
     procedures = [row for row in lead.get("procedures") or [] if isinstance(row, dict)]
     paper("procedures", "Procedures and risk", "Plan the work on this section and record where each procedure was done.", [
         Table("PROCEDURES", [Column("Ref", width=9), Column("Working paper", width=20), Column("Procedure", width=70), Column("Status", width=13),
                              Column("Evidence", width=16)],
-              [[row.get("ref"), row.get("sheet"), row.get("text") or row.get("description"), row.get("status") or "Planned", row.get("evidenceRef")]
-               for row in procedures]) if procedures else None,
-    ], [(label, plain(lead.get(key))) for label, key in (("Procedure", "procedure"), ("Audit risk", "risk"), ("Assertions", "assertions"),
-                                                          ("Rounding note", "roundingNote")) if recorded(lead.get(key))])
+              [[row.get("ref"), row.get("sheet"), row.get("text") or row.get("description"),
+                Edit(row.get("status") or "Planned", ["lead", "procedures", at, "status"], "choice", options="leadStatus"), Edit(row.get("evidenceRef"), ["lead", "procedures", at, "evidenceRef"], "evidence")]
+               for at, row in enumerate(procedures)]) if procedures else None,
+    ], [(label, Edit(plain(lead.get(key)), [*_LEAD, key])) for label, key in (("Procedure", "procedure"), ("Audit risk", "risk"), ("Assertions", "assertions"),
+                                                          ("Rounding note", "roundingNote"))])
 
-    disclosed = [row for row in lead.get("classes") or [] if isinstance(row, dict) and recorded(row.get("disclosure"))]
+    classes = [row for row in lead.get("classes") or [] if isinstance(row, dict)]
+    disclosed = any(recorded(row.get("disclosure")) for row in classes)
     paper("disclosure", "Disclosure", "Agree the classes of expense to the financial statements.", [
         Table("DISCLOSURE BY CLASS", [Column("Schedule"), Column("Class", width=30), Column("Current year", "money", total=True),
                                       Column("Prior year", "money", total=True), Column("Disclosure", width=36)],
-              [[row.get("ref"), row.get("class") or row.get("name"), row.get("amountCy"), row.get("amountPy"), row.get("disclosure")] for row in disclosed],
-              total="Total") if disclosed else None])
+              [[row.get("ref"), row.get("class") or row.get("name"), row.get("amountCy"), row.get("amountPy"),
+                Edit(row.get("disclosure"), ["lead", "classes", {"ref": row.get("ref")}, "disclosure"])] for row in classes],
+              total="Total", spare=not disclosed) if classes else None])
 
     comments = lead.get("commentary") if isinstance(lead.get("commentary"), dict) else {}
-    if recorded(comments):
+    if accounts:
         pm = to_float((eng.get("materiality") or {}).get("pm"), None)
         body = []
         for row in accounts:
             cy, py = to_float(row.get("cy"), 0.0), to_float(row.get("py"), 0.0)
-            number = str(row.get("code") or row.get("accountCode") or "").strip()
+            number = number_of(row)
             body.append([number, row.get("name") or row.get("accountName"), cy, py, Formula("={Current year}-{Prior year}"),
                          Formula('=IF({Prior year}=0,"n/a",({Current year}-{Prior year})/ABS({Prior year}))'),
-                         "PM not set" if not pm else "Yes" if abs(cy - py) > pm else "No", comments.get(number)])
+                         "PM not set" if not pm else "Yes" if abs(cy - py) > pm else "No", Edit(comments.get(number), ["lead", "commentary", number])])
         paper("analytical", "Analytical review", "Compare each account with last year and explain movements above performance materiality.", [
             Table("CURRENT AGAINST PRIOR YEAR", [
                 Column("Account", width=12), Column("Name", width=28), Column("Current year", "money", total=True), Column("Prior year", "money", total=True),
                 Column("Movement", "money", total=True), Column("Movement %", "percent"), Column("Above PM", width=11), Column("Explanation", width=44),
-            ], body, total="Total", note="Movements above performance materiality with no explanation are open.")])
+            ], body, total="Total", note="Movements above performance materiality with no explanation are open.", spare=not recorded(comments))])
 
     charges = [row for row in lead.get("intercompany") or [] if isinstance(row, dict)]
     paper("intercompany", "Intercompany charges", "Agree each charge to the agreement and to the counterparty's income.", [
         Table("INTERCOMPANY CHARGES", [
             Column("Counterparty", width=24), Column("Account", width=12), Column("Charge", "money", total=True), Column("Agreement", width=20),
             Column("Counterparty income", "money", total=True), Column("Agrees", width=11), Column("Arm's length", width=22), Column("Status", width=12),
-        ], [[row.get(key) for key in ("counterparty", "account", "charge", "agreement", "income", "agrees", "armLength", "status")] for row in charges],
+        ], [[row.get("counterparty"), row.get("account"), row.get("charge"),
+             *(Edit(row.get(key), ["lead", "intercompany", at, key], "choice" if choice else kind, options=choice)
+               for key, kind, choice in (("agreement", "text", ""), ("income", "money", ""), ("agrees", "text", "yesNo"), ("armLength", "text", ""))), row.get("status")]
+            for at, row in enumerate(charges)],
             total="Total") if charges else None])
 
-    typed = [row for row in accounts if recorded(row.get("ledger"))]
-    cutoff = account_rows(lead.get("cutoffByAccount"), "linesTested", "earliestDate", "latestDate", "afterYeCount", "finding")
+    held = lead.get("cutoffByAccount") if isinstance(lead.get("cutoffByAccount"), dict) else {}
     cutoff_table = Table("CUT-OFF BY ACCOUNT", [
         Column("Account", width=12), Column("Name", width=28), Column("Lines tested", "count"), Column("Earliest date", width=13),
-        Column("Latest date", width=13), Column("Dated after year end", "count"), Column("Finding", width=40)], cutoff) if cutoff else None
-    ledger_table = Table("LEDGER TOTALS ENTERED BY THE PREPARER", [
-        Column("Account", width=12), Column("Name", width=28), Column("Trial balance", "money", total=True), Column("Ledger", "money", total=True),
-        Column("Difference", "money", total=True), Column("Status", width=14),
-    ], [[row.get("code") or row.get("accountCode"), row.get("name"), row.get("unadjusted") if row.get("unadjusted") not in (None, "") else row.get("cy"),
-         row.get("ledger"), Formula("={Trial balance}-{Ledger}"), row.get("status")] for row in typed], total="Total") if typed else None
+        Column("Latest date", width=13), Column("Dated after year end", "count"), Column("Finding", width=40)],
+        [[number_of(row), row.get("name") or row.get("accountName"),
+          *(Edit((held.get(number_of(row)) or {}).get(key), ["lead", "cutoffByAccount", number_of(row), key], kind)
+            for key, kind in (("linesTested", "count"), ("earliestDate", "date"), ("latestDate", "date"), ("afterYeCount", "count"), ("finding", "text")))]
+         for row in accounts], spare=not recorded(held)) if accounts else None
     months_note = fields.get("cmp.months")
-    months_table = _months_table(accounts, eng) if months_note or typed else None
-    if months_table and months_note:
-        months_table.note = f"What the months show: {plain(months_note)}"
+    typed = any(recorded(row.get("ledger")) for row in accounts)
+    totals = _ledger_totals(eng) if accounts else {}
+    body = []
+    for at, row in enumerate(accounts):
+        number = number_of(row)
+        total, count = totals.get(number, (None, None))
+        said = plain(row.get("status"))
+        body.append([number, row.get("name") or row.get("accountName"), row.get("unadjusted") if row.get("unadjusted") not in (None, "") else row.get("cy"), row.get("py"),
+                     Edit(row.get("ledger") if recorded(row.get("ledger")) else total, ["lead", "accounts", {"code": number} if row.get("code") else at, "ledger"], "money", raw=row.get("ledger") if recorded(row.get("ledger")) else ""),
+                     count, Formula('=IF(COUNT({Ledger total})=0,"",ROUND({Trial balance}-{Ledger total},2))'), said])
+    ledger_table = Table("POPULATION TIED TO THE TRIAL BALANCE, ACCOUNT BY ACCOUNT", [
+        Column("Account", width=12), Column("Name", width=28), Column("Trial balance", "money", total=True), Column("Prior year", "money", total=True), Column("Ledger total", "money", total=True),
+        Column("Ledger lines", "count"), Column("Difference", "money", total=True), Column("Status", width=14),
+    ], body, total="Total", spare=not (typed or months_note)) if accounts else None
+    months_table = _months_table(accounts, eng)
+    if months_table:
+        months_table.spare = not (typed or months_note)
+    noted = [("What the months show", field_cell("cmp.months"))] if months_table or months_note else []
     purpose = "Tie the ledger population to the trial balance, and test that entries are in the right period."
     if "cutoff" in listed:
         paper("completeness", "Completeness", "Show that the expenses are complete: each account agrees to the ledger, and a cost that comes every month is there every month.",
-              [ledger_table, months_table])
+              [ledger_table, months_table], noted)
         paper("cutoff", "Cut-off", "Test that entries around the year end are in the right period.", [cutoff_table])
     else:
-        paper("completeness", "Completeness and cut-off", purpose, [ledger_table, months_table, cutoff_table])
+        paper("completeness", "Completeness and cut-off", purpose, [ledger_table, months_table, cutoff_table], noted)
 
     matters = [row for row in lead.get("matters") or [] if isinstance(row, dict)]
+    matter_rows, filled = _typed_rows(lead.get("matters") or [], ["lead", "matters"], ("matter", "amount", "why", "to", "status"), ("text", "money", "text", "text", "matterStatus"), live, ("status",))
     matters_table = Table("MATTERS CARRIED FORWARD", [
         Column("Matter", width=34), Column("Amount", "money", total=True), Column("Why it is carried", width=30), Column("Carried to", width=20),
-        Column("Status", width=12)], [[row.get(key) for key in ("matter", "amount", "why", "to", "status")] for row in matters], total="Total") if matters else None
-    modules = [[label, *(fields.get(f"jnl.{key}.{name}") for name in ("lines", "value", "treatment"))]
+        Column("Status", width=12)], matter_rows, total="Total" if filled else "", spare=not filled) if matters or live else None
+    modules = [[label, *(field_cell(f"jnl.{key}.{name}", kind) for name, kind in (("lines", "count"), ("value", "money"), ("treatment", "text")))]
                for label, key in (("General ledger journals", "gl"), ("Sub-ledger postings", "sub"))]
-    agreed = [[label, *(fields.get(f"jnl.pres.{key}.{name}") for name in ("agreedTo", "ref", "status"))] for label, key in (
+    agreed = [[label, *(field_cell(f"jnl.pres.{key}.{name}") for name in ("agreedTo", "ref", "status"))] for label, key in (
         ("Lead sheet total to the statement of comprehensive income", "lead"), ("Class totals to the note", "classes"),
         ("Related-party charges to the related-party note", "rp"))]
     paper("journals", "Journals and related parties", "Identify the journals in the population and carry matters forward.", [
         Table("JOURNALS IN THE POPULATION", [Column("Module", width=28), Column("Lines", "count"), Column("Value excl. tax", "money"),
-                                             Column("Treatment", width=44)], modules) if any(recorded(row[1:]) for row in modules) else None,
+                                             Column("Treatment", width=44)], modules, spare=not any(recorded(row[1:]) for row in modules)),
         matters_table,
         Table("PRESENTATION", [Column("Matter", width=44), Column("Agreed to", width=24), Column("Reference", width=18), Column("Status", width=14)],
-              agreed) if any(recorded(row[1:]) for row in agreed) else None])
+              agreed, spare=not any(recorded(row[1:]) for row in agreed))])
 
     findings = []
-    for cls in lead.get("classes") or []:
-        for row in (cls.get("rows") or []) if isinstance(cls, dict) else []:
+    for cls in classes:
+        for row in cls.get("rows") or []:
             answer = plain((row.get("work") or {}).get("classification")) if isinstance(row, dict) else ""
             if answer and answer.casefold() != "yes":
-                findings.append([cls.get("ref"), row.get("date"), row.get("description"), row.get("excl"), answer, fields.get(f"pres.cleared.{row.get('id')}")])
+                findings.append([cls.get("ref"), row.get("date"), row.get("description"), row.get("excl"), answer, field_cell(f"pres.cleared.{row.get('id')}")])
     paper("presentation", "Presentation and disclosure", "Follow up classification findings from the vouching schedules.", [
         Table("CLASSIFICATION FINDINGS", [Column("Schedule", width=14), Column("Date", width=12), Column("Description", width=30),
                                           Column("Amount", "money", total=True), Column("Finding", width=24), Column("Cleared", width=20)],
-              findings, total="Total") if findings else None])
+              findings, total="Total") if findings else Table("CLASSIFICATION FINDINGS", [Column("Result")], [["No classification finding is recorded on the items tested."]], spare=True)])
 
     revenue = to_float(lead.get("totalCy"), None)
     if revenue is None:
@@ -955,74 +1092,91 @@ def fixed_papers(code: str, lead: dict, eng: dict, context: dict) -> list[Paper]
 
     def against_lead_sheet(rows: list[list], *columns) -> list | None:
         """Agree a total to the lead sheet, which may show revenue as a credit."""
-        if not rows:
+        if not any(recorded(row[1:]) for row in rows):
             return None
-        found = sum(to_float(row[column], 0.0) for row in rows for column in columns)
+        found = sum(to_float(bare(row[column]), 0.0) for row in rows for column in columns)
         return [("Revenue per lead sheet", abs(revenue)), ("Total below", round(found, 2)), ("Difference", round(abs(revenue) - found, 2))]
 
+    def filled_in(rows: list[list]) -> bool:
+        return any(recorded(row[1:]) for row in rows)
+
     sales = _by_period(fields, "sa", months, ("cy", "py", "note"))
-    journals = [fields.get("sa.journals.cy"), fields.get("sa.journals.py")]
-    if recorded(journals):
-        sales.append(["Journals", *journals, None])
-    paper("sales_analysis", "Sales analysis", "Compare monthly sales with last year, explain movements and agree the total to the lead sheet.", [
-        Table("SALES BY MONTH", [Column("Month", width=16), Column("Current year", "money", total=True), Column("Prior year", "money", total=True),
-                                 Column("Movement", "money", total=True), Column("Movement %", "percent"), Column("Explanation", width=46)],
-              [[row[0], row[1], row[2], Formula("={Current year}-{Prior year}"),
-                Formula('=IF(N({Prior year})=0,"n/a",({Current year}-{Prior year})/ABS({Prior year}))'), row[3]] for row in sales],
-              total="Total") if sales else None], against_lead_sheet(sales, 1))
+    journals = [field_cell("sa.journals.cy", "money"), field_cell("sa.journals.py", "money")]
+    if recorded(journals) or live:
+        sales.append(["Journals", *journals, None] if recorded(journals) else EntryRow(["Journals", *journals, None]))
+    if code == "700" or filled_in(sales):
+        paper("sales_analysis", "Sales analysis", "Compare monthly sales with last year, explain movements and agree the total to the lead sheet.", [
+            Table("SALES BY MONTH", [Column("Month", width=16), Column("Current year", "money", total=True), Column("Prior year", "money", total=True),
+                                     Column("Movement", "money", total=True), Column("Movement %", "percent"), Column("Explanation", width=46)],
+                  [type(row)([row[0], row[1], row[2], Formula("={Current year}-{Prior year}"),
+                    Formula('=IF(N({Prior year})=0,"n/a",({Current year}-{Prior year})/ABS({Prior year}))'), row[3]]) for row in sales],
+                  total="Total", spare=not filled_in(sales))], against_lead_sheet(sales, 1))
     margin = _by_period(fields, "gp", months, ("turnover", "cost", "note"))
     paper("gross_profit", "Gross profit analysis", "Recalculate the gross margin by month and investigate unusual months.", [
         Table("GROSS PROFIT BY MONTH", [Column("Month", width=16), Column("Turnover", "money", total=True), Column("Cost of sales", "money", total=True),
                                         Column("Gross profit", "money", total=True), Column("Margin", "percent"), Column("Comment", width=46)],
               [[row[0], row[1], row[2], Formula("={Turnover}-{Cost of sales}"),
                 Formula('=IF(N({Turnover})=0,"n/a",({Turnover}-{Cost of sales})/ABS({Turnover}))'), row[3]] for row in margin],
-              total="Total", totals={"Margin": Formula('=IF({Turnover}=0,"n/a",({Turnover}-{Cost of sales})/ABS({Turnover}))')}) if margin else None])
+              total="Total", totals={"Margin": Formula('=IF({Turnover}=0,"n/a",({Turnover}-{Cost of sales})/ABS({Turnover}))')}, spare=not filled_in(margin))])
     for kind, word in (("invoice", "Sales invoice"), ("credit", "Credit note")):
         key = f"{kind}_sequence"
-        details = [(label, value) for label, value in ((label, fields.get(f"seq.{key}.{name}")) for label, name in (
-            ("First number", "startNo"), ("First date", "startDate"), ("Last number", "endNo"), ("Last date", "endDate"), ("Number issued", "count")))
-            if value is not None]
-        paper(key, f"{word} sequence", f"Test that every {word.lower()} number is accounted for.", _sequence_tables(lead, (kind,)), details)
-        paper(f"{kind}_cutoff", f"{word} cut-off", f"Test that {word.lower()}s around the year end are in the right period.", _cutoff_tables(lead, (kind,)))
+        details = [(label, field_cell(f"seq.{key}.{name}", cell)) for label, name, cell in (
+            ("First number", "startNo", "text"), ("First date", "startDate", "date"), ("Last number", "endNo", "text"), ("Last date", "endDate", "date"), ("Number issued", "count", "text"))]
+        paper(key, f"{word} sequence", f"Test that every {word.lower()} number is accounted for.", _sequence_tables(lead, (kind,), _LEAD, live and key in listed), details)
+        paper(f"{kind}_cutoff", f"{word} cut-off", f"Test that {word.lower()}s around the year end are in the right period.",
+              _cutoff_tables(lead, (kind,), _LEAD, live and f"{kind}_cutoff" in listed))
     if code == "700":  # Elsewhere captured documents print with the sample on the section's own paper.
-        papers += _sales_testing(code, lead, eng, fields, listed)
+        papers += _sales_testing(code, lead, eng, fields, listed, live)
     vat = _by_period(fields, "vat", _VAT_PERIODS, ("sales", "exempt", "outputVat", "tick"))
     paper("turnover_recon", "Turnover reconciliation", "Reconcile sales declared for indirect tax to revenue in the financial statements.", [
         Table("SALES DECLARED BY PERIOD", [Column("Period", width=22), Column("Sales", "money", total=True), Column("Exempt", "money", total=True),
                                            Column("Output tax", "money", total=True), Column("Total sales", "money", total=True), Column("Tax return", width=24)],
-              [[row[0], row[1], row[2], row[3], Formula("=N({Sales})+N({Exempt})"), row[4]] for row in vat], total="Total declared") if vat else None,
-        *_turnover_table(lead)], against_lead_sheet(vat, 1, 2))
+              [[row[0], row[1], row[2], row[3], Formula("=N({Sales})+N({Exempt})"), row[4]] for row in vat], total="Total declared", spare=not filled_in(vat)),
+        *_turnover_table(lead, _LEAD, live and "turnover_recon" in listed)], against_lead_sheet(vat, 1, 2))
 
     rest, tables = _pairs(fields.left())
     paper("", "Other recorded entries", "Entries on this section that belong to no standard paper.", tables, rest)
     return papers
 
 
-def _sales_testing(code: str, lead: dict, eng: dict, fields: _Fields, listed: dict) -> list[Paper]:
+def _sales_paper(sample: dict) -> str:
+    """Which of the two sales tests a chosen item belongs to, by the rule of wpTestingRouteSamples in app.js."""
+    by_paper = {"700.70": "invoice", "700.75": "credit"}.get(plain(sample.get("paper")))
+    by_document = {"invoice": "invoice", "credit_note": "credit"}.get(plain(sample.get("docType")).lower())
+    hint = " ".join(plain(sample.get(key)) for key in ("sampleId", "reference", "stratum")).strip()
+    if plain(sample.get("paper")) and not by_paper or plain(sample.get("docType")) and not by_document or by_paper and by_document and by_paper != by_document:
+        return ""
+    return by_paper or by_document or ("credit" if re.search(r"credit|\bCN\b", hint, re.I) else "invoice" if hint else "")
+
+
+def _sales_testing(code: str, lead: dict, eng: dict, fields: _Fields, listed: dict, live: bool = False) -> list[Paper]:
     captured = lead.get("testingRows") if isinstance(lead.get("testingRows"), dict) else {}
     samples = {str(row.get("sampleId") or row.get("reference") or ""): row for row in eng.get("samples") or [] if isinstance(row, dict)}
     papers = []
     for kind, ref, word in (("invoice", "700.70", "Sales invoice"), ("credit", "700.75", "Credit note")):
         key = f"{kind}_testing"
         rows = []
-        for sample_id, row in captured.items():
+        chosen = {name: {"paper": ref} for name, row in samples.items() if live and name and plain(row.get("section")) == code and _sales_paper(row) == kind and name not in captured}
+        for sample_id, row in {**captured, **chosen}.items():
             if not isinstance(row, dict) or (plain(row.get("paper")) or "700.70") != ref:
                 continue
             sample = samples.get(str(sample_id), {})
             document = {**(row.get("doc") if isinstance(row.get("doc"), dict) else {}), "docType": f"{word}"}
-            rows.append({"date": sample.get("date"), "description": sample.get("description"), "sourceRef": sample.get("sourceRow"),
-                         **{name: value for name, value in row.items() if name != "alternativeProcedure"}, "sampleId": sample_id, "doc": document})
-        details = [(label, value) for label, value in ((label, fields.get(f"tst.{key}.{name}")) for label, name in (
+            rows.append({"date": sample.get("date"), "description": sample.get("description"), "sourceRef": sample.get("sourceRow"), "ledgerAmount": sample.get("amount"),
+                         **{name: value for name, value in row.items() if name != "alternativeProcedure"}, "sampleId": sample_id, "doc": document, "_key": str(sample_id)})
+        details = [(label, Edit(fields.get(f"tst.{key}.{name}"), [*_FIELD, f"tst.{key}.{name}"])) for label, name in (
             ("First number", "first"), ("Last number", "last"), ("Number for the year", "count"), ("Most material items", "material"),
-            ("Basis for systematic sample", "basis"), ("Systematic sample size", "sample"), ("Test every nth", "nth"))) if value is not None]
-        table = _testing_table(rows)
-        if table or details:
+            ("Basis for systematic sample", "basis"), ("Systematic sample size", "sample"), ("Test every nth", "nth"))]
+        filled = any(recorded(pair[1]) for pair in details) or any(row["_key"] in captured for row in rows)
+        table = _testing_table(rows, ["lead", "testingRows"], chosen=True)
+        if filled or live and key in listed:
             info = listed.get(key) or {}
             if table and any(recorded(row.get("ticks")) for row in rows):
                 table.note = "Work done lists the audit programme's procedure numbers with the answer recorded for each."
             papers.append(Paper(ref=str(info.get("ref") or ref), other_ref=str(info.get("internationalRef") or ""), name=str(info.get("name") or f"{word} testing"),
                                 purpose=f"Agree the selected {word.lower()}s to documents obtained separately from the ledger.",
-                                tables=[table] if table else [], details=details, needs_conclusion=False))
+                                tables=[table] if table else [], details=details if live else [pair for pair in details if recorded(pair[1])], needs_conclusion=False,
+                                key=key, blank=not filled))
     return papers
 
 
@@ -1032,19 +1186,24 @@ def section_papers(eng: dict, section: dict, context: dict) -> tuple[list[Paper]
     """Every paper with something recorded on it, and the references of those left blank."""
     lead = section.get("leadSheet") if isinstance(section.get("leadSheet"), dict) else {}
     known = context.get("schedules") if isinstance(context.get("schedules"), dict) else {}
+    live = bool(context.get("live"))
     papers, blank = [], []
-    for key, schedule in section_schedules(section).items():
+    saved = section_schedules(section)
+    for key, schedule in ({**{key: {} for key in known}, **saved} if live else saved).items():
         info = known.get(key) if isinstance(known.get(key), dict) else {}
         if is_empty(schedule):
-            blank.append(str(info.get("ref") or schedule.get("ref") or key))
-        else:
-            papers.append(catalogue_paper(key, schedule, info))
+            if key in saved:
+                blank.append(str(info.get("ref") or schedule.get("ref") or key))
+            if not live:
+                continue
+        papers.append(catalogue_paper(key, schedule, info, live))
+        papers[-1].blank = is_empty(schedule)
     code = str(section.get("code") or "").strip()
     papers += fixed_papers(code, lead, eng, context)
     papers += occurrence_papers(lead, eng, context, section)
     papers += vouching_papers(lead, eng, context)
     papers.sort(key=lambda paper: [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", paper.ref)])
-    listed = {paper.ref for paper in papers}
+    listed = {paper.ref for paper in papers if not paper.blank}
     blank += [str(ref) for ref in context.get("catalogueRefs") or [] if ref not in listed]
     for paper in papers:
         paper.exceptions = [row for row in eng.get("exceptions") or [] if isinstance(row, dict)
@@ -1055,6 +1214,8 @@ def section_papers(eng: dict, section: dict, context: dict) -> tuple[list[Paper]
 
 def _fit(columns: list[Column], width: int) -> list[Column]:
     """Make a table as wide as its sheet: give spare columns to its text columns, or take them back."""
+    if not columns:
+        return columns
     while sum(column.span for column in columns) > width and max(column.span for column in columns) > 1:
         max(columns, key=lambda column: column.span).span -= 1
     spare = width - sum(column.span for column in columns)
@@ -1067,7 +1228,20 @@ def _fit(columns: list[Column], width: int) -> list[Column]:
 def render(wb, paper: Paper, header: list[tuple[str, Any]], title: str, main_sheet: str, exception_rows, warnings: list[str]) -> None:
     """Write one paper to its own sheet."""
     ws = wb.create_sheet(paper.sheet)
-    widest = max((table.columns for table in paper.tables), key=len, default=[])
+    live = getattr(wb, "live", None)
+    if live is not None:
+        live.keys[paper.sheet] = paper.key
+        if paper.blank:
+            live.blank.add(paper.sheet)
+
+    def typed(name: str, words: Any) -> Any:
+        """What the paper shows, typed where it is kept."""
+        spot = paper.typed.get(name)
+        return Edit(words, spot.path, spot.kind, raw=plain(spot.raw)) if spot else words
+    # An empty table never sets the layout, or the sheet would be laid out differently in Excel.
+    shaping = [table for table in paper.tables if not table.spare] or paper.tables[:1]
+    widest = max((table.columns for table in shaping), key=len, default=[])
+    paper.tables = [table for table in paper.tables if not table.spare or len(table.columns) <= max(8, len(widest))]
     widths = [column.width / column.span for column in _fit(widest, 8) for _ in range(column.span)] or [16.0] * 8
     widths[0] = max(widths[0], 16)
     if len(widest) < 12:  # Fill an A4 page across, so short tables don't print in one corner.
@@ -1080,17 +1254,31 @@ def render(wb, paper: Paper, header: list[tuple[str, Any]], title: str, main_she
         sheet.note(text, warn=True)
     sheet.gap()
     sheet.banner("PURPOSE AND SOURCE")
-    items = [("Purpose", paper.purpose or paper.work or f"Record the work done on {paper.name.lower()}.")]
+    items = [("Purpose", typed("purpose", paper.purpose or paper.work or f"Record the work done on {paper.name.lower()}."))]
     if paper.work and paper.purpose:
         items.append(("Work required", paper.work))
-    items += [(label, value) for label, value in (("Documents needed", paper.source), ("Evidence", paper.evidence), ("Standards", paper.standards)) if value]
-    items.append(("Lead sheet", Link(f"See {main_sheet}", main_sheet)))
+    items += [("Documents needed", paper.source)] if paper.source else []
+
+    def listed(pairs: list) -> None:
+        """Label and value rows. One with nothing in it is on the screen alone, to be typed on."""
+        for label, value in pairs:
+            sheet.spare = not recorded(value)
+            if (live is not None and isinstance(value, Edit)) or not sheet.spare:
+                sheet.pairs([(label, value)])
+        sheet.spare = False
     sheet.pairs(items)
-    if paper.details:
+    listed([("Evidence", typed("evidence", paper.evidence))])
+    sheet.pairs([*([("Standards", paper.standards)] if paper.standards else []), ("Lead sheet", Link(f"See {main_sheet}", main_sheet))])
+    filled = [pair for pair in paper.details if recorded(pair[1])]
+    if filled or live is not None and paper.details:
+        sheet.spare = not filled
         sheet.gap()
         sheet.banner("RECORDED ON THIS PAPER")
-        sheet.pairs(paper.details)
+        listed(paper.details)
     for table in paper.tables:
+        if table.spare and live is None:
+            continue
+        sheet.spare = table.spare
         sheet.gap()
         sheet.banner(table.title.upper())
         if table.groups and len(table.columns) == len(widths):
@@ -1098,6 +1286,7 @@ def render(wb, paper: Paper, header: list[tuple[str, Any]], title: str, main_she
         sheet.table(_fit(table.columns, len(widths)), table.rows, total=table.total, totals=table.totals)
         if table.note:
             sheet.note(table.note)
+        sheet.spare = False
     if paper.result or paper.findings or paper.metrics:
         sheet.gap()
         sheet.banner("RESULT")
@@ -1118,9 +1307,8 @@ def render(wb, paper: Paper, header: list[tuple[str, Any]], title: str, main_she
         sheet.table(columns, rows)
     sheet.gap()
     sheet.banner("CONCLUSION")
-    items = [("Notes", paper.notes)] if paper.notes else []
+    listed([("Notes", typed("notes", paper.notes))] if paper.notes or "notes" in paper.typed else [])
     if paper.conclusion or paper.needs_conclusion:
-        items.append(("Conclusion", paper.conclusion or "No conclusion recorded on this paper."))
+        sheet.pairs([("Conclusion", typed("conclusion", paper.conclusion or "No conclusion recorded on this paper."))])
     else:
-        items.append(("Conclusion", Link("Concluded on the lead sheet", main_sheet)))
-    sheet.pairs(items)
+        sheet.pairs([("Conclusion", Link("Concluded on the lead sheet", main_sheet))])

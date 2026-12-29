@@ -30,9 +30,9 @@ The pictures show two fictional clients, Apex Widgets Ltd and Protea Advisory Lt
 
 *Client records: choose the client's files, and the trial balance is compared to the ledger account by account.*
 
-![A working paper with its procedures, what was found and the evidence](docs/screenshots/working-paper.png)
+![A working paper open as a workbook, with its procedures, the evidence and what was found](docs/screenshots/working-paper.png)
 
-*Working paper: the work to do, what was found and the evidence, in one place.*
+*Working paper: it opens as the workbook it is saved as, with the same sheets, rows and formulas. Type in it as you would in Excel.*
 
 ![Revenue, cost of sales, margin and costs for each month](docs/screenshots/month-by-month.png)
 
@@ -166,7 +166,7 @@ Both show the fictional **Apex Widgets Ltd, FY2026**.
 
 *Home of a file in progress: the next step, and what is left in this part.*
 
-![The lead sheet of other expenses, agreed to the trial balance](docs/assets/workpapers.png)
+![The lead sheet of other expenses as a workbook, agreed to the trial balance](docs/assets/workpapers.png)
 
 *A lead sheet, filled from the trial balance and agreed to it.*
 

@@ -14,7 +14,7 @@ export default async function expenses() {
   const app = await startApp();
   const ui = await openBrowser("expenses");
   const { page, step, shot } = ui;
-  const { nav, hub, text, toast, quiet, saved, role, start, bringIn } = screens(ui, app);
+  const { nav, hub, text, toast, quiet, saved, role, start, bringIn, workbook } = screens(ui, app);
   const { left, plan, complete, checks, sign, recordChecks } = wholeFile(ui, app);
   const sheet = async (name) => {
     await nav("workpapers");
@@ -289,6 +289,27 @@ export default async function expenses() {
         await sheet(name);
         await tall(`signed ${name}`, height);
       }
+    });
+    await step("the signed paper as a workbook", async () => {
+      await workbook("750");
+      const names = await page.$$eval(".wb-tab", (els) => els.map((el) => el.dataset.sheet));
+      for (const name of names) {
+        await page.click(`.wb-tab[data-sheet="${name}"]`);
+        const wrong = await page.$$eval(".wb-cells .wb-cell", (els) => els.map((el) => el.textContent).filter((said) => /^#(VALUE|NAME|DIV)/.test(said)));
+        if (wrong.length) throw new Error(`${name} shows ${wrong[0]}.`);
+        await shot(`workbook ${name}`);
+      }
+      await page.click('.wb-tab[data-sheet^="750 Lead"]');
+      await page.selectOption("[data-goto]", { index: 4 });
+      await shot("workbook procedures");
+      for (const [name, height] of [["750 Lead sheet", 3300], ["750.40 Occurrence testing", 1500]]) {
+        await page.click(`.wb-tab[data-sheet="${name}"]`);
+        await tall(`whole workbook ${name}`, height);
+      }
+      await page.selectOption("[data-goto]", { label: "Items tested" });
+      await page.evaluate(() => { document.querySelector(".wb-view").scrollLeft = 900; });
+      await shot("workbook occurrence, scrolled to the work done");
+      await page.click('[data-paper-view="form"]');
     });
     await step("save the paper to Excel", async () => {
       await quiet();

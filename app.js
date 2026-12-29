@@ -1682,6 +1682,7 @@ let groupActorName = '';
     if (!main) return;
     keepPlace ||= KIT.createKeeper(main, ".wp-detail-body, .table-scroll, .wp750-threewrap, .home-timeline, .home-context");
     const view = [state.activeEngagementId, activeTab, wpSelectedKey, activeLeadSheet, activeLeadSheetSheet, wizard.step].join("|");
+    if (paperTyping(main)) { paperRenderDue = true; return; }  // Somebody is typing in a cell: the screen waits for it.
     keepPlace(view, () => {
       onEdit = null;
       renderMainView();
@@ -1825,10 +1826,10 @@ let groupActorName = '';
   }, true);
 
   // A sealed file opens as it was signed: everything can be read, and nothing can be typed.
-  const READING_CONTROLS = "[data-wp-select], [data-occ-all], [data-wp-sheet], [data-wp-class], [data-lead], [data-go], [data-closeout-tab], #wpIndexSearch, #wpDetailExport, #btnExportWpXlsx, #btnRollForward, [data-review-action], summary";
+  const READING_CONTROLS = "[data-wp-select], [data-occ-all], [data-wp-sheet], [data-wp-class], [data-lead], [data-go], [data-closeout-tab], #wpIndexSearch, #wpDetailExport, [data-paper-view], #btnExportWpXlsx, #btnRollForward, [data-review-action], summary";
   function lockForReading(main) {
     main.querySelectorAll("input, select, textarea, button").forEach((el) => {
-      if (el.matches(READING_CONTROLS)) return;
+      if (el.matches(READING_CONTROLS) || el.closest(".wb")) return;
       if (el.tagName === "BUTTON") el.hidden = true;
       else if (el.matches("input:not([type=checkbox]):not([type=radio]):not([type=file]), textarea")) el.readOnly = true;
       else el.disabled = true;
@@ -7056,13 +7057,11 @@ let groupActorName = '';
     return `${n.toFixed(1)}%`;
   }
 
-  // The expenses paper says every check in words, so nobody needs a key to read it.
+  // Every paper says its checks in words, so nobody needs a key to read it.
   const TICK_WORDS = { TB: "Agrees to the trial balance", PYTB: "Agrees to last year's trial balance", AFS: "Agrees to the financial statements", PYAFS: "Agrees to last year's financial statements" };
-  const inWords = () => activeLeadSheet === "750";
 
-  function wpTick(letters, ref, colour) {
-    if (inWords()) return `<span class="wp750-said">${esc(TICK_WORDS[letters] || letters)}</span>`;
-    return `<span class="wp750-tick"><b>B</b><sup>${esc(letters)}</sup>${ref ? `<span class="wp750-tick-ref"${colour ? ` style="color:${colour}"` : ""}>${esc(ref)}</span>` : ""}</span>`;
+  function wpTick(letters) {
+    return `<span class="wp750-said">${esc(TICK_WORDS[letters] || letters)}</span>`;
   }
 
   function wpDatList(id, values) {
@@ -7493,9 +7492,9 @@ let groupActorName = '';
         </table>
         <div class="wp750-mat">
           <span class="wp750-mat-label">Materiality</span>
-          <span>${inWords() ? "Overall materiality" : "OM"} ${esc(currencySymbolFor(eng))} ${wpMoney(mat.om)}</span>
-          <span>${inWords() ? "Performance materiality" : "PM"} ${esc(currencySymbolFor(eng))} ${wpMoney(mat.pm)}</span>
-          <span>${inWords() ? "Clearly trivial" : "CT"} ${esc(currencySymbolFor(eng))} ${wpMoney(mat.ct)}</span>
+          <span>Overall materiality ${esc(currencySymbolFor(eng))} ${wpMoney(mat.om)}</span>
+          <span>Performance materiality ${esc(currencySymbolFor(eng))} ${wpMoney(mat.pm)}</span>
+          <span>Clearly trivial ${esc(currencySymbolFor(eng))} ${wpMoney(mat.ct)}</span>
           <span class="${mat.confirmed ? "wp750-mat-confirmed badge badge-verified" : "wp750-mat-unconfirmed"}">${mat.confirmed ? "Confirmed" : "Proposed &middot; awaiting Partner confirmation"}</span>
         </div>
       </div>`;
@@ -7648,8 +7647,8 @@ let groupActorName = '';
           </tbody>
           <tfoot>
             <tr class="wp750-total"><td colspan="${oneBranch ? 2 : 3}">${(block.accounts || []).length} accounts per the trial balance</td><td class="num">${wpMoney(totals.accountsCy)}</td><td class="num">${wpMoney(pyTotal)}</td><td class="num"></td><td class="num">${wpTick("TB", leadLabel)}</td></tr>
-            <tr><td colspan="${oneBranch ? 2 : 3}">Rounding to the figure carried to the statements</td><td class="num">${wpMoney(totals.rounding)}</td><td class="num"></td><td class="num"></td><td class="num">${inWords() ? `<span class="wp750-said">Recalculated</span>` : "&reg;"}</td></tr>
-            ${displayAdj ? `<tr><td colspan="${oneBranch ? 2 : 3}">Display adjustment (separate from branch/class totals)</td><td class="num">${wpMoney(displayAdj)}</td><td class="num"></td><td class="num"></td><td class="num">${inWords() ? `<span class="wp750-said">Recalculated</span>` : "&reg;"}</td></tr>` : ""}
+            <tr><td colspan="${oneBranch ? 2 : 3}">Rounding to the figure carried to the statements</td><td class="num">${wpMoney(totals.rounding)}</td><td class="num"></td><td class="num"></td><td class="num"><span class="wp750-said">Recalculated</span></td></tr>
+            ${displayAdj ? `<tr><td colspan="${oneBranch ? 2 : 3}">Display adjustment (separate from branch/class totals)</td><td class="num">${wpMoney(displayAdj)}</td><td class="num"></td><td class="num"></td><td class="num"><span class="wp750-said">Recalculated</span></td></tr>` : ""}
             <tr class="wp750-total"><td colspan="${oneBranch ? 2 : 3}">${esc(block.totalLabel || leadName || "Lead sheet")} per the annual financial statements</td><td class="num">${wpMoney(totals.total)}</td><td class="num">${wpMoney(afsPy)}</td><td class="num">${wpMoney(wpNum(totals.total) - wpNum(afsPy))}</td><td class="num">${wpTick("AFS", leadLabel)}</td></tr>
           </tfoot>`;
     container.innerHTML = `
@@ -7747,31 +7746,53 @@ let groupActorName = '';
       }).join("")}</tbody></table></div></div>`;
   }
 
+  /** One answer on a sample: the document it was agreed to, or the result. */
+  function setSampleField(eng, sec, block, id, key, value) {
+    const sample = (eng.samples || []).find((row) => row.sampleId === id);
+    let row = testingRow(block, id);
+    if (!row) {
+      row = { sampleId: id, section: sec.code, reference: sample?.reference || "", amount: sample?.amount ?? "", doc: {}, result: "", evidenceRef: "", exceptionRef: "", notes: "" };
+      if (sample?.paper) row.paper = sample.paper;
+      if (Array.isArray(block.testingRows) && block.testingRows.length) block.testingRows.push(row);
+      else {
+        if (!block.testingRows || Array.isArray(block.testingRows)) block.testingRows = {};
+        block.testingRows[id] = row;
+      }
+    }
+    if (key === "amount") row.doc = { ...row.doc, amount: value === "" ? "" : parseMoney(value) ?? value };
+    else row[key] = value;
+    if (key === "evidenceRef") row.doc = { ...row.doc, evidenceRef: value };
+    if (key === "result") row.alternativeProcedure = value === "Alternative";
+  }
+
   function bindSampleTests(container, eng, sec, block) {
     container.querySelectorAll("[data-sample-field]").forEach((el) => el.addEventListener("change", () => {
-      const id = el.closest("[data-sample-id]").dataset.sampleId;
-      const sample = (eng.samples || []).find((row) => row.sampleId === id);
-      let row = testingRow(block, id);
-      if (!row) {
-        row = { sampleId: id, section: sec.code, reference: sample?.reference || "", amount: sample?.amount ?? "", doc: {}, result: "", evidenceRef: "", exceptionRef: "", notes: "" };
-        if (sample?.paper) row.paper = sample.paper;
-        if (Array.isArray(block.testingRows) && block.testingRows.length) block.testingRows.push(row);
-        else {
-          if (!block.testingRows || Array.isArray(block.testingRows)) block.testingRows = {};
-          block.testingRows[id] = row;
-        }
-      }
-      const key = el.dataset.sampleField;
-      const value = el.value.trim();
-      if (key === "amount") row.doc = { ...row.doc, amount: value === "" ? "" : parseMoney(value) ?? value };
-      else row[key] = value;
-      if (key === "evidenceRef") row.doc = { ...row.doc, evidenceRef: value };
-      if (key === "result") row.alternativeProcedure = value === "Alternative";
+      setSampleField(eng, sec, block, el.closest("[data-sample-id]").dataset.sampleId, el.dataset.sampleField, el.value.trim());
       if (!sec.leadSheet) sec.leadSheet = block;
       markPending(eng, "sections");
       renderSoon();
     }));
     container.querySelectorAll("[data-sample-exception]").forEach((el) => el.addEventListener("click", openAddExceptionModal));
+  }
+
+  /** One answer on a procedure. Tested without evidence is kept as in progress until the evidence is there. */
+  function setProcedureField(proc, id, key, value) {
+    if (key === "status") {
+      awaitingEvidence.delete(id);
+      proc.active = value !== "N/A";
+      proc.status = value;
+      if (value === "Tested" && !String(proc.evidenceRef || "").trim() && proc.alternativeProcedure !== true) {
+        awaitingEvidence.add(id);
+        proc.status = "In Progress";
+      }
+      return;
+    }
+    proc[key] = value;
+    if (key === "reassessmentReason") proc.reassessed = Boolean(value);
+    if (key === "evidenceRef") {
+      if (value && awaitingEvidence.delete(id)) proc.status = "Tested";
+      else if (!value && procStatus(proc) === "Tested") { awaitingEvidence.add(id); proc.status = "In Progress"; }
+    }
   }
 
   function renderPaperWork(container, eng, sec, block) {
@@ -7831,26 +7852,12 @@ let groupActorName = '';
       const proc = procedures[Number(li.dataset.proc)];
       const id = proc.id || `${sec.code}-${li.dataset.proc}`;
       li.querySelectorAll("[data-proc-field]").forEach((el) => el.addEventListener("change", () => {
-        const key = el.dataset.procField;
-        const value = el.value.trim();
-        proc[key] = value;
-        if (key === "reassessmentReason") proc.reassessed = Boolean(value);
-        if (key === "evidenceRef") {
-          if (value && awaitingEvidence.delete(id)) proc.status = "Tested";
-          else if (!value && procStatus(proc) === "Tested") { awaitingEvidence.add(id); proc.status = "In Progress"; }
-          renderSoon();
-        }
+        setProcedureField(proc, id, el.dataset.procField, el.value.trim());
+        if (el.dataset.procField === "evidenceRef") renderSoon();
         keep();
       }));
       li.querySelector("[data-proc-status]").addEventListener("change", (event) => {
-        const status = event.target.value;
-        awaitingEvidence.delete(id);
-        proc.active = status !== "N/A";
-        proc.status = status;
-        if (status === "Tested" && !String(proc.evidenceRef || "").trim() && proc.alternativeProcedure !== true) {
-          awaitingEvidence.add(id);
-          proc.status = "In Progress";
-        }
+        setProcedureField(proc, id, "status", event.target.value);
         keep();
         renderSoon();
       });
@@ -7876,6 +7883,241 @@ let groupActorName = '';
       if (!sec.leadSheet) sec.leadSheet = block;
       keep();
     });
+  }
+
+  // ---------- A section as a workbook ----------
+  // The engine makes the same workbook for the screen as for Excel. What is typed is kept like anything else on the
+  // paper, and shows at once. The rest of the workbook, such as the results that depend on it, follows a moment later.
+  let paperView = "sheet";
+  try { paperView = localStorage.getItem("eaf_paper_view") === "form" ? "form" : "sheet"; } catch (_) { /* no storage: the workbook opens */ }
+  let paperIndexOpen = false;
+  let paperGrid = null;
+  let paperOn = "";        // The client and section whose workbook is loaded.
+  let paperMade = "";      // What the client file held when it was made.
+  let paperAsk = 0;
+  let paperTimer = 0;
+  let paperRenderDue = false;
+  let paperFocused = false;
+  let paperOpenAt = "";    // The sheet to open when the workbook arrives.
+  const paperMark = (eng) => JSON.stringify([eng.revision, eng.sealed, Object.keys(eng.draft?.changes || {}), paperEdits]);
+  let paperEdits = 0;
+
+  const paperTyping = (main) => Boolean(paperGrid && main.contains(paperGrid.el) && paperGrid.busy());
+
+  const PAPER_CHOICES = () => {
+    const cfg = vouchingCfg(), both = (list) => list.map((value) => [value, value]);
+    return {
+      procStatus: { strict: true, items: both(PROC_STATUS.map(([value]) => value)) },
+      sampleResult: { strict: true, items: SAMPLE_RESULTS },
+      leadStatus: { strict: true, items: both(["Planned", "In Progress", "Tested", "Open", "N/A"]) },
+      yn: { strict: true, items: [["", "Not concluded"], ["Y", "Yes"], ["N", "NO"]] },
+      testResult: { items: both(["Verified", "Exception", "Partial"]) },
+      docType: { strict: true, items: both(["Tax invoice", "Contract", "Bank statement", "Confirmation", "Delivery note", "Proforma", "Quote", "Missing"]) },
+      sequence: { strict: true, items: both(["Gap", "Void", "Duplicate", "Backdated"]) },
+      vat: { items: both([...(cfg.verifiedTax || []), "Exempt", "Zero-rated", "Supplier not registered"]) },
+      casts: { items: both(cfg.casts || []) },
+      yesNo: { items: both(cfg.yesNo || []) },
+      classification: { items: both((cfg.classification || []).map((item) => (typeof item === "string" ? item : item.value || item.label))) },
+      period: { items: both(["This year", "Last year", "Next year"]) },
+      matterStatus: { items: both(["Open", "Cleared"]) },
+    };
+  };
+
+  /** Keeps one typed value in the client file, by the same rules as the form for that value. */
+  function setPaperValue(eng, sec, block, { path, kind, value }) {
+    const [root, ...rest] = path;
+    const occurrence = paperGrid.sheets().some((sheet) => sheet.key === "occurrence");
+    if (root === "sample") { setSampleField(eng, sec, block, rest[0], rest[1], value); return; }
+    if (root === "section" && rest[0] === "procedures") {
+      const proc = typeof rest[1] === "object" ? sec.procedures.find((row) => row.id === rest[1].id) : sec.procedures[rest[1]];
+      if (proc) setProcedureField(proc, proc.id || `${sec.code}-${sec.procedures.indexOf(proc)}`, rest[2], value);
+      return;
+    }
+    if (root === "lead" && rest[0] === "classes" && ["doc", "work"].includes(rest[4])) {
+      const row = wpFindRow(block, rest[3].id)?.row;
+      if (!row) return;
+      if (rest[4] === "doc") setDocumentField(row, rest[5], value);
+      else { row.work ||= {}; row.work[rest[5]] = value; }
+      syncOccurrenceResult(eng, block, row, occurrence);
+      return;
+    }
+    if (root === "lead" && rest[0] === "testingRows" && rest[2] === "exceptionRef" && occurrence) {
+      const row = (block.classes || []).flatMap((cls) => cls.rows || []).find((one) => one.sampleId === rest[1]);
+      if (row) { setOccurrenceException(eng, block, row, value, true); return; }
+    }
+    let holder = root === "section" ? sec : block;
+    if (root === "schedule") {
+      const key = rest.shift();
+      const area = wpFindAreaDef(sec.areaId || sec.code) || wpLegacyLeadAreaDef(sec.code);
+      const def = (area?.schedules || []).find((item) => item.ref === key) || { ref: key };
+      holder = wpEnsureScheduleBlock(eng, block, area, def);
+      if (rest[0] === "fields") { wpTemplatesLib().setNestedField(holder, rest[1], value); return; }
+    }
+    if (rest[0] === "fields") { (holder.fields ||= {})[rest[1]] = value; return; }
+    const testing = root === "schedule" && rest[0] === "testingRows" && Array.isArray(holder.testingRows) ? holder.testingRows[rest[1]] : null;
+    rest.forEach((key, at) => {
+      const last = at === rest.length - 1;
+      if (Array.isArray(holder) && typeof key === "object") key = holder.findIndex((row) => row && Object.entries(key).every(([name, held]) => row[name] === held));
+      else if (Array.isArray(holder) && typeof key === "string") key = holder.findIndex((row) => row && (row.sampleId === key || row.code === key));
+      if (key === -1 || !holder) { holder = null; return; }
+      if (Array.isArray(holder)) while (holder.length < key) holder.push({});
+      if (last) {
+        if (kind === "lines") holder[key] = value.split("\n").map((line) => line.trim()).filter((line) => line && line !== "None recorded");
+        else holder[key] = value;
+      } else {
+        if (holder[key] === undefined || holder[key] === null || holder[key] === "") holder[key] = typeof rest[at + 1] === "number" ? [] : {};
+        holder = holder[key];
+      }
+    });
+    if (testing && rest[rest.length - 1] === "docType") testing.docStatus = wpTemplatesLib().isProformaOrIneligibleDoc(testing, testing.documents?.[0] || {}) ? value : "Valid";
+  }
+
+  function ensurePaperGrid() {
+    if (paperGrid) return paperGrid;
+    const now = () => {
+      const eng = getActiveEngagement(), sec = leadSheetSection(eng, activeLeadSheet);
+      return { eng, sec, block: leadSheetBlock(eng, activeLeadSheet) };
+    };
+    const canEdit = () => { const eng = getActiveEngagement(); return Boolean(eng && !eng.sealed && !disk.get(eng.id)?.sealed); };
+    const saveAll = (eng, sec, block) => {
+      wpSyncClassAmounts(block);
+      sec.leadSheet = block;
+      markPending(eng, "sections");
+      saveState();
+      paperEdits += 1;
+      fetchPaper(eng, sec, 900);
+    };
+    paperGrid = window.EAF_WORKBOOK.createWorkbook({
+      canEdit,
+      choices(edit) {
+        const eng = getActiveEngagement();
+        if (edit.k === "evidence") return { items: (eng.evidence || []).map((item) => [item.ref, item.file && item.file !== item.ref ? `${item.ref}  ${item.file}` : item.ref]) };
+        if (edit.k === "exception") return { strict: true, items: [["", "None"], ...(eng.exceptions || []).map((ex) => [ex.id, `${ex.id}  ${String(ex.actual || ex.sourceRef || "").slice(0, 70)}`])] };
+        return PAPER_CHOICES()[edit.o] || null;
+      },
+      save(entries) {
+        const { eng, sec, block } = now();
+        if (!sec || !block) return "This paper is no longer in the file. Open it again from All papers.";
+        const waiting = awaitingEvidence.size;
+        entries.forEach((entry) => setPaperValue(eng, sec, block, entry));
+        saveAll(eng, sec, block);
+        if (awaitingEvidence.size > waiting) setTimeout(() => paperGrid.say("Add the evidence to finish this procedure. Until then it is kept as in progress."), 0);
+        return "";
+      },
+      locked(sheet, cell, reading) {
+        if (reading) return "This file is sealed. A partner can reopen it under Review, Sign-off.";
+        if (cell?.f !== undefined) return "This is worked out from other cells. The formula is in the bar above.";
+        return "This comes from somewhere else in the file, so it isn't typed here. You can type in the cells with a pale blue edge.";
+      },
+      tools(sheet, cell) {
+        const { eng, sec, block } = now(), list = [];
+        if (!sec || !canEdit()) return list;
+        if (cell?.e?.k === "evidence") {
+          const { p: path } = cell.e;
+          list.push({ label: "Add a document", accept: true, title: "Puts a document on file and records it in this cell", run: async (file) => {
+            const added = await addEvidenceFile(eng, file, sec.code);
+            if (!added) return;
+            const fresh = now();
+            const held = String(cell.e.t ?? cell.v ?? "").trim();
+            setPaperValue(fresh.eng, fresh.sec, fresh.block, { path, kind: "evidence", value: [held, added].filter(Boolean).join("; ") });
+            saveAll(fresh.eng, fresh.sec, fresh.block);
+            fetchPaper(fresh.eng, fresh.sec, 0);
+            toast(`${file.name} is on file as ${added}.`);
+          } });
+        }
+        if (cell?.e?.k === "exception") list.push({ label: "Add an exception", title: "Records an error that was found", run: openAddExceptionModal });
+        const area = wpFindAreaDef(sec.areaId || sec.code) || wpLegacyLeadAreaDef(sec.code);
+        const def = (area?.schedules || []).find((item) => item.ref === sheet.key);
+        if (sheet.key === "lead") {
+          const standard = CAT.updateProcedures({ code: sec.code, assertions: sec.assertions || [], procedures: sec.procedures || [] }, eng);
+          if (standard.added.length) list.push({ label: `Add ${standard.added.length} standard procedure${standard.added.length === 1 ? "" : "s"}`, title: "Changes nothing you have done", run: () => { sec.procedures = standard.procedures; saveAll(eng, sec, block); fetchPaper(eng, sec, 0); } });
+          // Two questions have no cell on the paper: why tested work is still enough after a risk changed, and what other work supports an item.
+          const changed = (eng.closeoutReadiness?.coverage || []).some((text) => /^Risk assessment changed/.test(text) && text.endsWith(` in ${sec.code}`));
+          const other = (eng.samples || []).filter((row) => String(row.section || "").trim() === sec.code).map((row) => testingRow(block, row.sampleId))
+            .some((row) => row?.result === "Alternative" && !(row.alternativeReason && row.alternativeSupport && row.reviewedBy));
+          if (changed || other) list.push({ label: changed ? "Say why the work is still enough" : "Say what other work was done", title: "Opens the form with the question", run: () => { paperView = "form"; activeLeadSheetSheet = "procedures"; renderMainContent(); } });
+          list.push({ label: "Change what is tested", title: "The assertions and procedures of this section", run: () => openSectionSetup(sec) });
+        }
+        if (sheet.key === "lead" || sheet.key === "occurrence") list.push({ label: "Choose a sample", title: "From the ledger", run: () => document.querySelector('.nav-tab[data-group="data"]')?.click() });
+        if (def) {
+          list.push({ label: "Add a document test", title: "A line to agree one entry to its document", run: () => {
+            const held = wpEnsureScheduleBlock(eng, block, area, def);
+            held.testingRows = Array.isArray(held.testingRows) ? held.testingRows : [];
+            held.testingRows.push(wpTemplatesLib().emptyTestingRow(held.testingRows.length + 1));
+            saveAll(eng, sec, block);
+            fetchPaper(eng, sec, 0);
+          } });
+        }
+        return list;
+      },
+      shown(sheet) { activeLeadSheetSheet = sheet.key || "lead"; },
+      left() { if (paperRenderDue) { paperRenderDue = false; renderSoon(); } },
+    });
+    return paperGrid;
+  }
+
+  /** Asks the engine for the workbook, with what is typed but not saved yet. */
+  function fetchPaper(eng, sec, wait = 0) {
+    clearTimeout(paperTimer);
+    const key = `${eng.id}|${sec.code}`, ask = paperAsk += 1;
+    paperTimer = setTimeout(async () => {
+      const mark = paperMark(eng);
+      let paper = null, problem = "";
+      try {
+        const { res, payload } = await apiFetch(`/api/engagements/${encodeURIComponent(eng.id)}/paper`, { method: "POST", body: JSON.stringify({ section: sec.code, changes: eng.sealed ? {} : eng.draft?.changes || {} }) });
+        if (res.ok && payload.ok) paper = payload.paper; else problem = payload?.error?.message || `The server answered ${res.status}.`;
+      } catch (_) { problem = "The app's server did not answer. Check that it is still running, then open the paper again."; }
+      if (ask !== paperAsk) return;  // Something was typed since, and a newer one is on its way.
+      const body = document.getElementById("paperGridHere");
+      if (!paper) {
+        if (paperOn === key) paperGrid.say(`The sheet could not be brought up to date. ${problem}`, true);
+        else if (body) body.innerHTML = `<div class="banner banner-warn" role="alert"><div><strong>This paper could not be opened.</strong> ${esc(problem)}</div></div>`;
+        return;
+      }
+      const put = () => {
+        if (ask !== paperAsk) return;
+        if (paperGrid.busy()) { setTimeout(put, 400); return; }
+        const first = paperOn !== key;
+        const host = document.getElementById("paperGridHere");
+        if (host && paperGrid.el.parentElement !== host) host.replaceChildren(paperGrid.el);
+        paperOn = key;
+        paperMade = mark;
+        paperGrid.load(paper, first ? (paperOpenAt === "procedures" ? "lead" : paperOpenAt) || "lead" : "");
+        if (first) activeLeadSheetSheet = paperGrid.sheet()?.key || "lead";
+        if (first && paperOpenAt === "procedures") toNextProcedure();
+        paperOpenAt = "";
+      };
+      put();
+    }, wait);
+  }
+
+  /** The first procedure that still needs work, or the first of all. */
+  function toNextProcedure() {
+    const status = (edit) => edit.o === "procStatus";
+    return paperGrid.find((edit, sheet, cell) => status(edit) && !/^(tested|not applicable|n\/a)/i.test(String(cell.v ?? ""))) || paperGrid.find(status);
+  }
+
+  function renderPaperGrid(container, eng, sec) {
+    ensurePaperGrid();
+    const key = `${eng.id}|${sec.code}`;
+    container.innerHTML = `<div id="paperGridHere" class="wb-host"></div>`;
+    const host = container.firstElementChild;
+    const wanted = activeLeadSheetSheet;
+    if (paperOn !== key) {
+      host.innerHTML = '<p class="wb-wait" role="status">Opening the paper…</p>';
+      paperGrid.forget();
+      paperOpenAt = wanted;
+      fetchPaper(eng, sec);
+      return;
+    }
+    const focused = paperFocused;
+    host.append(paperGrid.el);
+    paperGrid.back();
+    if (focused) paperGrid.focus();
+    if (wanted === "procedures") toNextProcedure();
+    else if (wanted && paperGrid.sheet()?.key !== wanted) paperGrid.open(wanted, { quiet: true });
+    activeLeadSheetSheet = paperGrid.sheet()?.key || "lead";
+    if (paperMade !== paperMark(eng)) fetchPaper(eng, sec, 300);
   }
 
   // Which assertions are tested on a section, and the wording of its procedures.
@@ -8493,10 +8735,7 @@ let groupActorName = '';
     container.querySelectorAll("[data-occ-exception]").forEach((select) => select.addEventListener("change", () => {
       const found = wpFindRow(block, select.dataset.occException);
       if (!found) return;
-      const entry = occurrenceEntry(block, found.row);
-      entry.exceptionRef = select.value;
-      entry.result = select.value ? "Exception" : "";
-      if (!select.value) syncOccurrenceResult(eng, block, found.row);
+      setOccurrenceException(eng, block, found.row, select.value);
       const sec = leadSheetSection(eng, activeLeadSheet);
       if (sec) sec.leadSheet = block;
       markPending(eng, "sections");
@@ -8645,13 +8884,13 @@ let groupActorName = '';
 
         <div class="wp750-band">
           <div class="wp750-band-row"><span>Total value as per annual financial statements</span><strong>${wpMoney(t.cy)}</strong><span class="wp750-band-tick">${wpTick("AFS", activeLeadSheet)}</span></div>
-          <div class="wp750-band-row"><span>Value of items verified to supporting documentation</span><strong>${wpMoney(t.verified)}</strong><span class="wp750-band-note">${inWords() ? "Added up" : "CC"} &middot; ${t.documents} document${t.documents === 1 ? "" : "s"} captured</span></div>
-          <div class="wp750-band-row wp750-band-pct"><span>% verified</span><strong>${wpPct(t.pct)}</strong><span class="wp750-band-note">${inWords() ? "Recalculated" : "&reg; recalculated"}, not typed</span></div>
+          <div class="wp750-band-row"><span>Value of items verified to supporting documentation</span><strong>${wpMoney(t.verified)}</strong><span class="wp750-band-note">Added up &middot; ${t.documents} document${t.documents === 1 ? "" : "s"} captured</span></div>
+          <div class="wp750-band-row wp750-band-pct"><span>% verified</span><strong>${wpPct(t.pct)}</strong><span class="wp750-band-note">Recalculated, not typed</span></div>
         </div>
 
         <div class="wp750-key">
-          <div class="wp750-block-label">${inWords() ? "What each test means" : "Key"}</div>
-          <p>${inWords() ? "" : `${wpTick("TB", wpRef)} agreed to the trial balance, lead sheet ${esc(activeLeadSheet)} &middot; ${wpTick("PYTB", "")} agreed to the prior-year trial balance &middot; ${wpTick("AFS", activeLeadSheet)} agreed to the annual financial statements &middot; CC cast and agreed &middot; &reg; recalculated &middot; `}Table 3: VAT treated correctly (${esc(vouchingCfg().verifiedTax.join(" / "))}) &middot; recalculate VAT at 15% &middot; invoice casts (excl + VAT = incl) &middot; capital in nature &middot; in name of company &middot; classification correct (Yes, or the difference named).</p>
+          <div class="wp750-block-label">What each test means</div>
+          <p>Table 3: VAT treated correctly (${esc(vouchingCfg().verifiedTax.join(" / "))}) &middot; recalculate VAT at 15% &middot; invoice casts (excl + VAT = incl) &middot; capital in nature &middot; in name of company &middot; classification correct (Yes, or the difference named).</p>
         </div>
 
         <div class="wp750-conclusion">
@@ -8956,8 +9195,8 @@ let groupActorName = '';
         <textarea class="wp750-textarea wp750-conclusion-text" data-wp-overall rows="8" placeholder="Recorded when the working papers are complete" aria-label="Section conclusion">${esc(block.conclusion || "")}</textarea>
         <div class="wp750-band" style="margin-top:14px">
           <div class="wp750-band-row"><span>Total value as per annual financial statements</span><strong>${wpMoney(totals.total)}</strong><span class="wp750-band-tick">${wpTick("AFS", activeLeadSheet)}</span></div>
-          <div class="wp750-band-row"><span>Value of items verified to supporting documentation</span><strong>${wpMoney(totals.verified)}</strong><span class="wp750-band-note">${inWords() ? "Added up" : "CC"} &middot; ${totals.documents} document${totals.documents === 1 ? "" : "s"} captured</span></div>
-          <div class="wp750-band-row wp750-band-pct"><span>% verified</span><strong>${wpPct(totals.pct)}</strong><span class="wp750-band-note">${inWords() ? "Recalculated" : "&reg; recalculated"}, not typed</span></div>
+          <div class="wp750-band-row"><span>Value of items verified to supporting documentation</span><strong>${wpMoney(totals.verified)}</strong><span class="wp750-band-note">Added up &middot; ${totals.documents} document${totals.documents === 1 ? "" : "s"} captured</span></div>
+          <div class="wp750-band-row wp750-band-pct"><span>% verified</span><strong>${wpPct(totals.pct)}</strong><span class="wp750-band-note">Recalculated, not typed</span></div>
         </div>
         <div class="wp750-note-block">
           <div class="wp750-block-label">Open items</div>
@@ -9600,14 +9839,29 @@ let groupActorName = '';
 
   // The work page lists the same items with one result each. What is filled in beside the invoice is carried there, so
   // nothing is typed twice. A result somebody chose there as an exception or other work is left alone.
-  function syncOccurrenceResult(eng, block, row) {
-    if (!row.sampleId || activeLeadSheetSheet !== "occurrence") return;
+  function syncOccurrenceResult(eng, block, row, onSheet = activeLeadSheetSheet === "occurrence") {
+    if (!row.sampleId || !onSheet) return;
     const item = occurrenceItemsFor(eng, block).find((one) => one.row === row);
     if (!item) return;
     const entry = occurrenceEntry(block, row);
     entry.doc = { ...entry.doc, amount: wpTemplatesLib().documentShare(row.doc) ?? entry.doc?.amount ?? "", evidenceRef: row.doc?.evidenceRef || entry.doc?.evidenceRef || "" };
     entry.evidenceRef = row.doc?.evidenceRef || entry.evidenceRef || "";
     if (["", "Verified"].includes(entry.result || "")) entry.result = item.proven && entry.evidenceRef ? "Verified" : item.open || item.gap ? "" : entry.result || "";
+  }
+
+  function setDocumentField(row, field, value) {
+    if (!row.doc) row.doc = { date: "", invoiceNumber: "", supplier: "", description: "", excl: "", vat: "", incl: "" };
+    row.doc[field] = ["excl", "vat", "incl", "portion"].includes(field) ? (value === "" ? "" : wpNum(value)) : value;
+    if (["excl", "vat"].includes(field) && (row.doc.excl ?? "") !== "" && (row.doc.vat ?? "") !== "") {
+      row.doc.incl = Math.round((wpNum(row.doc.excl) + wpNum(row.doc.vat)) * 100) / 100;
+    }
+  }
+
+  function setOccurrenceException(eng, block, row, value, onSheet) {
+    const entry = occurrenceEntry(block, row);
+    entry.exceptionRef = value;
+    entry.result = value ? "Exception" : "";
+    if (!value) syncOccurrenceResult(eng, block, row, onSheet);
   }
 
   function wpBind(container, eng, block) {
@@ -9665,13 +9919,8 @@ let groupActorName = '';
           }
         }
         commit(() => {
-          const row = found.row;
-          if (!row.doc) row.doc = { date: "", invoiceNumber: "", supplier: "", description: "", excl: "", vat: "", incl: "" };
-          row.doc[field] = ["excl", "vat", "incl", "portion"].includes(field) ? (value === "" ? "" : wpNum(value)) : value;
-          if (["excl", "vat"].includes(field) && row.doc.excl !== "" && row.doc.vat !== "") {
-            row.doc.incl = Math.round((wpNum(row.doc.excl) + wpNum(row.doc.vat)) * 100) / 100;
-          }
-          syncOccurrenceResult(eng, block, row);
+          setDocumentField(found.row, field, value);
+          syncOccurrenceResult(eng, block, found.row);
         });
         toast(`Saved for ${found.cls.class || found.cls.ref}.`);
       });
@@ -12726,6 +12975,8 @@ let groupActorName = '';
       activeLeadSheetClass = "";
     }
 
+    const canGrid = Boolean(selectedSec) && adapter.mode === "server" && disk.has(eng.id);
+    const onGrid = canGrid && paperView === "sheet";
     const sectionGroups = wpGroupIndexSections(sections);
     const sectionGroupsHtml = sectionGroups
       .map(({ area, items }) => `<div class="wp-index-group" data-wp-filter-group>
@@ -12759,12 +13010,17 @@ let groupActorName = '';
       detailEyebrow = ref;
       detailTitle = selectedSec.name || selectedSec.code || "Lead sheet";
       detailSub = area;
-      detailActionsHtml = `<button type="button" class="btn btn-sm" id="wpDetailAreaLib">Add a section</button>
+      const progress = sectionProgress(selectedSec);
+      detailActionsHtml = `${onGrid && progress.total ? `<span class="wp-progress">${progress.done} of ${progress.total} procedures tested</span>` : ""}
+        ${canGrid ? `<span class="wp-views" role="group" aria-label="How the paper is shown"><button type="button" data-paper-view="sheet" aria-pressed="${onGrid}">Workbook</button><button type="button" data-paper-view="form" aria-pressed="${!onGrid}">Form</button></span>` : ""}
+        <button type="button" class="btn btn-sm" id="wpDetailAreaLib">Add a section</button>
         <button type="button" class="btn btn-sm btn-export" id="wpDetailExport">Save to Excel</button>`;
     }
 
+    paperFocused = Boolean(paperGrid && paperGrid.el.contains(document.activeElement));
+    if (paperGrid && container.contains(paperGrid.el)) paperGrid.leave();
     container.innerHTML = `
-      <div class="workpapers-layout">
+      <div class="workpapers-layout${onGrid ? ` is-workbook${paperIndexOpen ? " is-index-open" : ""}` : ""}">
         <aside class="wp-index" aria-label="Workpapers index">
           <div class="wp-index-head">
             <input type="search" id="wpIndexSearch" class="input wp-search-input" placeholder="Search workpapers…" aria-label="Search workpapers" autocomplete="off" value="${esc(wpIndexSearch)}" />
@@ -12804,6 +13060,7 @@ let groupActorName = '';
         </aside>
         <section class="wp-detail" aria-label="Workpapers detail">
           <header class="wp-detail-head" id="wpDetailHead">
+            ${onGrid ? `<button type="button" class="btn btn-sm" data-paper-view="index" aria-expanded="${paperIndexOpen}">All papers</button>` : ""}
             <div class="wp-detail-heading">
               ${selectedSec ? `<div class="wp-detail-eyebrow">${esc(detailEyebrow)}</div>` : ""}
               <h1 class="wp-detail-title">${esc(detailTitle)}</h1>
@@ -12812,7 +13069,7 @@ let groupActorName = '';
             <div class="wp-detail-actions" id="wpDetailActions">${detailActionsHtml}</div>
           </header>
           <div class="wp-detail-body" id="wpDetailBody"></div>
-          ${selectedSec ? fileMarginHtml(eng, selectedSec) : ""}
+          ${selectedSec && !onGrid ? fileMarginHtml(eng, selectedSec) : ""}
         </section>
       </div>`;
 
@@ -12828,6 +13085,8 @@ let groupActorName = '';
       renderAllocationTab(detailBody);
       const legacyHeading = detailBody.querySelector(".page-heading");
       if (legacyHeading) legacyHeading.remove();
+    } else if (onGrid) {
+      renderPaperGrid(detailBody, eng, selectedSec);
     } else if (selectedSec) {
       const configured = leadSheetCodes(eng);
       if (!configured.length || configured.includes(selectedKey)) {
@@ -12850,6 +13109,17 @@ let groupActorName = '';
       added?.scrollIntoView({ block: "center" });
       added?.focus({ preventScroll: true });
     });
+    container.querySelectorAll("[data-paper-view]").forEach((button) => button.addEventListener("click", () => {
+      const view = button.dataset.paperView;
+      if (paperGrid && !paperGrid.finish()) return;
+      if (view === "index") paperIndexOpen = !paperIndexOpen;
+      else {
+        paperView = view;
+        try { localStorage.setItem("eaf_paper_view", view); } catch (_) { /* the choice lasts for this visit */ }
+      }
+      renderMainContent();
+      container.querySelector(`[data-paper-view="${view}"]`)?.focus({ preventScroll: true });
+    }));
     container.querySelector("#wpDetailAreaLib")?.addEventListener("click", () => wpOpenAreaLibraryModal(eng, false));
     container.querySelector("#wpDetailExport")?.addEventListener("click", () => wpExportWorkbook(eng, "wp-xlsx", activeLeadSheet));
 
@@ -12876,7 +13146,8 @@ let groupActorName = '';
         return;
       }
       const selectBtn = event.target.closest("[data-wp-select]");
-      if (!selectBtn) return;
+      if (!selectBtn || (paperGrid && !paperGrid.finish())) return;
+      paperIndexOpen = false;
       selectWorkpapersKey(String(selectBtn.dataset.wpSelect || ""));
     });
     applyWpIndexFilter(container);
