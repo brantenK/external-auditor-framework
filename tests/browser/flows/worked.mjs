@@ -86,7 +86,7 @@ export default async function worked() {
       const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       if (over > 1) throw new Error(`The page is ${over} pixels wider than the window.`);
     };
-    const paper = async (code, sheet) => { await nav("workpapers"); await page.click(`[data-wp-select="${code}"]`); await page.click(`[data-wp-sheet="${sheet}"]`); };
+    const paper = async (code, sheet) => { await nav("workpapers"); await page.click(`[data-wp-select="${code}"]`); await page.click(`[data-wp-sheet="${sheet}"]`); await page.waitForSelector(`[data-wp-sheet="${sheet}"][aria-selected="true"]`); };
     const places = [
       ["home", () => nav("home")],
       ["lead sheet", () => paper("750", "lead")],

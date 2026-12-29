@@ -845,6 +845,12 @@ let groupActorName = '';
     };
   }
 
+  // A stored "420 - Cash" shown with the numbering this file uses.
+  function paperName(stored) {
+    const [, code, name] = /^(\S+)\s*[-·]\s*(.+)$/.exec(String(stored || "")) || [];
+    return code ? `${schemeRefForArea(code)} ${name}` : String(stored || "");
+  }
+
   function schemeRefForArea(areaOrCode, subSuffix = "") {
     if (!areaOrCode) return "";
     const isObj = typeof areaOrCode === "object";
@@ -3279,7 +3285,7 @@ let groupActorName = '';
             return `<li class="${mine.length ? "is-in" : ""}">
               <span class="record-mark" aria-hidden="true">${mine.length ? "✓" : ""}</span>
               <div><strong>${esc(item.label)}</strong>
-                <span>${mine.length ? mine.map((file) => esc([file.sourceName, `${Number(file.rowCount).toLocaleString("en-US")} lines`, file.period, file.importedAt ? `brought in ${String(file.importedAt).slice(0, 10)}` : ""].filter(Boolean).join(" · "))).join("<br>") + (figures ? ` · ${esc(figures)}` : "") : esc(item.hint)}</span></div>
+                <span>${mine.length ? mine.map((file) => esc([file.sourceName, `${Number(file.rowCount).toLocaleString("en-US")} lines`, file.period, file.importedAt ? `brought in ${String(file.importedAt).slice(0, 10)}` : ""].filter(Boolean).join(", "))).join("<br>") + (figures ? `, ${esc(figures)}` : "") : esc(item.hint)}</span></div>
               <button type="button" class="btn btn-sm" data-import-kind="${key}" ${canAdd ? "" : "disabled"}>${mine.length ? "Add or replace" : "Bring in"}</button>
             </li>`;
           }).join("")}
@@ -4036,7 +4042,7 @@ let groupActorName = '';
                   <button type="button" class="option-card ${wizard.sectionCode === s.code ? "selected" : ""}" data-sec="${esc(s.code)}">
                     <div class="option-code">${esc(schemeRefForArea(s.areaId || s.code))}</div>
                     <div class="option-title">${esc(s.name)}</div>
-                    <div class="option-desc">${esc(s.desc)}</div>
+                    <div class="option-desc">${esc(String(s.desc || "").replace(/ \([^)]*schedules?:[^)]*\)/, ""))}</div>
                   </button>`
                   )
                   .join("")}
@@ -4860,7 +4866,7 @@ let groupActorName = '';
     }
     const name = (key) => new Date(`${key}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
     const money = (value) => moneyCell(wpRound2(value));
-    const pct = (part, whole) => (Math.abs(whole) > 0.005 ? `${((part / whole) * 100).toFixed(1)}%` : "–");
+    const pct = (part, whole) => { const n = Math.abs(whole) > 0.005 ? (part / whole) * 100 : null; return n === null ? "–" : n < 0 ? `(${Math.abs(n).toFixed(1)}%)` : `${n.toFixed(1)}%`; };
     const total = (field) => months.reduce((sum, month) => sum + month[field], 0);
     const chosen = accounts.find((acct) => acct.key === monthlyAccount);
     const top = Math.max(1, ...months.map((month) => Math.abs(month.chosen)));
@@ -6005,7 +6011,7 @@ let groupActorName = '';
     } else if (comparisons.ct.exceeded) {
       conclusion = "Above Clearly Trivial (CT) — must be accumulated and presented to management";
     } else if (comparisons.ct.confirmed) {
-      conclusion = "Below Clearly Trivial (CT)";
+      conclusion = "Everything found so far is below clearly trivial.";
     }
     return {
       rows,
@@ -7182,6 +7188,7 @@ let groupActorName = '';
   }
 
   // The sheets of the open paper are listed under it in the index, like the contents page of a file.
+  // Called once its buttons work, because they leave the page they were drawn on.
   function sheetsIntoIndex(container) {
     const nav = container.querySelector(".wp750-sheetnav");
     const item = document.querySelector(".wp-index-section.is-selected");
@@ -7323,7 +7330,6 @@ let groupActorName = '';
       <div id="wpSheetBody"></div>
       ${wpRenderDormantDrawerHtml(eng)}`;
 
-    if (embedded) sheetsIntoIndex(container);
     document.querySelector(".wp-detail")?.classList.toggle("is-wide", !["lead", "procedures", "conclusion"].includes(activeLeadSheetSheet));
 
     const body = container.querySelector("#wpSheetBody");
@@ -7415,6 +7421,7 @@ let groupActorName = '';
         renderMainContent();
       });
     });
+    if (embedded) sheetsIntoIndex(container);
     container.querySelectorAll("[data-activate-dormant]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const dArea = wpFindAreaDef(btn.getAttribute("data-activate-dormant"));
@@ -9993,7 +10000,7 @@ let groupActorName = '';
                         (ex, idx) => `
                       <tr>
                         <td class="ctx-mono exc-id-cell">${esc(ex.id)}</td>
-                        <td><strong>${esc(ex.section)}</strong><br/><span style="color:var(--text-muted)">${esc(ex.assertion)}</span></td>
+                        <td><strong>${esc(paperName(ex.section))}</strong><br/><span style="color:var(--text-muted)">${esc(ex.assertion)}</span></td>
                         <td class="ctx-mono">${esc(ex.sourceRef)}</td>
                         <td><div>Expected: ${esc(ex.expected)}</div><div>Found: ${esc(ex.actual)}</div></td>
                         <td class="num">${esc(formatMoney(ex.variance))}${ex.projectedVariance ? `<div class="card-sub">Projected: ${esc(formatMoney(ex.projectedVariance))}</div>` : ""}</td>
@@ -10876,7 +10883,7 @@ let groupActorName = '';
         <button type="button" class="btn btn-ghost btn-sm" id="mClose">✕</button>
       </div>
       <div class="modal-body">
-        <p><strong>${esc(ex.section)}</strong> · ${esc(ex.assertion)}<br><span class="card-sub">${esc(ex.sourceRef)} · ${esc(ex.expected)} vs ${esc(ex.actual)}</span></p>
+        <p><strong>${esc(paperName(ex.section))}</strong>, ${esc(ex.assertion)}<br><span class="card-sub">${esc(ex.sourceRef)} · ${esc(ex.expected)} vs ${esc(ex.actual)}</span></p>
         <div class="field"><label for="exEvidence">Evidence that settled it</label>
           <input class="input ctx-mono" id="exEvidence" placeholder="e.g. INV-2026-089 p2, or 05_Evidence/EXC-0003-credit-note.pdf" required></div>
         <div class="field"><label for="exNote">What was tested again, and the result</label>
@@ -12194,7 +12201,7 @@ let groupActorName = '';
     const items = (stage, count) => `<ul>${stage.items.slice(0, count).map((item) => `<li><button type="button" ${fileGo(item.to)}>${esc(words(item))}</button></li>`).join("")}${stage.left > count ? `<li><button type="button" data-home-goto="review">${stage.left - count} more</button></li>` : ""}</ul>`;
     const state = (stage) => (stage.done ? "is-done" : stage === now ? "is-now" : "");
     return `<div class="file-home"><article class="file-main"><header><h1>${esc(eng.clientName)}</h1><p>Audit file for the year ended ${esc(longDate(eng.yearEnd) || "to be confirmed")}${eng.framework ? `, prepared under ${esc(eng.framework)}` : ""}</p></header>
-      <ol class="file-contents">${stages.map((stage, index) => `<li class="${state(stage)}"><h2><button type="button" data-home-stage="${index}">${esc(stage.title)}</button><span>${stage.done ? "Done" : `${stage.left} left`}</span></h2>${stage.id === "papers" ? filePapersTable(eng) || items(stage, 3) : stage.done ? "" : items(stage, 3)}</li>`).join("")}</ol></article>
+      <ol class="file-contents">${stages.map((stage, index) => `<li class="${state(stage)}"><h2><button type="button" data-home-stage="${index}">${esc(stage.title)}</button><span>${stage.done ? "Done" : `${stage.left} left`}</span></h2>${stage.id === "papers" ? filePapersTable(eng) || items(stage, 3) : stage === now ? items(stage, 3) : ""}</li>`).join("")}</ol></article>
       <aside class="file-side">${nextHtml}${figures}</aside></div>`;
   }
 

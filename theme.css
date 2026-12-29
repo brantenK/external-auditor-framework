@@ -65,7 +65,7 @@ html:root {
   & .sidebar .sidebar-new-btn { min-height: 28px; background: none; color: #fff; border: 1px solid #8b9499; } & .sidebar .sidebar-field-label { font-size: 12.5px; font-weight: 500; color: #d5dadd; } & .sidebar :focus-visible { outline-color: #fff !important; } & .nav-tab.active:focus-visible { outline-color: var(--focus) !important; outline-offset: -3px; }
   & .nav-tabs { gap: 4px; } & .nav-tab { min-height: 36px; padding: 0 10px; border: 0; border-radius: 0; background: #485056; color: #fff; font-size: 15px; font-weight: 500; } & .nav-tab:hover { background: #5a646a; color: #fff; }
   & .nav-tab.active, & .nav-tab[aria-current="page"] { background: var(--sheet); color: var(--ink); font-weight: 650; } & .nav-tab .tab-count { color: inherit !important; font-size: 13px; font-weight: 500; }
-  & .sidebar-footer { padding: 0; border: 0; gap: 8px; } & .sidebar-scheme { padding: 0 12px 0 0; } & .scheme-toggle { background: none; border: 1px solid var(--border-strong); border-radius: 0; padding: 0; } & .scheme-btn { border-radius: 0; padding: 3px 6px; font-size: 12px; background: none; color: #d5dadd; } & .scheme-btn.active { background: var(--sheet); color: var(--ink); box-shadow: none; }
+  & .sidebar-footer { padding: 0; border: 0; gap: 8px; } & .sidebar-scheme { padding: 0 10px 0 0; } & .scheme-toggle { max-width: 100%; } & .scheme-toggle { background: none; border: 1px solid var(--border-strong); border-radius: 0; padding: 0; } & .scheme-btn { border-radius: 0; padding: 3px 5px; font-size: 12px; background: none; color: #d5dadd; } & .scheme-btn.active { background: var(--sheet); color: var(--ink); box-shadow: none; }
   & .nav-footer-link { font-size: 13.5px; color: #d5dadd; background: none; padding-left: 0; min-height: 28px; }
 
   & .workspace { background: var(--sheet); min-height: 100vh; }
@@ -162,9 +162,13 @@ html:root {
   & .misstatement-sums { display: grid; grid-template-columns: 1fr 1.15fr; gap: 0 40px; align-items: start; margin-bottom: 10px; } & .misstatement-sums td:last-child { width: 1%; min-width: 74px; font: 400 13.5px/1.3 var(--font); color: var(--text-muted); white-space: nowrap; } & .misstatement-sums .sum :is(th, td) { border-top: 1px solid var(--ink); border-bottom: 3px double var(--ink); font-weight: 700; } & .misstatement-sums .is-exceeded :is(th, td) { color: var(--red) !important; font-weight: 600; }
 
   /* Client records */
+  & .record-list li { padding: 5px 0; } & .record-list strong { font: 600 14.5px/1.35 var(--paper); } & .record-list .record-mark { width: 16px; height: 16px; border-radius: 0; font-size: 15px; } & .record-list .is-in .record-mark { border: 0; background: none; }
   & .leave-out { display: flex; gap: 6px; } & .leave-out .input { min-width: 90px; } & .review-table td .field-hint { display: inline; margin-left: 8px; } & .review-table .select-input { width: 100%; max-width: 240px; } & .review-table :is(.input, .select-input) { min-height: 26px; padding-block: 1px; } & .review-table .btn { min-height: 26px; padding: 1px 10px; } & .review-table td:has(.input, .select-input, .btn) { padding-block: 1px; vertical-align: middle; }
   & .review-table tfoot :is(th, td) { border-top: 1px solid var(--ink); border-bottom: 3px double var(--ink); font-weight: 700; }
   & .monthly-bar i { height: 9px; border-radius: 0; background: var(--border-strong); } & .monthly-bar i.is-below { background: var(--red); }
+
+  & .file-table .ref, & .wp750-table .wp750-mono { white-space: nowrap; } & tr:has(td > :is(.input, .select-input, .wp750-input, select), .leave-out) > td { vertical-align: middle !important; }
+  & .hub-bar { align-items: stretch; } & .hub-tab { min-height: 34px; } & .pill-row { margin-top: 8px; } & .card-header .pill-row { margin-top: 0; }
 
   /* First open */
   & .welcome { max-width: 760px; margin: 34px 0 0; } & .welcome h1 { font: 600 34px/1.1 var(--paper); } & .welcome > p { color: var(--text); font: 400 17px/1.4 var(--paper); } & .welcome-steps { border-top-color: var(--ink); } & .welcome-steps li { padding: 9px 0; font: 400 15px/1.4 var(--paper); } & .welcome-steps li::before { color: var(--text); font-weight: 600; } & .welcome-steps span { color: var(--text); }
@@ -190,8 +194,9 @@ html:root {
   & .app-shell { background: linear-gradient(90deg, var(--spine) var(--sidebar-width), var(--sheet) 0); }
 
   @media (max-width: 1240px) {
-    & .workpapers-layout { grid-template-columns: 224px minmax(0, 1fr); }
-    & .wp-detail:has(.file-margin) { grid-template-columns: minmax(0, 1fr) 160px; }
+    & .workpapers-layout { grid-template-columns: 206px minmax(0, 1fr); } & .wp-detail-body { padding-inline: 16px; } & .wp-detail-head { padding-inline: 16px; } & .wp750-table :is(td, .num) { padding-left: 9px; }
+    & .wp-detail:has(.file-margin) { display: flex; } & .wp-detail:has(.file-margin) .file-margin { order: 1; display: flex; flex: none; flex-wrap: wrap; align-items: baseline; gap: 2px 26px; padding: 0 24px 7px; border: 0; overflow: visible; } & .wp-detail:has(.file-margin) .wp-detail-body { order: 2; }
+    & .file-margin section { display: flex; align-items: baseline; gap: 8px; margin: 0; } & .file-margin h2 { display: none; } & .file-margin dl { display: flex; gap: 4px 18px; } & .file-margin dl > div { padding: 0; gap: 6px; } & .file-margin ul { display: flex; gap: 14px; } & .file-margin li { padding: 0; } & .file-margin section:nth-child(n + 3) { display: none; }
     & .file-home { grid-template-columns: minmax(0, 1fr) 210px; }
   }
   @media (max-width: 1000px) {
@@ -208,6 +213,6 @@ html:root {
     --text: #f1f3f4; --text-muted: #a9b2b7; --border: #3a4246; --border-strong: #78848a; --accent: #f1f3f4; --accent-soft: #1d2124; --accent-text: #f1f3f4; --focus: #8db4ff; --primary-ink: #1d2124;
     --green: #7ccb95; --green-soft: #1d2124; --amber: #e3b567; --amber-soft: #1d2124; --red: #ff9a90; --red-soft: #1d2124; --blue: #9dbcf5; --blue-soft: #1d2124; --spine: #0f1213;
     color-scheme: dark;
-    & .nav-tab { background: #2b3236; } & .nav-tab:hover { background: #384146; } & .modal-backdrop { background: rgba(0, 0, 0, .65); }
+    & .nav-tab:not(.active, [aria-current="page"], .nav-footer-link) { background: #262d31; } & .nav-tab:hover:not(.active, .nav-footer-link) { background: #384146; } & .nav-tab.active, & .nav-tab[aria-current="page"], & .scheme-btn.active { background: var(--ink); color: #14181a; } & .modal-backdrop { background: rgba(0, 0, 0, .65); }
   }
 }
