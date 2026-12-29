@@ -378,7 +378,9 @@ export function evaluateAreaSchedule(planKeyOrRef, payloadOrSchedRef, contextOrP
 
   const resolved = resolveRef(targetKey, context?.referenceScheme || "international");
   const evalPayload = payload && typeof payload === "object" ? payload : {};
-  const evalContext = context && typeof context === "object" ? context : {};
+  // The calculators read the year-end and currency from the engagement itself, as the screens pass it.
+  const given = context && typeof context === "object" ? context : {};
+  const evalContext = given.engagement && typeof given.engagement === "object" ? { ...given.engagement, ...given } : given;
 
   let result;
   if (resolved && resolved.kind === "schedule") {
