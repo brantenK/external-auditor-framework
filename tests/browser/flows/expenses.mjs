@@ -231,7 +231,7 @@ export default async function expenses() {
       await page.fill("#jnDesc", "Last year's audit fee expensed in 2025, EXC-0001");
       await page.selectOption("#jnStatus", "Waived");
       await page.click("#mSaveJnl"); await toast(/saved/);
-      for (;) {
+      for (;;) {
         const button = page.locator("[data-clear-ex]").first();
         if (!await button.count()) break;
         const words = await button.evaluate((el) => el.closest("tr").textContent);
