@@ -1336,7 +1336,7 @@ let groupActorName = '';
       const names = (status.principals || []).map((item) => `${item.principal} (${item.role})`).join(", ");
       return `<div class="banner banner-ok" role="status"><strong>Signed approval is required.</strong> Enrolled identities: ${esc(names)}. Each protected action needs that signer's detached receipt.</div>`;
     }
-    return `<div class="banner banner-info" role="status"><strong>Manual approval is active.</strong> No signing identities are enrolled. Enroll each public key with audit_engine.py enroll-signer. Private keys stay with the signer.</div>`;
+    return '<p class="card-sub approval-note">Approvals are recorded by the name each person gives. To make each approver prove who they are, set up signing keys as the README describes.</p>';
   }
 
   function sendAppCommand(eng, fields, expected = disk.get(eng.id)) {
@@ -2525,7 +2525,7 @@ let groupActorName = '';
     const el = (suffix) => document.getElementById("dataSample" + suffix);
     const from = () => document.querySelector('[name="dataSampleFrom"]:checked')?.value || "list";
     const section = () => sections.find((sec) => sec.code === el("Section").value);
-    const paperText = (sec, ref) => formatWpRefForScheme(ref, wpFindAreaDef(sec.areaId || sec.code)) || ref;
+    const paperText = (sec, ref) => formatWpRefForScheme(ref, wpFindAreaDef(sec.areaId || sec.code) || wpLegacyLeadAreaDef(sec.code)) || ref;
     // The file keeps one reference whichever numbering is on screen.
     const paperRef = () => {
       const sec = section();
@@ -2624,7 +2624,7 @@ let groupActorName = '';
         eng, op: "select-sample", input,
         validate: (result) => result?.saved === true && Boolean(result.designId),
         onDone: closeModal,
-        successMessage: (result) => `${result.size} item${result.size === 1 ? "" : "s"} chosen for ${paperText(sec, paper)}. They are listed under Sample selections.`,
+        successMessage: (result) => `${result.size} item${result.size === 1 ? "" : "s"} chosen for ${paperText(sec, paper)}. They are listed under Samples.`,
       });
       if (!ok && el("Submit")) { button.disabled = false; button.textContent = "Choose the sample"; }
     });
@@ -3678,12 +3678,9 @@ let groupActorName = '';
     const allowNA = checkpoint?.allowNA && (item !== "SR-05" || !eng.caseWarePath?.trim());
     const current = eng.review?.items?.[item];
     const ran = checkpoint?.requiresCheck ? reviewRuns[eng.id]?.[checkpoint.requiresCheck] : null;
-    const requiredRole = ["final", "seal", "unseal", "recover-archive"].includes(action) ? "partner"
-      : ["reviewed", "reopen"].includes(action) ? "reviewer" : adapter.role || "preparer";
-    const needsRoleSwitch = adapter.mode === "server" && (
-      (requiredRole === "partner" && adapter.role !== "partner")
-      || (requiredRole === "reviewer" && !["reviewer", "partner"].includes(adapter.role))
-    );
+    // The same rule the engine applies: one role for each act, so nobody approves their own work.
+    const requiredRole = action === "prepared" ? "preparer" : ["reviewed", "check", "raise", "clear"].includes(action) ? "reviewer" : "partner";
+    const needsRoleSwitch = adapter.mode === "server" && (adapter.role || "preparer") !== requiredRole;
     showModal(`
       <div class="modal-header"><h3 class="card-title">${esc(reviewLabels[action] || action)}</h3>
         <button type="button" class="btn btn-ghost btn-sm" id="mClose" aria-label="Close">✕</button></div>

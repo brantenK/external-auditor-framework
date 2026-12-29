@@ -169,7 +169,22 @@ export default async function signoff() {
       await left();
       await time("check totals and names", async () => { await page.click("#btnRunChecks"); await toast(/Both checks passed/); });
     });
+    const sign = async (action) => {
+      await page.click(`[data-review-action="${action}"]`);
+      await page.fill("#reviewReference", "Read the whole file");
+      await page.click("#reviewForm [type=submit]");
+      await page.waitForFunction(() => document.getElementById("modalBackdrop").classList.contains("hidden"), null, { timeout: 30000 })
+        .catch(async () => { throw new Error(await text("#modalCard")); });
+    };
+    await step("the preparer cannot approve their own work", async () => {
+      await sign("prepared");
+      await page.click('[data-review-action="reviewed"]');
+      if (!await page.isDisabled("#reviewForm [type=submit]")) throw new Error("A preparer could approve the review.");
+      await shot("role needed");
+      await page.click("#mClose");
+    });
     await step("record every review check", async () => {
+      await role("reviewer", "Lerato Reviewer");
       const ids = await page.$$eval('[data-review-action="check"]', (els) => els.map((el) => el.dataset.reviewItem));
       for (const id of ids) {
         await page.click(`[data-review-action="check"][data-review-item="${id}"]`);
@@ -186,21 +201,7 @@ export default async function signoff() {
       if (gaps.length) throw new Error(`Still left: ${gaps.join(" | ")}`);
       await shot("ready to sign full", { fullPage: true });
     });
-    const sign = async (action) => {
-      await page.click(`[data-review-action="${action}"]`);
-      await page.fill("#reviewReference", "Read the whole file");
-      await page.click("#reviewForm [type=submit]");
-      await page.waitForFunction(() => document.getElementById("modalBackdrop").classList.contains("hidden"), null, { timeout: 30000 })
-        .catch(async () => { throw new Error(await text("#modalCard")); });
-    };
-    await step("the preparer cannot approve their own work", async () => {
-      await sign("prepared");
-      await page.click('[data-review-action="reviewed"]');
-      if (!await page.isDisabled("#reviewForm [type=submit]")) throw new Error("A preparer could approve the review.");
-      await shot("role needed");
-      await page.click("#mClose");
-    });
-    await step("senior review", async () => { await role("reviewer", "Lerato Reviewer"); await sign("reviewed"); });
+    await step("senior review", () => sign("reviewed"));
     await step("partner sign-off", async () => { await role("partner", "Thandi Partner"); await sign("final"); });
     await step("seal the file", async () => {
       await time("seal the file", () => sign("seal"));
