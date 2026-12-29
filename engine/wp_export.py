@@ -189,7 +189,7 @@ _PROCEDURE_TICKS = (
     ("V^CINV", r"\bvouch\w*\b[^.]*\binvoice"),
     ("V^BANK", r"\bbank statement"),
     ("I^INS", r"\b(?:inspect|physically|attend)"),
-    ("A^REV", r"\b(?:analytical|trend|expectation)"),
+    ("A^REV", r"\b(?:analytical|trend|expectation|compare each balance with last year)"),
     ("E^ENQ", r"\b(?:enquir|inquir|discuss)"),
     ("B^TB", r"\b(?:reconcile|agree|tie)\w*\b[^.]*\btrial balance"),
 )
