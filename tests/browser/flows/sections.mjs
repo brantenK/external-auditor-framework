@@ -10,9 +10,9 @@ export default async function sections() {
   const cells = (words) => page.locator(".wb-cells .wb-cell", { hasText: words });
   try {
     await step("start a client", () => start("Drakensberg Holdings (Pty) Ltd", "za"));
-    await step("bring in the figures", async () => { await bringIn(TB, GL); await page.click("#tbFillLeadSheets"); await saved(); });
+    await step("bring in the figures", async () => { await bringIn(...[TB, GL].map((book) => book.replaceAll("5300,Repairs and Maintenance", "5000,Cost of Sales - Materials"))); await page.click("#tbFillLeadSheets"); await saved(); });
     await step("add every section", async () => {
-      await workbook("750");
+      await workbook("720");
       await page.click("#wpDetailAreaLib");
       const areas = await page.$$eval("[data-lib-open], [data-lib-activate]", (els) => els.map((el) => el.dataset.libOpen || el.dataset.libActivate));
       await page.click("#mCancel");
@@ -28,7 +28,7 @@ export default async function sections() {
       await saved();
     });
     const codes = await page.$$eval(".wp-index-section", (els) => els.map((el) => el.dataset.wpSelect));
-    await step("the library is all there", async () => { if (codes.length < 29) throw new Error(`Only ${codes.length} sections: ${codes.join(", ")}.`); });
+    await step("the library is all there", async () => { if (codes.length < 29 || !codes.includes("720")) throw new Error(`Only ${codes.length} sections: ${codes.join(", ")}.`); });
     for (const code of codes) {
       await step(`section ${code}`, async () => {
         await workbook(code);
