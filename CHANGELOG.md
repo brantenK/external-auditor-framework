@@ -23,6 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Country:** can be chosen for a new file and changed in the engagement profile.
 
 ### Changed
+- **The three steps every lead sheet shares** are in plain words and no longer mention links the exported papers don't have. A file in progress keeps any step already worked on.
 - **New items before sign-off:** a control relied on needs a recorded test with a result, a recorded service organisation needs evidence and a conclusion, each control weakness needs the auditor's decision, and a South African file needs the auditor's record on reportable irregularities. Files already reviewed, signed or sealed are not affected.
 - **Agents can't record the auditor's decisions:** `update_planning` and `update_completion` refuse the opinion and its basis, whether a weakness is significant and whether an irregularity is reportable.
 - **South African files default to rand** when no currency is given.

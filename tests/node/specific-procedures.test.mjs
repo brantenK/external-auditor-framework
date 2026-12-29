@@ -42,8 +42,8 @@ test("each rewritten area answers every risk listed for it", () => {
 
 test("papers that cover the whole file don't get lead sheet procedures", () => {
   const lead = (code) => catalog.getProceduresForSection(code, []).map((p) => p.text).join(" ");
-  assert.doesNotMatch(lead("A22"), /section population|CY vs PY/);
-  assert.match(lead("347"), /reconcile the section population/);
+  assert.doesNotMatch(lead("A22"), /section population|CY vs PY|on the lead sheet|Compare each balance/);
+  assert.match(lead("347"), /Agree each account on the lead sheet to the trial balance.*Compare each balance with last year/);
 });
 
 test("the period decides which edition of the fraud and going concern standards applies", () => {
@@ -104,6 +104,21 @@ test("a section in progress gains the new procedures and keeps all its work", ()
   const again = plain(catalog.updateProcedures({ ...section, procedures }, engagement));
   assert.deepEqual([again.added, again.replaced], [[], []], "running it twice adds nothing");
   assert.deepEqual(again.procedures, procedures);
+});
+
+test("the shared lead sheet steps take the plain wording, and one already done isn't asked for twice", () => {
+  const assertions = ["existence"];
+  const current = plain(catalog.getProceduresForSection("420", assertions, { yearEnd: "2026-12-31" }));
+  assert.ok(current.every((p) => !/CaseWare|CWDoc/.test(p.text)));
+  const old = current.map((p) => (p.ref === "L3"
+    ? { ...p, text: "Cast and cross-cast all client schedules and working paper tables, verify formula integrity, and protect CaseWare CWDoc/CWLINK/CWEval links where applicable." } : p));
+  const done = old.map((p) => (p.ref === "L3" ? { ...p, status: "Tested", evidenceRef: "EV-1" } : p));
+  const untouched = plain(catalog.updateProcedures({ code: "420", assertions, procedures: old }, { yearEnd: "2026-12-31" }));
+  assert.deepEqual(untouched.replaced, ["L3"]);
+  assert.equal(untouched.added.length, 1);
+  const kept = plain(catalog.updateProcedures({ code: "420", assertions, procedures: done }, { yearEnd: "2026-12-31" }));
+  assert.deepEqual([kept.added, kept.replaced], [[], []]);
+  assert.deepEqual(kept.procedures, done);
 });
 
 test("next year's file moves to the wording for its own period", () => {

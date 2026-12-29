@@ -203,6 +203,10 @@ class CompletePaperTests(unittest.TestCase):
         self.assertIn("Nothing is recorded on 750.60", said[2])
         self.assertIn("conclusion on this sheet", said[3])
 
+    def test_the_reworded_shared_steps_keep_their_ticks(self) -> None:
+        self.assertEqual(wpe.procedure_tick({"text": "Agree each account on the lead sheet to the trial balance and the general ledger."}), "B^TB")
+        self.assertEqual(wpe.procedure_tick({"text": "Compare each balance with last year. Explain every movement."}), "A^REV")
+
     def test_a_split_due_within_a_year_is_an_amount_and_its_total_heading_is_not_a_total_row(self) -> None:
         eng = engagement()
         eng["sections"][0]["leadSheet"]["schedules"]["750.AGE"]["rows"] = [
