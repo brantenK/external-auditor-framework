@@ -274,8 +274,8 @@ class CompletePaperTests(unittest.TestCase):
         main = self.export(eng).worksheets[0]
         linked, unlinked = self.row(main, "S1"), self.row(main, "S2")
         self.assertIn("Risk: Creditors are left out", linked[1])
-        self.assertEqual((linked[4], unlinked[4]), ("750.AGE", "750.60"))
-        cells = {cell.value: cell.hyperlink for row in main.iter_rows() for cell in row if cell.column == 5}
+        self.assertEqual((linked[5], unlinked[5]), ("750.AGE", "750.60"))
+        cells = {cell.value: cell.hyperlink for row in main.iter_rows() for cell in row if cell.column == 6}
         self.assertEqual(cells["750.AGE"].location, "'750.AGE'!A1")
         self.assertIsNone(cells["750.60"])
 

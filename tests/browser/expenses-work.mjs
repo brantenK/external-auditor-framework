@@ -184,8 +184,8 @@ export function december(code) {
   return { linesTested: String(dates.length), earliestDate: dates[0], latestDate: dates[dates.length - 1], afterYeCount: "0" };
 }
 
-export const MONTHS = "Payroll, rent, insurance, marketing, repairs, depreciation, amortisation, bank charges, hosting and lease interest have a charge in all twelve months, at the same amount. "
-  + "December is higher on five accounts because of the six year-end journals. Audit and legal fees are billed three times a year, and exchange differences are worked out in June and December.";
+export const MONTHS = "Payroll, rent, insurance, marketing, repairs, depreciation, amortisation, bank charges, hosting and lease interest have a charge in all twelve months, at the same amount. Loan interest is added every quarter. "
+  + "December is higher on four accounts because of the six year-end journals. Audit and legal fees are billed three times a year, and exchange differences are worked out in June and December.";
 
 export const RISK = { section: "750", description: "Expenses are posted without an invoice, in the wrong year or at the wrong amount, because one clerk captures and pays suppliers",
   response: "Agree a sample chosen by value to invoices, approval and proof of receipt. Read the January 2026 invoices for costs of 2025" };

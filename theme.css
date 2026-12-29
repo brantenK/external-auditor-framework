@@ -187,6 +187,7 @@ html:root {
   & .occ-exception { display: flex; gap: 10px; align-items: end; margin-bottom: 8px; } & .occ-exception .field { flex: 0 1 420px; }
   & .occ-cover { margin-bottom: 16px; } & .occ-cover td:last-child { width: 58%; } & .occ-cover textarea { width: 100%; field-sizing: content; resize: vertical; }
   & .cmp-months { font-size: 12.5px; } & .cmp-months :is(td, th) { min-width: 0 !important; padding: 4px 5px; } & .cmp-months small { display: block; max-width: 170px; color: var(--text-muted); } & .cmp-months .is-gap { color: var(--text-muted); }
+  & .wp-grow { display: block; width: 100%; field-sizing: content; resize: none; } & td:has(> :is([data-wp-commentary], [data-wp-acct-cutoff="finding"])) { min-width: 250px !important; }
   & .occ-key { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 2px 18px; margin: 8px 0 14px; padding: 0; list-style: none; font-size: 13px; }
 
   /* First open */
@@ -209,7 +210,7 @@ html:root {
   & .wp-detail-heading { display: flex; align-items: baseline; gap: 12px; } & .wp-detail-eyebrow { font: 400 25px/1.1 var(--paper); color: var(--text-muted); } & .wp-detail-head { padding: 12px 24px 8px; align-items: center; }
   & .wp-index .wp750-sheetnav { display: block; margin: 1px 0 7px 42px; padding: 0; border: 0; overflow: visible; } & .wp-index .wp750-sheetlink { width: 100%; gap: 7px; padding: 2px 6px 2px 9px; border: 0; border-left: 1px solid var(--border-strong); font: 500 13.5px/1.35 var(--font); text-align: left; white-space: normal; color: var(--text); } & .wp-index .wp750-sheetlink:hover { text-decoration: underline; } & .wp-index .wp750-sheetlink.active { padding-left: 7px; border-left: 3px solid var(--ink); font-weight: 700; } & .wp-index .wp750-sheetref { flex: none; min-width: 20px; color: var(--text-muted); } & .wp-index .tab-count { margin-left: auto; }
   & .wp-index-item.is-selected .wp-index-title { text-decoration: none; }
-  & .proc { padding: 9px 0; } & .proc-field > span { color: var(--text-muted); }
+  & .proc { grid-template-columns: 44px minmax(0, 1fr) 112px; padding: 9px 0; } & .proc-field { grid-template-columns: minmax(0, 1fr); gap: 1px; } & .proc-field > span { padding-top: 3px; } & .proc-field > span { color: var(--text-muted); }
   & .app-shell { background: linear-gradient(90deg, var(--spine) var(--sidebar-width), var(--sheet) 0); }
 
   @media (max-width: 1240px) {

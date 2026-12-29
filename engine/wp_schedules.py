@@ -475,7 +475,8 @@ def vouching_papers(lead: dict, eng: dict, context: dict) -> list[Paper]:
             work = row.get("work") if isinstance(row.get("work"), dict) else {}
             ledger, amount = to_float(row.get("excl"), None), to_float(doc.get("excl"), None)
             agreed = (ledger is not None and amount is not None and abs(ledger - amount) <= 0.005 and recorded(doc.get("invoiceNumber"))
-                      and str(work.get("vatCorrect") or "").strip().casefold() in verified_words)
+                      and (str(work.get("vatCorrect") or "").strip().casefold() in verified_words
+                           or re.fullmatch(r"exempt|zero-rated|supplier not registered", str(work.get("vatCorrect") or "").strip(), re.I) is not None))
             supported += agreed
             ticks = ["V^CINV"] if agreed else []
             tax = to_float(doc.get("vat"), None)
@@ -487,7 +488,7 @@ def vouching_papers(lead: dict, eng: dict, context: dict) -> list[Paper]:
                 row.get("sampleId") or row.get("id"), row.get("date"), row.get("glRef"), row.get("description"), row.get("excl"), row.get("vat"),
                 doc.get("date"), doc.get("invoiceNumber"), doc.get("supplier"), doc.get("excl"), doc.get("vat"), doc.get("incl"),
                 Formula('=IF(COUNT({Ledger excl. tax},{Doc excl. tax})=2,ROUND({Ledger excl. tax}-{Doc excl. tax},2),"")'),
-                Tick(" ".join(ticks)) if ticks else "", *[work.get(key) or "Not recorded" for key, _ in _CHECK_LABELS],
+                Tick(" ".join(ticks)) if ticks else "", *[work.get(key) or ("No invoice" if not recorded(doc.get("invoiceNumber")) and recorded(work) else "Not recorded") for key, _ in _CHECK_LABELS],
                 "; ".join(filter(None, [plain(doc.get("evidenceRef") or work.get("evidenceRef") or row.get("evidenceRef")), rest, rest_work])),
             ])
         if body:

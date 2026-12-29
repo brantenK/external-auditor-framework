@@ -246,9 +246,8 @@ def _resolve_testing_rows(eng: dict, aliases: set[str], section: dict) -> list[d
         refs = (number, evidence_ref or doc.get("ref") or doc.get("docRef"))
         ledger_amount = to_float(sample.get("amount"), None)
         figures = [value for value in (to_float(doc.get(key), None) for key in ("excl", "incl", "amount")) if value is not None]
-        doc_amount = next((value for value in figures if ledger_amount is not None and abs(value - ledger_amount) <= 0.005), None)
-        if doc_amount is None:
-            doc_amount = next((value for value in (to_float(doc.get(key), None) for key in ("incl", "excl", "amount")) if value is not None), None)
+        # The figure on the same footing as the ledger, before or after tax, is the one nearest to it.
+        doc_amount = min(figures, key=lambda value: abs(value - ledger_amount)) if figures and ledger_amount is not None else figures[-1] if figures else None
         result = capture.get("result", sample.get("result"))
         notes = capture.get("notes") or capture.get("alternativeReason") or "" if captured else work.get("notes", "")
         exception_ref = capture.get("exceptionRef", "") if captured else ""
@@ -441,7 +440,7 @@ def export_working_paper_xlsx(
 
     def header(paper_ref: str, prepared_by: str, performed_by: str) -> list[tuple[str, Any]]:
         return [
-            ("Client name", client_name), ("Prepared by", prepared_by), ("Performed by", performed_by),
+            ("Client name", client_name), ("Prepared by", prepared_by), *([("Performed by", performed_by)] if performed_by or not prepared_by else []),
             ("Year end", year_end), ("First review", signed.get("reviewed", "")), ("Final review", signed.get("final", "")),
             ("Section", f"{ref_text} — {section_name}"), ("WP reference", paper_ref), ("Framework", framework),
         ]
@@ -612,10 +611,11 @@ def export_working_paper_xlsx(
                 outcome.append(on_this_sheet[schedule.casefold()])
             elif schedule.casefold() in unrecorded:
                 outcome.append(f"Nothing is recorded on {schedule}")
-        body.append([proc.get("ref") or proc.get("id"), wording, Link(schedule, paper_sheets[schedule.casefold()]) if schedule.casefold() in paper_sheets else schedule,
+        body.append([proc.get("ref") or proc.get("id"), wording,
                      "All" if str(assertion or "") == "_lead" else humanize(assertion) if assertion and str(assertion).islower() else assertion,
+                     Link(schedule, paper_sheets[schedule.casefold()]) if schedule.casefold() in paper_sheets else schedule,
                      status, reference, "; ".join(filter(None, outcome)), tick(procedure_tick(proc)) if done else ""])
-    columns = [Column("Ref"), Column("Procedure", span=3), Column("Schedule"), Column("Assertion"), Column("Status"), Column("Evidence"), Column("What was done and found", span=4), Column("Tick", "tick")]
+    columns = [Column("Ref"), Column("Procedure", span=3), Column("Assertion"), Column("Schedule"), Column("Status"), Column("Evidence"), Column("What was done and found", span=4), Column("Tick", "tick")]
     if body or template_mode:
         placed = sheet.table(columns, body or [[""] * 8 for _ in range(3)])
         first, last, status_col = placed["first"], placed["last"], placed["letters"]["Status"]

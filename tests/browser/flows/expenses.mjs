@@ -272,6 +272,11 @@ export default async function expenses() {
       const copy = await page.request.get(new URL(await page.getAttribute("#toast a", "href"), app.url).href);
       if (!copy.ok()) throw new Error(`The copy did not open: ${copy.status()}.`);
       fs.writeFileSync(path.join(ui.dir, "other-expenses.xlsx"), await copy.body());
+      const saves = fs.readdirSync(app.data, { recursive: true }).map(String).filter((name) => path.basename(name) === "engagement.json");
+      if (saves.length !== 1) throw new Error(`${saves.length} client files were found, not one.`);
+      const kept = JSON.parse(fs.readFileSync(path.join(app.data, saves[0]), "utf8"));
+      if (kept.samples.some((row) => row.paper !== "750.40")) throw new Error(`The sample is filed under ${kept.samples[0].paper}, not 750.40.`);
+      fs.writeFileSync(path.join(ui.dir, "client-file.json"), JSON.stringify(kept));
     });
   } finally {
     await ui.close(); await app.stop();

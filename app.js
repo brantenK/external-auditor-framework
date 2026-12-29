@@ -2640,6 +2640,7 @@ let groupActorName = '';
       if (!sec) return "";
       if (sec.code === "700") return el("Kind").value;
       const typed = el("Paper").value.trim();
+      if (typed === paperText(sec, `${sec.code}.40`)) return `${sec.code}.40`; // The other numbering drops the nought.
       const shown = schemeRefForArea(sec.areaId || sec.code);
       return shown && typed.toUpperCase().startsWith(`${shown.toUpperCase()}.`) ? sec.code + typed.slice(shown.length) : typed;
     };
@@ -7073,7 +7074,8 @@ let groupActorName = '';
     if (!String(doc.invoiceNumber || "").trim()) return false;
     if (!String(doc.supplier || "").trim()) return false;
     if (!(wpNum(doc.excl) > 0)) return false;
-    return vouchingCfg().verifiedTax.includes(String((row.work || {}).vatCorrect || "").trim());
+    const vat = String((row.work || {}).vatCorrect || "").trim();
+    return vouchingCfg().verifiedTax.includes(vat) || /^(exempt|zero-rated|supplier not registered)$/i.test(vat);
   }
 
   function wpAccountList(block, codes) {
@@ -7955,7 +7957,7 @@ let groupActorName = '';
             ${classes
               .map((cls, i) => {
                 const t = wpClassTotals(block, cls);
-                return `<tr><td class="wp750-mono">${i + 1}</td><td>${esc(cls.class)}</td><td class="num">${wpMoney(t.cy)}</td><td class="num">${wpMoney(t.py)}</td><td class="num">${wpMoney(t.cy - t.py)}</td><td class="num">${total ? ((t.cy / total) * 100).toFixed(1) : "0.0"}%</td><td><input class="wp750-input" data-wp-class-disclosure="${esc(cls.ref)}" value="${esc(cls.disclosure || "")}" placeholder="AFS note / disclosure" aria-label="Disclosure ${esc(cls.class)}" /></td></tr>`;
+                return `<tr><td class="wp750-mono">${i + 1}</td><td>${esc(cls.class)}</td><td class="num">${wpMoney(t.cy)}</td><td class="num">${wpMoney(t.py)}</td><td class="num">${wpMoney(t.cy - t.py)}</td><td class="num">${total ? ((t.cy / total) * 100).toFixed(1) : "0.0"}%</td><td><textarea class="wp750-input wp-grow" rows="1" data-wp-class-disclosure="${esc(cls.ref)}" placeholder="AFS note / disclosure" aria-label="Disclosure ${esc(cls.class)}">${esc(cls.disclosure || "")}</textarea></td></tr>`;
               })
               .join("")}
           </tbody>
@@ -8314,7 +8316,7 @@ let groupActorName = '';
               .map((a) => {
                 const move = wpNum(a.cy) - wpNum(a.py);
                 const abovePm = pmKnown && Math.abs(move) > pm;
-                return `<tr${abovePm ? ' class="wp750-attention"' : ""}><td class="wp750-mono">${esc(a.code)}</td><td>${esc(a.name)}</td>${oneBranch ? "" : `<td>${esc(a.branch || "")}</td>`}<td class="num">${wpMoney(a.cy)}</td><td class="num">${wpMoney(a.py)}</td><td class="num">${wpMoney(move)}</td><td class="num">${wpNum(a.py) ? ((move / Math.abs(wpNum(a.py))) * 100).toFixed(1) + "%" : "n/a"}</td><td>${abovePm ? "Yes" : "No"}</td><td><input class="wp750-input" data-wp-commentary="${esc(a.code)}" value="${esc(commentary[a.code] || "")}" placeholder="commentary" aria-label="Commentary ${esc(a.code)}" /></td></tr>`;
+                return `<tr${abovePm ? ' class="wp750-attention"' : ""}><td class="wp750-mono">${esc(a.code)}</td><td>${esc(a.name)}</td>${oneBranch ? "" : `<td>${esc(a.branch || "")}</td>`}<td class="num">${wpMoney(a.cy)}</td><td class="num">${wpMoney(a.py)}</td><td class="num">${wpMoney(move)}</td><td class="num">${wpNum(a.py) ? ((move / Math.abs(wpNum(a.py))) * 100).toFixed(1) + "%" : "n/a"}</td><td>${abovePm ? "Yes" : "No"}</td><td><textarea class="wp750-input wp-grow" rows="1" data-wp-commentary="${esc(a.code)}" placeholder="commentary" aria-label="Commentary ${esc(a.code)}">${esc(commentary[a.code] || "")}</textarea></td></tr>`;
               })
               .join("")}
           </tbody>
@@ -8780,7 +8782,7 @@ let groupActorName = '';
                     <td><input class="wp750-input wp750-mono wp750-wdate" type="date" data-wp-acct-cutoff="earliestDate" data-wp-acct-code="${esc(a.code)}" value="${esc(co.earliestDate || "")}" aria-label="Earliest date ${esc(a.code)}" /></td>
                     <td><input class="wp750-input wp750-mono wp750-wdate" type="date" data-wp-acct-cutoff="latestDate" data-wp-acct-code="${esc(a.code)}" value="${esc(co.latestDate || "")}" aria-label="Latest date ${esc(a.code)}" /></td>
                     <td class="num"><input class="wp750-input num" inputmode="numeric" data-wp-acct-cutoff="afterYeCount" data-wp-acct-code="${esc(a.code)}" value="${esc(co.afterYeCount || "")}" placeholder="0" aria-label="Dated after year end ${esc(a.code)}" /></td>
-                    <td><input class="wp750-input" data-wp-acct-cutoff="finding" data-wp-acct-code="${esc(a.code)}" value="${esc(co.finding || "")}" placeholder="To be completed" aria-label="Finding ${esc(a.code)}" /></td>
+                    <td><textarea class="wp750-input wp-grow" rows="1" data-wp-acct-cutoff="finding" data-wp-acct-code="${esc(a.code)}" placeholder="To be completed" aria-label="Finding ${esc(a.code)}">${esc(co.finding || "")}</textarea></td>
                   </tr>`;
                 }
               )
@@ -8813,7 +8815,7 @@ let groupActorName = '';
                     <td><input class="wp750-input wp750-mono wp750-wdate" type="date" data-wp-acct-cutoff="earliestDate" data-wp-acct-code="${esc(a.code)}" value="${esc(co.earliestDate || "")}" aria-label="Earliest date ${esc(a.code)}" /></td>
                     <td><input class="wp750-input wp750-mono wp750-wdate" type="date" data-wp-acct-cutoff="latestDate" data-wp-acct-code="${esc(a.code)}" value="${esc(co.latestDate || "")}" aria-label="Latest date ${esc(a.code)}" /></td>
                     <td class="num"><input class="wp750-input num" inputmode="numeric" data-wp-acct-cutoff="afterYeCount" data-wp-acct-code="${esc(a.code)}" value="${esc(co.afterYeCount || "")}" placeholder="0" aria-label="Dated after year end ${esc(a.code)}" /></td>
-                    <td><input class="wp750-input" data-wp-acct-cutoff="finding" data-wp-acct-code="${esc(a.code)}" value="${esc(co.finding || "")}" placeholder="To be completed" aria-label="Finding ${esc(a.code)}" /></td>
+                    <td><textarea class="wp750-input wp-grow" rows="1" data-wp-acct-cutoff="finding" data-wp-acct-code="${esc(a.code)}" placeholder="To be completed" aria-label="Finding ${esc(a.code)}">${esc(co.finding || "")}</textarea></td>
                   </tr>`;
                 }
               )
@@ -8854,9 +8856,9 @@ let groupActorName = '';
           <tbody>
             ${matters.length
               ? matters.map((m, idx) => `<tr>
-                <td><input class="wp750-input" data-wp-matter-field="matter" data-wp-matter-idx="${idx}" value="${esc(m.matter || "")}" placeholder="Matter" /></td>
+                <td><textarea class="wp750-input wp-grow" rows="1" data-wp-matter-field="matter" data-wp-matter-idx="${idx}" placeholder="Matter">${esc(m.matter || "")}</textarea></td>
                 <td class="num"><input class="wp750-input num" inputmode="decimal" data-wp-matter-field="amount" data-wp-matter-idx="${idx}" value="${m.amount === "" || m.amount == null ? "" : esc(m.amount)}" placeholder="0.00" /></td>
-                <td><input class="wp750-input" data-wp-matter-field="why" data-wp-matter-idx="${idx}" value="${esc(m.why || "")}" placeholder="Reason carried" /></td>
+                <td><textarea class="wp750-input wp-grow" rows="1" data-wp-matter-field="why" data-wp-matter-idx="${idx}" placeholder="Reason carried">${esc(m.why || "")}</textarea></td>
                 <td><input class="wp750-input" data-wp-matter-field="status" data-wp-matter-idx="${idx}" value="${esc(m.status || "Open")}" placeholder="Open / Cleared" /></td>
                 <td><button type="button" class="btn btn-sm" data-wp-matter-del="${idx}">Remove</button></td>
               </tr>`).join("")
@@ -8922,9 +8924,9 @@ let groupActorName = '';
           <tbody>
             ${matters.length
               ? matters.map((m, idx) => `<tr>
-                <td><input class="wp750-input" data-wp-matter-field="matter" data-wp-matter-idx="${idx}" value="${esc(m.matter || "")}" placeholder="Matter" /></td>
+                <td><textarea class="wp750-input wp-grow" rows="1" data-wp-matter-field="matter" data-wp-matter-idx="${idx}" placeholder="Matter">${esc(m.matter || "")}</textarea></td>
                 <td class="num"><input class="wp750-input num" inputmode="decimal" data-wp-matter-field="amount" data-wp-matter-idx="${idx}" value="${m.amount === "" || m.amount == null ? "" : esc(m.amount)}" placeholder="0.00" /></td>
-                <td><input class="wp750-input" data-wp-matter-field="to" data-wp-matter-idx="${idx}" value="${esc(m.to || "")}" placeholder="Note / statement" /></td>
+                <td><textarea class="wp750-input wp-grow" rows="1" data-wp-matter-field="to" data-wp-matter-idx="${idx}" placeholder="Note / statement">${esc(m.to || "")}</textarea></td>
                 <td><input class="wp750-input" data-wp-matter-field="status" data-wp-matter-idx="${idx}" value="${esc(m.status || "Open")}" placeholder="Open / Cleared" /></td>
                 <td><button type="button" class="btn btn-sm" data-wp-matter-del="${idx}">Remove</button></td>
               </tr>`).join("")
@@ -8968,7 +8970,7 @@ let groupActorName = '';
   }
 
   function wpFieldInput(block, key, placeholder, cls) {
-    return `<input class="wp750-input ${cls || ""}" data-wp-field="${esc(key)}" value="${esc(wpF(block, key))}" placeholder="${esc(placeholder || "")}" aria-label="${esc(key)}" />`;
+    return `<textarea class="wp750-input wp-grow ${cls || ""}" rows="1" data-wp-field="${esc(key)}" placeholder="${esc(placeholder || "")}" aria-label="${esc(key)}">${esc(wpF(block, key))}</textarea>`;
   }
 
   function wpNumInput(block, key, placeholder) {
