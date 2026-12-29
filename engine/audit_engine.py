@@ -1666,6 +1666,8 @@ def _require_current_check(output: Path, eng: dict) -> None:
         raise ValueError("This check result belongs to another client's file.")
     if result.get("revision") != eng["revision"]:
         raise ValueError("The papers changed after this check was run. Check totals and names again, then record the result.")
+    if result.get("ok") is not True:
+        raise ValueError("This check found problems. Fix them and run it again, or record the item as Open.")
 
 
 def has_reference(value) -> bool:
@@ -6652,11 +6654,11 @@ def _sheet_rows(sheet) -> list[list]:
         if all(value is None for value in row):
             empty += 1
             continue
+        if len(rows) + empty >= _SHEET_ROWS:  # before the gap is filled in, so one cell far below costs nothing
+            raise EngineError(f"This sheet has figures below row {_SHEET_ROWS:,}. Delete stray cells under the table, or bring the file in as separate periods.")
         rows.extend([] for _ in range(empty))
         empty = 0
         rows.append(list(row))
-        if len(rows) > _SHEET_ROWS:
-            raise EngineError(f"This sheet has more than {_SHEET_ROWS:,} rows. Bring the file in as separate periods.")
     return rows
 
 
