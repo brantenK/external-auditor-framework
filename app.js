@@ -1968,7 +1968,7 @@ let groupActorName = '';
           runConnectedDataOp("import", {
             eng, op: "stage-import", input,
             validate: (result) => result?.committed === true && Boolean(result.batchId),
-            successMessage: (result) => `Batch ${result.batchId}: ${result.addedRows} row(s) added.`,
+            successMessage: (result) => [`Batch ${result.batchId}: ${result.addedRows} row(s) added.`, ...(result.warnings || [])].join(" "),
           });
           return;
         }

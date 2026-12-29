@@ -24,6 +24,7 @@ import time
 import re
 import shutil
 import uuid
+import zipfile
 from datetime import date as dt_date, datetime, timezone, timedelta
 try:
     from zoneinfo import ZoneInfo
@@ -6478,6 +6479,9 @@ def _read_tabular_source(source: Path) -> tuple[list[list], list[list]]:
             wb_val = load_workbook(source, read_only=True, data_only=True)
         except (OSError, ValueError) as error:
             raise WorkspaceBusyError(f"The workbook could not be read ({error}). Close it in Excel and retry.")
+        except (zipfile.BadZipFile, KeyError, SyntaxError):  # XML errors are syntax errors.
+            raise EngineError("This isn't a readable Excel workbook. It may be damaged, or another kind of file renamed to .xlsx. "
+                              "Open it in Excel and save it again as .xlsx or CSV.")
         try:
             raw_table = [list(row) for row in wb_raw.worksheets[0].iter_rows(values_only=True)]
             val_table = [list(row) for row in wb_val.worksheets[0].iter_rows(values_only=True)]
@@ -7101,6 +7105,12 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
         }
 
     batch_id = f"{norm_kind.upper()}-{_stamp()}-{file_sha256[:8]}"
+    warnings = []
+    if norm_kind in {"tb", "py"}:
+        out_by = sum((_decimal(row.get("balance") or 0, "Balance") for row in parsed_rows), Decimal("0"))
+        if abs(out_by) >= Decimal("0.01"):
+            warnings.append(f"This trial balance doesn't balance. {'Debits' if out_by > 0 else 'Credits'} are {_money(abs(out_by)):,.2f} more. "
+                            "Check for missing accounts before relying on it.")
     if not commit:
         return {
             "ok": True,
@@ -7121,6 +7131,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
             "rowCount": len(parsed_rows),
             "rows": parsed_rows,
             "errors": [],
+            "warnings": warnings,
         }
 
     if child is None:
@@ -7161,7 +7172,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
         "action": f"Committed validated {norm_kind.upper()} import batch {batch_id}",
         "summary": f"Imported {len(parsed_rows)} row(s) from {source_name} (sha256 {file_sha256[:12]})."
                    + (f" Replaces {misread_batch.get('batchId', '')}, which read the same file with different amounts."
-                      if misread_batch is not None else ""),
+                      if misread_batch is not None else "") + "".join(f" {warning}" for warning in warnings),
         "sources": [source_name],
         "checks": ["No formulas", "Valid dates and amounts", "Consistent sign conventions", "No overlapping batch"],
         "evidenceStatus": "Attempted",
@@ -7180,6 +7191,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
         "rowCount": len(parsed_rows),
         "rows": parsed_rows,
         "errors": [],
+        "warnings": warnings,
         "path": str(batch_file),
         "historyId": entry["id"],
         "revision": read_engagement(child)["revision"],

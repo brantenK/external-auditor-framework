@@ -36,6 +36,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **New schedule status Recorded:** registers and assessments with no two amounts to compare, such as a share register, read **Recorded** when their entries are complete. They used to read Agreed.
 
 ### Fixed
+- **Importing a trial balance that doesn't balance** says so, with the difference. A damaged Excel file is refused in plain words.
 - **Schedules that could never be finished:** several stayed Open or showed an Exception however they were filled in, because the check needed something the columns didn't offer or read "None" as an amount. A test now finishes every standard schedule from its own columns. `FC.30` gained Opening accrual and Interest incurred, and `OB.20` gained Explanation.
 - **Currency and year-end on exported schedules:** alerts used `$` whatever the file's currency, and checks that depend on the year-end were left undone.
 - **Exported amounts due within a year** are numbers. They used to print as text, and a column headed Total could make the export's own check fail.

@@ -333,7 +333,7 @@ def _audit_report(facts: _Facts) -> Document:
     doc.text(f"To {facts.detail('reportAddressee', 'the shareholders, or whoever the report is for')} of {facts.client}")
     doc.heading("Report on the audit of the financial statements")
     fairly = "present fairly, in all material respects,"
-    result = f"the financial position of {facts.client} at {facts.year_end}, and its financial performance and cash flows for the year then ended, under {facts.requirements()}"
+    result = f"the financial position of {facts.client} at {facts.year_end}, and its financial performance and cash flows for the year then ended, in accordance with {facts.requirements()}"
     lead_in = f"the financial statements of {facts.client}, which comprise {facts.statements()}"
     reason = basis or gap("the engagement partner describes the matter, its effect and, where it can be worked out, the amount")
     disclaimer = opinion == "Disclaimer"
@@ -359,8 +359,8 @@ def _audit_report(facts: _Facts) -> Document:
     ethics = ("the Code of Professional Conduct for Registered Auditors of the Independent Regulatory Board for Auditors (IRBA Code)" if facts.za
               else f"the International Code of Ethics for Professional Accountants and {gap('the ethical rules that apply where you practise')}")
     if not disclaimer:
-        doc.text("We carried out our audit under the International Standards on Auditing (ISAs). A later section of this report describes what those standards require of us. "
-                 f"We are independent of the entity under {ethics}, and we have met our other ethical responsibilities under it.")
+        doc.text("We carried out our audit in accordance with the International Standards on Auditing (ISAs). A later section of this report describes what those standards require of us. "
+                 f"We are independent of the entity in accordance with {ethics}, and we have met our other ethical responsibilities under it.")
         doc.text(f"We believe that the evidence we obtained is sufficient and appropriate as a basis for our {'' if opinion in ('', 'Unmodified') else opinion.lower() + ' '}opinion." if opinion else gap("statement on the evidence, once the opinion is decided"))
 
     if uncertain:
@@ -394,15 +394,15 @@ def _audit_report(facts: _Facts) -> Document:
                      {"Nothing to report": "We have nothing to report in this regard.",
                       "Inconsistency or misstatement found": f"We found the following: {_sentence(other.get('details')) or gap('describe the uncorrected misstatement')}"}.get(found, gap("the result, once the other information has been read")))
 
-    doc.heading(f"What the {facts.directors} are responsible for", 2)
-    doc.text(f"The {facts.directors} are responsible for preparing financial statements that present fairly under {facts.requirements()}, and for the internal control they decide is needed to prepare them without material misstatement, whether from fraud or error.",
+    doc.heading(f"Responsibilities of the {facts.directors} for the financial statements", 2)
+    doc.text(f"The {facts.directors} are responsible for preparing financial statements that present fairly in accordance with {facts.requirements()}, and for the internal control they decide is needed to prepare them without material misstatement, whether from fraud or error.",
              "In preparing them, they are responsible for assessing whether the entity can continue as a going concern, for disclosing matters related to that where it applies, and for using the going concern basis unless they intend to liquidate the entity or stop trading, or have no realistic alternative.")
-    doc.heading("What we are responsible for in the audit", 2)
+    doc.heading("Auditor's responsibilities for the audit of the financial statements", 2)
     if disclaimer:
-        doc.text("We are responsible for carrying out an audit of the financial statements under the ISAs and for issuing an auditor's report. Because of the matter described in the basis for disclaimer of opinion, we could not obtain enough appropriate evidence to give an opinion.",
-                 f"We are independent of the entity under {ethics}, and we have met our other ethical responsibilities under it.")
+        doc.text("We are responsible for carrying out an audit of the financial statements in accordance with the ISAs and for issuing an auditor's report. Because of the matter described in the basis for disclaimer of opinion, we could not obtain enough appropriate evidence to give an opinion.",
+                 f"We are independent of the entity in accordance with {ethics}, and we have met our other ethical responsibilities under it.")
     else:
-        doc.text("Our aim is to obtain reasonable assurance about whether the financial statements as a whole are free from material misstatement, whether from fraud or error, and to issue a report with our opinion. Reasonable assurance is a high level of assurance, but an audit under the ISAs won't always find a material misstatement that exists. "
+        doc.text("Our aim is to obtain reasonable assurance about whether the financial statements as a whole are free from material misstatement, whether from fraud or error, and to issue a report with our opinion. Reasonable assurance is a high level of assurance, but an audit in accordance with the ISAs won't always find a material misstatement that exists. "
                  "Misstatements can come from fraud or error. They are material if, one by one or together, they could reasonably be expected to influence the economic decisions of people who rely on these financial statements.",
                  "Under the ISAs we use professional judgement and stay sceptical throughout the audit. We also:")
         doc.bullets([
