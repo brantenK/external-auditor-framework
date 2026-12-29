@@ -734,7 +734,8 @@ let groupActorName = '';
 
   function formatMoney(val, eng, opts = {}) {
     if (val === "" || val == null) return "To confirm";
-    const num = Number(String(val).replace(/[^0-9.-]/g, ""));
+    const plain = typeof val === "string" && val.includes(",") ? plainAmountText(val) : null;
+    const num = Number(plain || String(val).replace(/[^0-9.-]/g, ""));
     if (!isFinite(num)) return String(val);
     const normalized = Math.abs(num) < 1e-9 ? 0 : num;
     const isNeg = normalized < 0;
@@ -786,11 +787,16 @@ let groupActorName = '';
     return dot >= 0 ? base + raw.slice(dot) : base;
   }
 
-  // Strict money parsing: accepts "$1,200,000.00", "€ 1 200", "R 50000", "1200000".
+  // Reads 1,234.56, 1 234,56 and 1.234,56; null when the text is not an amount.
+  function plainAmountText(value) {
+    return wpTemplatesLib().normalizeAmountText(value);
+  }
+
+  // Strict money parsing: accepts "$1,200,000.00", "€ 1 200,50", "R 50000", "1200000".
   // Rejects shorthand such as "1,2m" instead of silently reading it as 12.
   function parseMoney(value) {
     if (value == null) return null;
-    const cleaned = String(value).trim().replace(/^(?:US\$|CA\$|AU\$|[$€£¥]|R|ZAR|USD|EUR|GBP)\s?/i, "").replace(/\s/g, "").replace(/,/g, "");
+    const cleaned = plainAmountText(String(value).trim().replace(/^(?:US\$|CA\$|AU\$|[$€£¥]|R|ZAR|USD|EUR|GBP)\s?/i, ""));
     if (!cleaned) return null;
     if (!/^-?\d+(\.\d{1,2})?$/.test(cleaned)) return null;
     const num = Number(cleaned);
@@ -1896,6 +1902,13 @@ let groupActorName = '';
             <div class="field"><label for="impPeriod">Period</label>
               <input class="input" id="impPeriod" value="${esc(eng.fy ? `FY${eng.fy}` : "")}" placeholder="FY2026 or 2026-02" required />
             </div>
+            <div class="field"><label for="impAmountFormat">Amount format</label>
+              <select class="select-input" id="impAmountFormat" style="width:100%">
+                <option value="auto">Work it out from the file</option>
+                <option value="decimal-point">1,234.56 (decimal point)</option>
+                <option value="decimal-comma">1 234,56 (decimal comma)</option>
+              </select>
+            </div>
             <div class="field"><label for="impCoverageType">GL coverage</label>
               <select class="select-input" id="impCoverageType" style="width:100%">
                 <option value="Full GL">Full GL</option>
@@ -1909,7 +1922,7 @@ let groupActorName = '';
               <input class="input" id="impSourceRef" placeholder="e.g. 01_Source_Data/GL_Extract.xlsx" required />
             </div>
             <div class="field" style="grid-column:1/-1"><label for="impRows">Paste CSV or tab-separated rows (optional)</label>
-              <textarea class="textarea" id="impRows" rows="4" placeholder="Include the header row. Leave blank to import the source file."></textarea>
+              <textarea class="textarea" id="impRows" rows="4" placeholder="Include the header row. Leave blank to import the source file. Semicolons between columns also work."></textarea>
             </div>
           </div>
         </div>
@@ -1945,7 +1958,8 @@ let groupActorName = '';
         toast("Enter the source reference, period and limitation for partial GL coverage.");
         return;
       }
-      const input = { kind, period, sourceRef, rowsText, commit: true };
+      const amountFormat = document.getElementById("impAmountFormat").value;
+      const input = { kind, period, sourceRef, rowsText, amountFormat, commit: true };
       if (kind === "gl") Object.assign(input, { coverageType, coverageNote: coverageType === "AP-only extract" ? coverageNote : "" });
       closeModal();
       const execute = () => {
@@ -6041,7 +6055,7 @@ let groupActorName = '';
   }
 
   function wpNum(value) {
-    const n = Number(value);
+    const n = Number(typeof value === "string" && /[,\s(]/.test(value.trim()) ? plainAmountText(value) : value);
     return isFinite(n) ? n : 0;
   }
 
@@ -7914,7 +7928,7 @@ let groupActorName = '';
 
   function wpParseMoney(value) {
     if (value == null) return null;
-    const cleaned = String(value).trim().replace(/^R\s?/i, "").replace(/\s/g, "").replace(/,/g, "");
+    const cleaned = plainAmountText(value);
     if (!cleaned) return null;
     if (!/^-?\d+(\.\d{1,2})?$/.test(cleaned)) return null;
     const num = Number(cleaned);

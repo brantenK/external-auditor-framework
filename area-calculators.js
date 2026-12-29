@@ -56,10 +56,14 @@
     return v !== undefined && v !== null && String(v).trim() !== "";
   }
 
+  function amountText(v) {
+    return getWpTemplates().normalizeAmountText(v);
+  }
+
   function num(v) {
     if (typeof v === "number") return isFinite(v) ? v : 0;
-    const cleaned = String(v == null ? "" : v).replace(/[$€£]/g, "").replace(/(^|\s|-|\+)R(?=\s*[\d.-])/gi, "$1").replace(/[\s,]/g, "").trim();
-    if (!cleaned || cleaned === "-" || cleaned === "–") return 0;
+    const cleaned = amountText(v);
+    if (!cleaned) return 0;
     const n = Number(cleaned);
     return isFinite(n) ? n : 0;
   }
@@ -2680,8 +2684,8 @@
         const ref = str(rowVal(row, ["GL control ref", "glControlRef"]));
         if (ref) controlRefs.add(ref);
         if (!hasVal(value)) continue;
-        const raw = str(value).replace(/[$€£]/g, "").replace(/(^|\s|-|\+)R(?=\s*[\d.-])/gi, "$1").replace(/[\s,]/g, "");
-        if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw) || !Number.isFinite(Number(raw))) {
+        const raw = amountText(value);
+        if (!raw || !Number.isFinite(Number(raw))) {
           blockers.push("The GL control balance must be a valid amount.");
         } else {
           controlValues.add(round2(Number(raw)));

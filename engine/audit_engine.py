@@ -31,6 +31,12 @@ except ImportError:  # pragma: no cover
     ZoneInfo = None
 from pathlib import Path
 
+try:
+    from .amounts import AMOUNT_FORMATS, COMMA, POINT, AmbiguousAmount, amount_style, parse_amount, parse_typed_amount
+except ImportError:
+    from amounts import AMOUNT_FORMATS, COMMA, POINT, AmbiguousAmount, amount_style, parse_amount, parse_typed_amount
+
+
 def _resolve_initial_root() -> Path:
     for env_key in ("EAF_DATA", "EAF_ROOT"):
         val = os.environ.get(env_key, "").strip()
@@ -412,7 +418,13 @@ ALLOWED_MATERIALITY_KEYS = {
 
 def _normalize_money_text(value) -> str:
     raw = str(value).strip() if value is not None else ""
-    return re.sub(r"[ ,]", "", re.sub(r"^(?:[$€£R]|USD|ZAR|EUR|GBP)\s*", "", raw, flags=re.I))
+    text = re.sub(r"^(?:[$€£R]|USD|ZAR|EUR|GBP)\s*", "", raw, flags=re.I)
+    if not text:
+        return ""
+    try:
+        return format(parse_typed_amount(text), "f")
+    except ValueError:
+        return text
 
 
 def validate_materiality(mat: dict, *, allow_blank=False) -> bool:
@@ -3929,20 +3941,10 @@ def _actor(value, fallback="External Auditor Framework CLI") -> str:
 
 
 def _decimal(value, label: str) -> Decimal:
-    text = str(value if value is not None else "").strip()
-    negative = text.startswith("(") and text.endswith(")")
-    text = text.replace("(", "").replace(")", "")
-    text = re.sub(r"^R\s*", "", text, flags=re.I)
-    text = text.replace(" ", "").replace(",", "")
-    if text in {"", "-"}:
-        return Decimal(0)
     try:
-        number = Decimal(text)
-    except InvalidOperation:
+        return parse_typed_amount(value)
+    except ValueError:
         raise EngineError(f"{label} must be a number.")
-    if not number.is_finite():
-        raise EngineError(f"{label} must be a number.")
-    return -number if negative else number
 
 
 def _money(value: Decimal) -> float:
@@ -6009,12 +6011,73 @@ def _match_age_analysis_header(row) -> tuple[dict, str]:
     return found, subtype
 
 
+def _csv_table(text: str) -> list[list]:
+    """Split delimited text on the separator that yields a usable header row.
+
+    Excel writes semicolons where the decimal separator is a comma.
+    """
+    tables = [list(csv.reader(io.StringIO(text, newline=""), delimiter=mark)) for mark in (",", ";", "\t")]
+    for table in tables:
+        for row in table[:40]:
+            found = _match_import_header(row)
+            has_account = "accountCode" in found or "accountName" in found
+            if (has_account and ("balance" in found or {"debit", "credit"} <= set(found))) or _match_age_analysis_header(row)[0]:
+                return table
+    return tables[0]
+
+
+def _split_amount_error(row, header_width: int) -> str:
+    """Spot an unquoted 1000,50 that a comma-separated file has cut into two cells."""
+    extra = [str(cell).strip() for cell in row[header_width:] if str(cell or "").strip()]
+    if extra and all(re.fullmatch(r"[\d\s.,()]+", cell) for cell in extra):
+        return ("The row has more columns than the header, so an amount was split at its comma. "
+                "Save the file with semicolons between columns, or put quotes around the amounts.")
+    return ""
+
+
+def _resolve_amount_format(cells, requested: str = "") -> tuple[str, str]:
+    """Settle how a file writes amounts from every (row, text) cell. Returns (format, problem)."""
+    if requested:
+        return requested, ""
+    examples: dict[str, tuple] = {}
+    for row_label, text in cells:
+        style = amount_style(text)
+        if style and style not in examples:
+            examples[style] = (row_label, str(text).strip())
+    if POINT in examples and COMMA in examples:
+        (point_row, point_text), (comma_row, comma_text) = examples[POINT], examples[COMMA]
+        return "", (f"The amounts use two formats: {point_text} in row {point_row} and {comma_text} in row {comma_row}. "
+                    "Correct the source file, or choose the amount format.")
+    known = POINT if POINT in examples else COMMA if COMMA in examples else ""
+    if not known and "ambiguous" in examples:
+        row_label, text = examples["ambiguous"]
+        thousands = parse_amount(text, COMMA if "." in text else POINT)
+        decimals = parse_amount(text, POINT if "." in text else COMMA)
+        return "", (f"{text} in row {row_label} could mean {thousands} or {decimals}, and nothing else in the file shows which. "
+                    "Choose the amount format: decimal-point for 1,234.56 or decimal-comma for 1 234,56.")
+    return known, ""
+
+
+def _import_amount(value, label: str, amount_format: str) -> Decimal:
+    try:
+        return parse_amount(value, amount_format or None)
+    except AmbiguousAmount:
+        raise EngineError(f"{label}: choose whether {str(value).strip()} uses a decimal point or a decimal comma.")
+    except ValueError as exc:
+        reason = f" ({exc})" if str(exc).startswith("not written") else ""
+        raise EngineError(f"{label} must be a number{reason}.")
+
+
 def _read_tabular_source(source: Path) -> tuple[list[list], list[list]]:
     """Return (val_table, raw_table) from .csv or .xlsx/.xlsm; raw_table preserves Excel formulas."""
     suffix = source.suffix.casefold()
     if suffix == ".csv":
-        with source.open(encoding="utf-8-sig", newline="") as handle:
-            table = [row for row in csv.reader(handle)]
+        payload = source.read_bytes()
+        try:
+            text = payload.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = payload.decode("cp1252", errors="replace")  # Excel's "CSV" on Windows
+        table = _csv_table(text)
         return table, table
     if suffix in {".xlsx", ".xlsm"}:
         try:
@@ -6124,14 +6187,24 @@ def _batches_path(child: Path, kind: str) -> Path:
     return _imports_dir(child) / f"{kind}-batches.json"
 
 
+def _requested_amount_format(value) -> str:
+    text = str(value or "").strip().casefold()
+    if text in {"", "auto"}:
+        return ""
+    if text not in AMOUNT_FORMATS:
+        raise EngineError("Choose an amount format: auto, decimal-point or decimal-comma.")
+    return text
+
+
 def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
                  currency: str = "USD", mapping_version: str = "v1", commit: bool = False, *,
                  csv_text: str = "", coverage_type: str = "", coverage_note: str = "",
-                 revision: str | None = None) -> dict:
+                 revision: str | None = None, amount_format: str = "") -> dict:
     """Parse, validate, and optionally commit a TB, GL, PY, or subledger import batch."""
     norm_kind = str(kind or "tb").strip().casefold()
     if norm_kind not in VALID_IMPORT_KINDS:
         raise EngineError(f"Unsupported import kind {kind!r}. Choose one of: tb, gl, py, subledger.")
+    amount_format = _requested_amount_format(amount_format)
     child = engagement_dir(folder) if str(folder or "").strip() else None
     eng = read_engagement(child) if child is not None else {}
     if revision not in (None, "") and revision != eng.get("revision"):
@@ -6142,9 +6215,8 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
             raise EngineError("Enter a source reference for pasted financial rows.")
         csv_text = csv_text.lstrip("\ufeff")
         file_sha256 = hashlib.sha256(csv_text.encode("utf-8")).hexdigest()
-        first_line = csv_text.partition("\n")[0]
-        delimiter = "\t" if "\t" in first_line else ","
-        val_table = raw_table = list(csv.reader(io.StringIO(csv_text, newline=""), delimiter=delimiter))
+        val_table = raw_table = _csv_table(csv_text)
+        is_text = True
     else:
         path = Path(source)
         if not path.is_file():
@@ -6152,6 +6224,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
         source_name = path.name
         file_sha256 = file_hash(path)
         val_table, raw_table = _read_tabular_source(path)
+        is_text = path.suffix.casefold() == ".csv"
 
     coverage_type = str(coverage_type or "").strip()
     coverage_note = str(coverage_note or "").strip()
@@ -6202,8 +6275,26 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
     detected_explicit_conventions: set[str] = set()
     dates_seen: list[dt_date] = []
 
+    amount_fields = (*AGE_BUCKET_FIELDS, "total", "recast") if is_age_analysis else ("debit", "credit", "balance")
+    amount_columns = [columns[field] for field in amount_fields if field in columns]
+    detected_format, format_problem = _resolve_amount_format(
+        ((header_at + 2 + offset, row[index]) for offset, row in enumerate(val_table[header_at + 1:])
+         for index in amount_columns if index < len(row)),
+        amount_format,
+    )
+    if format_problem:
+        errors.append({"row": 0, "side": "amountFormat", "message": format_problem})
+    if is_text:
+        header_width = len(val_table[header_at])
+        for offset, row in enumerate(val_table[header_at + 1:]):
+            problem = _split_amount_error(row, header_width)
+            if problem:
+                errors.append({"row": header_at + 2 + offset, "side": "columns", "message": problem})
+    # A file whose format is unknown is refused as a whole, so only the format error is reported.
+    data_rows = [] if format_problem else val_table[header_at + 1:]
+
     if is_age_analysis:
-        for offset, val_row in enumerate(val_table[header_at + 1:]):
+        for offset, val_row in enumerate(data_rows):
             sheet_row = header_at + 2 + offset
             raw_row = raw_table[header_at + 1 + offset] if (header_at + 1 + offset) < len(raw_table) else val_row
             row_has_formula = False
@@ -6270,7 +6361,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
                     buckets[bucket] = Decimal(0)
                 else:
                     try:
-                        buckets[bucket] = _decimal(raw_val, f"Row {sheet_row} {bucket}")
+                        buckets[bucket] = _import_amount(raw_val, f"Row {sheet_row} {bucket}", detected_format)
                     except EngineError as exc:
                         errors.append({"row": sheet_row, "side": bucket, "message": str(exc)})
                         row_numeric_ok = False
@@ -6281,7 +6372,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
                 raw_tot = age_cell("total")
                 if raw_tot is not None and str(raw_tot).strip() != "":
                     try:
-                        balance_dec = _decimal(raw_tot, f"Row {sheet_row} total")
+                        balance_dec = _import_amount(raw_tot, f"Row {sheet_row} total", detected_format)
                     except EngineError as exc:
                         errors.append({"row": sheet_row, "side": "total", "message": str(exc)})
                         row_numeric_ok = False
@@ -6291,7 +6382,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
                 raw_rec = age_cell("recast")
                 if raw_rec is not None and str(raw_rec).strip() != "":
                     try:
-                        recast_dec = _decimal(raw_rec, f"Row {sheet_row} recast")
+                        recast_dec = _import_amount(raw_rec, f"Row {sheet_row} recast", detected_format)
                     except EngineError as exc:
                         errors.append({"row": sheet_row, "side": "recast", "message": str(exc)})
                         row_numeric_ok = False
@@ -6328,7 +6419,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
                 "mappingVersion": eff_mapping,
             })
 
-    for offset, val_row in ([] if is_age_analysis else enumerate(val_table[header_at + 1:])):
+    for offset, val_row in ([] if is_age_analysis else enumerate(data_rows)):
         sheet_row = header_at + 2 + offset
         raw_row = raw_table[header_at + 1 + offset] if (header_at + 1 + offset) < len(raw_table) else val_row
 
@@ -6399,7 +6490,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
             raw_dr = cell("debit")
             if raw_dr is not None and str(raw_dr).strip() != "":
                 try:
-                    debit_dec = _decimal(raw_dr, f"Row {sheet_row} debit")
+                    debit_dec = _import_amount(raw_dr, f"Row {sheet_row} debit", detected_format)
                 except EngineError as exc:
                     errors.append({"row": sheet_row, "side": "debit", "message": str(exc)})
                     row_numeric_ok = False
@@ -6407,7 +6498,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
             raw_cr = cell("credit")
             if raw_cr is not None and str(raw_cr).strip() != "":
                 try:
-                    credit_dec = _decimal(raw_cr, f"Row {sheet_row} credit")
+                    credit_dec = _import_amount(raw_cr, f"Row {sheet_row} credit", detected_format)
                 except EngineError as exc:
                     errors.append({"row": sheet_row, "side": "credit", "message": str(exc)})
                     row_numeric_ok = False
@@ -6421,7 +6512,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
                     row_numeric_ok = False
             else:
                 try:
-                    balance_dec = _decimal(raw_bal, f"Row {sheet_row} balance")
+                    balance_dec = _import_amount(raw_bal, f"Row {sheet_row} balance", detected_format)
                 except EngineError as exc:
                     errors.append({"row": sheet_row, "side": "balance", "message": str(exc)})
                     row_numeric_ok = False
@@ -6537,6 +6628,14 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
         (b for b in existing_store["batches"] if isinstance(b, dict) and b.get("fileSha256") == file_sha256),
         None,
     )
+    misread_batch = None
+    if matching_batch is not None and not errors and (
+        [row.get("balance") for row in matching_batch.get("rows", []) if isinstance(row, dict)]
+        != [row["balance"] for row in parsed_rows]
+    ):
+        # Same file, different amounts: it was committed before its number format was read correctly.
+        misread_batch, matching_batch = matching_batch, None
+        existing_store["batches"] = [b for b in existing_store["batches"] if b is not misread_batch]
     if matching_batch is not None and not errors:
         if coverage_type and (coverage_type != matching_batch.get("coverageType", "")
                               or coverage_note != matching_batch.get("coverageNote", "")):
@@ -6628,6 +6727,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
             "maxDate": max_date,
             "readOnly": norm_kind == "py",
             "columns": sorted(columns),
+            "amountFormat": detected_format,
             "rowCount": len(parsed_rows),
             "rows": parsed_rows,
             "errors": [],
@@ -6649,6 +6749,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
         "period": eff_period,
         "currency": eff_currency,
         "mappingVersion": eff_mapping,
+        "amountFormat": detected_format,
         "minDate": min_date,
         "maxDate": max_date,
         "importedAt": now_local(),
@@ -6656,6 +6757,10 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
         "rowCount": len(parsed_rows),
         "rows": parsed_rows,
     }
+    if misread_batch is not None:
+        batch_record["replacesBatchId"] = misread_batch.get("batchId", "")
+        batch_record["coverageType"] = coverage_type or misread_batch.get("coverageType", "")
+        batch_record["coverageNote"] = coverage_note or misread_batch.get("coverageNote", "")
     batches = [*existing_store["batches"], batch_record]
     _history_copy(child, "01_Source_Data", batch_file)
     save_json(batch_file, {"kind": norm_kind, "batches": batches})
@@ -6664,7 +6769,9 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
         "phase": "01 - Source Data & Imports",
         "section": f"{norm_kind.upper()} import",
         "action": f"Committed validated {norm_kind.upper()} import batch {batch_id}",
-        "summary": f"Imported {len(parsed_rows)} row(s) from {source_name} (sha256 {file_sha256[:12]}).",
+        "summary": f"Imported {len(parsed_rows)} row(s) from {source_name} (sha256 {file_sha256[:12]})."
+                   + (f" Replaces {misread_batch.get('batchId', '')}, which read the same file with different amounts."
+                      if misread_batch is not None else ""),
         "sources": [source_name],
         "checks": ["No formulas", "Valid dates and amounts", "Consistent sign conventions", "No overlapping batch"],
         "evidenceStatus": "Attempted",
@@ -6690,7 +6797,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
 
 
 def commit_import(folder: str, source: str, kind: str = "tb", period: str = "",
-                  currency: str = "USD", mapping_version: str = "v1") -> dict:
+                  currency: str = "USD", mapping_version: str = "v1", amount_format: str = "") -> dict:
     """Validate and commit a financial import batch."""
     return stage_import(
         folder=folder,
@@ -6700,10 +6807,11 @@ def commit_import(folder: str, source: str, kind: str = "tb", period: str = "",
         currency=currency,
         mapping_version=mapping_version,
         commit=True,
+        amount_format=amount_format,
     )
 
 
-def _read_tb_rows(source: Path) -> tuple[list, list]:
+def _read_tb_rows(source: Path, amount_format: str = "") -> tuple[list, list]:
     val_table, raw_table = _read_tabular_source(source)
     header_at, columns = None, {}
     for index, row in enumerate(val_table[:40]):
@@ -6715,6 +6823,13 @@ def _read_tb_rows(source: Path) -> tuple[list, list]:
         raise EngineError("No trial balance header was found. The sheet needs an account code or account name column.")
     if "balance" not in columns and not {"debit", "credit"} <= set(columns):
         raise EngineError("The header needs a balance column, or both debit and credit columns.")
+    detected_format, problem = _resolve_amount_format(
+        ((header_at + 2 + offset, row[columns[field]]) for offset, row in enumerate(val_table[header_at + 1:])
+         for field in ("debit", "credit", "balance") if field in columns and columns[field] < len(row)),
+        _requested_amount_format(amount_format),
+    )
+    if problem:
+        raise EngineError(problem)
     rows, skipped = [], 0
     for offset, row in enumerate(val_table[header_at + 1:]):
         raw_row = raw_table[header_at + 1 + offset] if (header_at + 1 + offset) < len(raw_table) else row
@@ -6730,25 +6845,29 @@ def _read_tb_rows(source: Path) -> tuple[list, list]:
         if not code and not name:
             skipped += 1
             continue
-        if "balance" in columns:
-            balance = _decimal(cell("balance"), f"Balance for {code or name}")
-        else:
-            balance = _decimal(cell("debit"), "Debit") - _decimal(cell("credit"), "Credit")
+        if source.suffix.casefold() == ".csv":
+            split_problem = _split_amount_error(row, len(val_table[header_at]))
+            if split_problem:
+                raise EngineError(f"Row {header_at + 2 + offset}: {split_problem}")
+
+        def number(field):
+            return _import_amount(cell(field), f"{field.title()} for {code or name}", detected_format)
+        balance = number("balance") if "balance" in columns else number("debit") - number("credit")
         rows.append({"accountCode": code, "accountName": name,
-                     "debit": _money(_decimal(cell("debit"), "Debit")) if "debit" in columns else 0.0,
-                     "credit": _money(_decimal(cell("credit"), "Credit")) if "credit" in columns else 0.0,
+                     "debit": _money(number("debit")) if "debit" in columns else 0.0,
+                     "credit": _money(number("credit")) if "credit" in columns else 0.0,
                      "balance": _money(balance)})
     if not rows:
         raise EngineError("No trial balance rows were found under the header.")
     return rows, sorted(columns)
 
 
-def import_tb(folder: str, source: str, preview: bool = True) -> dict:
+def import_tb(folder: str, source: str, preview: bool = True, amount_format: str = "") -> dict:
     path = Path(source)
     if not path.is_file():
         raise EngineError("The trial balance file was not found.")
     digest_value = file_hash(path)
-    rows, columns = _read_tb_rows(path)
+    rows, columns = _read_tb_rows(path, amount_format)
     result = {"sourcePath": str(path), "sourceName": path.name, "sourceSha256": digest_value,
               "bytes": path.stat().st_size, "columns": columns, "rowCount": len(rows),
               "rows": rows[:500], "truncated": max(0, len(rows) - 500),
@@ -7394,6 +7513,7 @@ def main():
     p_stage_imp.add_argument("--currency", default="USD")
     p_stage_imp.add_argument("--mapping-version", default="v1")
     p_stage_imp.add_argument("--commit", action="store_true")
+    p_stage_imp.add_argument("--amount-format", default="", choices=["", "auto", *AMOUNT_FORMATS])
     sub.add_parser("list-groups", help="List saved group drafts")
     p_put = sub.add_parser("put-file", help="Copy an evidence file into 05_Evidence and index it")
     p_put.add_argument("--folder", required=True)
@@ -7406,6 +7526,7 @@ def main():
     p_tb.add_argument("--file", required=True)
     p_tb.add_argument("--folder", default="")
     p_tb.add_argument("--preview", action="store_true", default=True)
+    p_tb.add_argument("--amount-format", default="", choices=["", "auto", *AMOUNT_FORMATS])
     p_close = sub.add_parser("export-closeout", help="Generate the close-out pack for one engagement")
     p_close.add_argument("--folder", required=True)
     p_exp_wp = sub.add_parser("export-wp", help="Export a standard Excel working paper for one section")
@@ -7611,6 +7732,7 @@ def run(args):
                 currency=args.currency,
                 mapping_version=args.mapping_version,
                 commit=args.commit,
+                amount_format=args.amount_format,
             )
         else:
             payload = json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
@@ -7638,6 +7760,7 @@ def run(args):
                 coverage_type=payload.get("coverageType", ""),
                 coverage_note=payload.get("coverageNote", ""),
                 revision=payload.get("revision"),
+                amount_format=payload.get("amountFormat", ""),
             )
         if bool(args.commit or (not args.file and payload.get("commit", False))):
             sync_all(DEFAULT_APP_DIR, DEFAULT_SYNC_DIR)
@@ -7649,7 +7772,7 @@ def run(args):
         sync_all(DEFAULT_APP_DIR, DEFAULT_SYNC_DIR)
         print(json.dumps(res, indent=2, ensure_ascii=False))
     elif args.cmd == "import-tb":
-        print(json.dumps(import_tb(args.folder, args.file, args.preview), indent=2, ensure_ascii=False))
+        print(json.dumps(import_tb(args.folder, args.file, args.preview, args.amount_format), indent=2, ensure_ascii=False))
     elif args.cmd == "export-closeout":
         res = export_closeout(args.folder)
         sync_all(DEFAULT_APP_DIR, DEFAULT_SYNC_DIR)

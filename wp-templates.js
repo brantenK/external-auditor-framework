@@ -26,10 +26,36 @@ const eafWpTemplates = (function () {
       .replace(/'/g, "&#39;");
   }
 
+  // Turn an amount typed as 1,234.56, 1 234,56, 1.234,56 or (1 234.56) into plain
+  // digits with a decimal point. The same rules as engine/amounts.py: a lone 1,234
+  // means 1234, because that is how the app writes thousands. Returns "" for a blank
+  // and null for text that is not an amount.
+  function normalizeAmountText(value) {
+    let text = String(value == null ? "" : value).replace(/[$€£¥]/g, "").trim();
+    const bracketed = /^\(.*\)$/.test(text);
+    if (bracketed) text = text.slice(1, -1).trim();
+    text = text.replace(/^([+-]?)\s*R\s*(?=[\d.,+-])/i, "$1").replace(/^([+-])\s+/, "$1");
+    if (!text || text === "-" || text === "–") return "";
+    const sign = /^[+-]/.test(text) ? text[0] : "";
+    let body = sign ? text.slice(1) : text;
+    if (/^\d{1,3}(\s\d{3})+(?=$|[.,]\d*$)/.test(body)) {
+      body = body.replace(/\s/g, "").replace(",", ".");
+    } else if (/^\d{1,3}(,\d{2,3})*,\d{3}(\.\d*)?$/.test(body) && !/^0,/.test(body)) {
+      body = body.replace(/,/g, "");
+    } else if (/^\d{1,3}(\.\d{3})+,\d*$/.test(body) || /^\d{1,3}(\.\d{3}){2,}$/.test(body)) {
+      body = body.replace(/\./g, "").replace(",", ".");
+    } else if (/^\d*,\d+$/.test(body)) {
+      body = body.replace(",", ".");
+    }
+    if (!/^(\d+\.?\d*|\.\d+)$/.test(body)) return null;
+    const negative = (sign === "-") !== bracketed;
+    return (negative ? "-" : "") + body;
+  }
+
   function wpNum(value) {
     if (typeof value === "number") return isFinite(value) ? value : 0;
-    const cleaned = String(value == null ? "" : value).replace(/[$€£]/g, "").replace(/(^|\s|-|\+)R(?=\s*[\d.-])/gi, "$1").replace(/[\s,]/g, "").trim();
-    if (!cleaned || cleaned === "-" || cleaned === "–") return 0;
+    const cleaned = normalizeAmountText(value);
+    if (!cleaned) return 0;
     const n = Number(cleaned);
     return isFinite(n) ? n : 0;
   }
@@ -792,7 +818,7 @@ const eafWpTemplates = (function () {
       let numericCount = 0;
       rows.forEach((r) => {
         const raw = rowVal(r, [label, slug]);
-        if (hasRawValue(raw) && !isNaN(Number(String(raw).replace(/[\s,R]/g, "")))) {
+        if (hasRawValue(raw) && normalizeAmountText(raw) !== null) {
           sum = round2(sum + wpNum(raw));
           numericCount += 1;
         }
@@ -2308,6 +2334,7 @@ const eafWpTemplates = (function () {
     bindStandardSchedule,
     evaluateTestingRows,
     computeScheduleSummary,
+    normalizeAmountText,
     renderSalesSequenceRows,
     summarizeSalesSequence,
     renderCutoffRows,

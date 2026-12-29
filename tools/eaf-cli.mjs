@@ -1960,9 +1960,9 @@ function verbExport(ctx) {
 
 function verbImport(ctx) {
   const what = text(ctx.positional[1]);
-  assertKnownFlags(ctx.flags, ["engagement", "file", "period", "currency", "mapping-version", "commit", "preview"], "import");
+  assertKnownFlags(ctx.flags, ["engagement", "file", "period", "currency", "mapping-version", "amount-format", "commit", "preview"], "import");
   if (!["tb", "gl", "py", "subledger"].includes(what)) {
-    throw new CliError(EXIT.usage, "Usage: eaf import <tb|gl|py|subledger> <file> [--period ...] [--commit]");
+    throw new CliError(EXIT.usage, "Usage: eaf import <tb|gl|py|subledger> <file> [--period ...] [--amount-format auto|decimal-point|decimal-comma] [--commit]");
   }
   const file = text(ctx.positional[2]) || requiredFlag(ctx.flags, "file");
   requireRoot(ctx);
@@ -1976,6 +1976,7 @@ function verbImport(ctx) {
       period: stringFlag(ctx.flags, "period") || "",
       currency: stringFlag(ctx.flags, "currency") || "USD",
       mappingVersion: stringFlag(ctx.flags, "mapping-version") || "v1",
+      amountFormat: stringFlag(ctx.flags, "amount-format") || "auto",
       commit,
     },
   });

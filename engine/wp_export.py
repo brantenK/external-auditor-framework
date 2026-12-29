@@ -15,8 +15,10 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import column_index_from_string, get_column_letter
 
 try:
+    from .amounts import parse_typed_amount
     from .xlstyle import BOX, FONT_NAME, HEADER_FILL, NUM, font
 except ImportError:  # pragma: no cover - direct engine-dir import
+    from amounts import parse_typed_amount
     from xlstyle import BOX, FONT_NAME, HEADER_FILL, NUM, font
 
 
@@ -145,7 +147,7 @@ def _to_float(value: Any, default: float | None = 0.0) -> float | None:
     if isinstance(value, bool):
         return default
     try:
-        return float(value)
+        return float(parse_typed_amount(value))
     except (TypeError, ValueError):
         return default
 
