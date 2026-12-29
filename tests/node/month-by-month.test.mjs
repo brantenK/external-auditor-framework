@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 
-const source = fs.readFileSync(new URL("../../app.js", import.meta.url), "utf8");
+const source = fs.readFileSync(new URL("../../app.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 function take(name) {
   const start = source.indexOf(`  function ${name}(`);
   assert.ok(start > 0, name);
