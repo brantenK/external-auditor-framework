@@ -10112,14 +10112,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
         }
       }
       markPending(eng, ...profileFields);
-      if (adapter.mode === "server" && connected && disk.has(eng.id)) {
-        const changes = Object.fromEntries(profileFields.map((k) => [k, eng[k]]));
-        const cmd = sendAppCommand(eng, { action: "sync", changes, history: [] });
-        if (cmd?.promise) await cmd.promise;
-        return;
-      }
-      toast("Engagement changes staged locally.");
-      renderAll();
+      sendPendingChanges(eng);
     });
 
     document.getElementById("btnSyncFolder").addEventListener("click", () => {
@@ -10352,7 +10345,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
         framework: document.getElementById("ncFw").value,
         currency: currencyCode,
         caseWarePath: document.getElementById("ncCw").value.trim(),
-        materiality,
+        ...materiality,
       };
       if (adapter.mode === "server") {
         const btn = document.getElementById("mCreateAndFolder");

@@ -32,6 +32,21 @@ class AmountFormatTests(unittest.TestCase):
         self.assertTrue(result["ok"], result["errors"])
         return [row["balance"] for row in result["rows"]]
 
+    def test_a_trial_balance_that_does_not_balance_is_pointed_out(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "tb.csv"
+            path.write_text("accountCode,accountName,debit,credit\n1000,Bank,500.00,0\n4000,Sales,0,300.00\n", encoding="utf-8")
+            self.assertIn("Debits are 200.00 more", ae.stage_import("", str(path), "tb", "FY2026")["warnings"][0])
+            path.write_text("accountCode,accountName,debit,credit\n1000,Bank,500.00,0\n4000,Sales,0,500.00\n", encoding="utf-8")
+            self.assertEqual(ae.stage_import("", str(path), "tb", "FY2026")["warnings"], [])
+
+    def test_a_damaged_workbook_is_refused_in_plain_words(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "tb.xlsx"
+            path.write_bytes(b"not a workbook")
+            with self.assertRaisesRegex(ae.EngineError, "readable Excel workbook"):
+                ae.stage_import("", str(path), "tb", "FY2026")
+
     def test_both_formats_read_the_same_amount(self) -> None:
         for text in ("1,234.56", "1 234,56", "1.234,56", "1\u00a0234,56", "R 1 234,56", "1234.56"):
             with self.subTest(text):

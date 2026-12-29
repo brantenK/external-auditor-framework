@@ -490,7 +490,6 @@ async function route(req, res) {
       "--fy", fy,
       "--year-end", String(body.yearEnd || ""),
       "--framework", String(body.framework || "IFRS for SMEs"),
-      "--currency", String(body.currency || ""),
       "--reviewer", String(body.reviewer || ""),
       "--caseware-path", String(body.caseWarePath || ""),
       "--om", String(body.om ?? ""),

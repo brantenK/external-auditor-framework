@@ -78,6 +78,12 @@ class LetterTests(unittest.TestCase):
                     self.assertNotIn(unwanted, body, f"{opinion} holds {other} wording")
         self.assertNotIn("give a true and fair", body)
 
+    def test_the_report_uses_the_headings_and_phrase_the_standard_sets(self) -> None:
+        body = text("audit-report", engagement(completion__reporting={"opinion": "Unmodified"}))
+        self.assertRegex(body, "In our opinion, the financial statements present fairly, in all material respects,.*in accordance with")
+        self.assertIn("Responsibilities of the directors for the financial statements", body)
+        self.assertIn("Auditor's responsibilities for the audit of the financial statements", body)
+
     def test_going_concern_section_follows_the_period(self) -> None:
         settled = {"completion__goingConcern": {"conclusion": "No material uncertainty"}, "completion__reporting": {"opinion": "Unmodified"}}
         before = text("audit-report", engagement(**settled))

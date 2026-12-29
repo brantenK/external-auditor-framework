@@ -47,10 +47,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 - **First open of a new install:** the app stayed on "Loading engagements" until a client existed. It now opens on the welcome page.
-- **Currency of a new client:** the currency chosen on the new client form was ignored and the file was created in US dollars.
+- **Currency and materiality of a new client:** what was entered on the new client form was ignored, so the file was created in US dollars with no materiality. Choosing a country now sets its currency, and you can still pick another.
 - **The cursor stays put:** filling in one cell used to send the cursor and the scroll position back to the top of the page. Typing in planning and completion is also kept if the page reloads.
 - **Dialogs keep what you typed:** clicking outside a form, or a refused save, used to throw it away. Escape closes a dialog, and asks first if you typed something. A problem is shown inside the form, next to the field it is about, and stays until it is dealt with.
 - **False "updated elsewhere" notice:** it appeared after your own save.
+- **Importing a trial balance that doesn't balance** says so, with the difference. A damaged Excel file is refused in plain words.
 - **Schedules that could never be finished:** several stayed Open or showed an Exception however they were filled in, because the check needed something the columns didn't offer or read "None" as an amount. A test now finishes every standard schedule from its own columns. `FC.30` gained Opening accrual and Interest incurred, and `OB.20` gained Explanation.
 - **Currency and year-end on exported schedules:** alerts used `$` whatever the file's currency, and checks that depend on the year-end were left undone.
 - **Exported amounts due within a year** are numbers. They used to print as text, and a column headed Total could make the export's own check fail.

@@ -2026,7 +2026,7 @@ function verbImport(ctx) {
   if (!result.ok) throw engineFailure(result);
   return {
     ...result.data,
-    lines: [`${result.data.committed ? "Committed" : "Validated"} ${what.toUpperCase()} import: ${result.data.rowCount} row(s)`],
+    lines: [`${result.data.committed ? "Committed" : "Validated"} ${what.toUpperCase()} import: ${result.data.rowCount} row(s)`, ...(result.data.warnings || [])],
   };
 }
 
