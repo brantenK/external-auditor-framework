@@ -8232,7 +8232,7 @@ let groupActorName = '';
       const n = samples.length || sampleCount;
       const basis = cls.rowSource === "sample"
         ? "Selected sample (" + n + " item" + (n === 1 ? "" : "s") + ") from 03_Sampling"
-        : cls.rowSource === "gl" ? "Imported general ledger lines for the account" : "";
+        : cls.rowSource === "gl" ? "Ledger lines" : "";
       if (basis && cls.basis !== basis && (cls.autoDerived || !cls.basis)) {
         cls.basis = basis;
         changed = true;
@@ -8303,22 +8303,23 @@ let groupActorName = '';
     const pmKnown = pm > 0;
     const commentary = block.commentary || {};
     const ref = (def.workingPapers.find((w) => w.key === "analytical") || {}).ref || "";
+    const oneBranch = !(block.accounts || []).some((a) => String(a.branch || "").trim());
     container.innerHTML = `
       ${wpHeader(eng, block, def, null)}
       <div class="card wp750-card">
         <h2 class="card-title">Current against prior year by account${block.branchAnalytical ? " and branch" : ""}</h2>
         <div class="table-scroll"><table class="wp750-table">
-          <thead><tr><th>Account</th><th>Account name</th><th>Branch</th><th class="num">${esc(yearLabel(eng))}</th><th class="num">${esc(yearLabel(eng, -1))}</th><th class="num">Movement</th><th class="num">Movement %</th><th>Above PM?</th><th style="width:230px">Commentary</th></tr></thead>
+          <thead><tr><th>Account</th><th>Account name</th>${oneBranch ? "" : "<th>Branch</th>"}<th class="num">${esc(yearLabel(eng))}</th><th class="num">${esc(yearLabel(eng, -1))}</th><th class="num">Movement</th><th class="num">Movement %</th><th>Above PM?</th><th>Commentary</th></tr></thead>
           <tbody>
             ${(block.accounts || [])
               .map((a) => {
                 const move = wpNum(a.cy) - wpNum(a.py);
                 const abovePm = pmKnown && Math.abs(move) > pm;
-                return `<tr${abovePm ? ' class="wp750-attention"' : ""}><td class="wp750-mono">${esc(a.code)}</td><td>${esc(a.name)}</td><td>${esc(a.branch || "")}</td><td class="num">${wpMoney(a.cy)}</td><td class="num">${wpMoney(a.py)}</td><td class="num">${wpMoney(move)}</td><td class="num">${wpNum(a.py) ? ((move / Math.abs(wpNum(a.py))) * 100).toFixed(1) + "%" : "n/a"}</td><td>${abovePm ? "Yes" : "No"}</td><td><input class="wp750-input" data-wp-commentary="${esc(a.code)}" value="${esc(commentary[a.code] || "")}" placeholder="commentary" aria-label="Commentary ${esc(a.code)}" /></td></tr>`;
+                return `<tr${abovePm ? ' class="wp750-attention"' : ""}><td class="wp750-mono">${esc(a.code)}</td><td>${esc(a.name)}</td>${oneBranch ? "" : `<td>${esc(a.branch || "")}</td>`}<td class="num">${wpMoney(a.cy)}</td><td class="num">${wpMoney(a.py)}</td><td class="num">${wpMoney(move)}</td><td class="num">${wpNum(a.py) ? ((move / Math.abs(wpNum(a.py))) * 100).toFixed(1) + "%" : "n/a"}</td><td>${abovePm ? "Yes" : "No"}</td><td><input class="wp750-input" data-wp-commentary="${esc(a.code)}" value="${esc(commentary[a.code] || "")}" placeholder="commentary" aria-label="Commentary ${esc(a.code)}" /></td></tr>`;
               })
               .join("")}
           </tbody>
-          <tfoot><tr class="wp750-total"><td colspan="3">${(block.accounts || []).length} accounts</td><td class="num">${wpMoney((block.accounts || []).reduce((s, a) => s + wpNum(a.cy), 0))}</td><td class="num">${wpMoney((block.accounts || []).reduce((s, a) => s + wpNum(a.py), 0))}</td><td class="num">${wpMoney((block.accounts || []).reduce((s, a) => s + wpNum(a.cy) - wpNum(a.py), 0))}</td><td class="num"></td><td></td><td>${wpTick("TB", activeLeadSheet)}</td></tr></tfoot>
+          <tfoot><tr class="wp750-total"><td colspan="${oneBranch ? 2 : 3}">${(block.accounts || []).length} accounts</td><td class="num">${wpMoney((block.accounts || []).reduce((s, a) => s + wpNum(a.cy), 0))}</td><td class="num">${wpMoney((block.accounts || []).reduce((s, a) => s + wpNum(a.py), 0))}</td><td class="num">${wpMoney((block.accounts || []).reduce((s, a) => s + wpNum(a.cy) - wpNum(a.py), 0))}</td><td class="num"></td><td></td><td>${wpTick("TB", activeLeadSheet)}</td></tr></tfoot>
         </table></div>
         <p class="wp750-note">${pmKnown ? `A movement above performance materiality of ${esc(currencySymbolFor(eng))} ${wpMoney(pm)} is highlighted.` : "Performance materiality is not set, so no movement is highlighted against it."} Commentary is recorded only where evidence supports it; a blank field is an open analytical review point, not an accepted movement.</p>
       </div>`;
@@ -8345,7 +8346,7 @@ let groupActorName = '';
               })
               .join("")}
           </tbody>
-          <tfoot><tr class="wp750-total"><td></td><td>Classes carrying a schedule</td><td class="num">${wpMoney(classes.length ? classes.reduce((sum, c) => sum + wpClassTotals(block, c).cy, 0) : wpNum(block.totalCy))}</td><td colspan="4">agrees to the lead sheet ${esc(activeLeadSheet)}</td></tr></tfoot>
+          <tfoot><tr class="wp750-total"><td></td><td>Classes carrying a schedule</td><td class="num">${wpMoney(classes.length ? classes.reduce((sum, c) => sum + wpClassTotals(block, c).cy, 0) : wpNum(block.totalCy))}</td><td colspan="4">agrees to the lead sheet</td></tr></tfoot>
         </table></div>
       </div>
       ${cls ? wpScheduleHtml(eng, block, def, cls) : ""}`;
@@ -8541,12 +8542,13 @@ let groupActorName = '';
     const rows = block.accounts || [];
     const cutoffMap = block.cutoffByAccount || {};
     const statuses = ["Not started", "Open", "Agreed", "Exception"];
+    const oneBranch = !(block.accounts || []).some((a) => String(a.branch || "").trim());
     container.innerHTML = `
       ${wpHeader(eng, block, def, null)}
       <div class="card wp750-card">
         <h2 class="card-title">Population tied to the trial balance, account by account</h2>
         <div class="table-scroll"><table class="wp750-table">
-          <thead><tr><th>Account</th><th>Account name</th><th>Branch</th><th class="num">TB current year</th><th class="num">TB prior year</th><th class="num">Ledger lines held</th><th class="num">GL lines</th><th class="num">Difference</th><th>Status</th></tr></thead>
+          <thead><tr><th>Account</th><th>Account name</th>${oneBranch ? "" : "<th>Branch</th>"}<th class="num">TB current year</th><th class="num">TB prior year</th><th class="num">Ledger lines held</th><th class="num">GL lines</th><th class="num">Difference</th><th>Status</th></tr></thead>
           <tbody>
             ${rows
               .map(
@@ -8565,7 +8567,7 @@ let groupActorName = '';
                   return `<tr>
                     <td class="wp750-mono">${esc(a.code)}</td>
                     <td>${esc(a.name)}</td>
-                    <td>${esc(a.branch || "")}</td>
+                    ${oneBranch ? "" : `<td>${esc(a.branch || "")}</td>`}
                     <td class="num">${wpMoney(tbAmount)}</td>
                     <td class="num">${wpMoney(a.py)}</td>
                     <td class="num"><input class="wp750-input num" inputmode="decimal" data-wp-acct-ledger="${esc(a.code)}" value="${manualLedger ? esc(a.ledger) : ledgerValue == null ? "" : esc(ledgerValue.toFixed(2))}" placeholder="0.00" aria-label="Ledger total ${esc(a.code)}" title="${manualLedger ? "Manual ledger total" : imported ? (imported.source === "gl" ? "Imported general ledger lines" : "TB-GL reconciliation") : "No ledger imported"}" /></td>
@@ -8581,7 +8583,7 @@ let groupActorName = '';
               )
               .join("")}
           </tbody>
-          <tfoot><tr class="wp750-total"><td colspan="3">${rows.length} accounts</td><td class="num">${wpMoney(rows.reduce((s, a) => s + wpCompletenessTb(a), 0))}</td><td class="num">${wpMoney(rows.reduce((s, a) => s + wpNum(a.py), 0))}</td><td class="num">${wpMoney(rows.reduce((s, a) => {
+          <tfoot><tr class="wp750-total"><td colspan="${oneBranch ? 2 : 3}">${rows.length} accounts</td><td class="num">${wpMoney(rows.reduce((s, a) => s + wpCompletenessTb(a), 0))}</td><td class="num">${wpMoney(rows.reduce((s, a) => s + wpNum(a.py), 0))}</td><td class="num">${wpMoney(rows.reduce((s, a) => {
               if (a.ledger !== "" && a.ledger != null) return s + wpNum(a.ledger);
               const imported = wpLedgerForAccount(eng, a.code);
               return s + (imported ? imported.total : 0);
@@ -8781,11 +8783,6 @@ let groupActorName = '';
         <div class="wp750-note-block">
           <div class="wp750-block-label">Open items</div>
           <ul>${(block.openItems || []).length ? block.openItems.map((i) => `<li>${esc(i)}</li>`).join("") : `<li>No open item is recorded.</li>`}</ul>
-        </div>
-        <div class="wp750-signoff">
-          <div><span>Prepared by</span><strong>${esc(block.preparedBy || effectiveInitials("AUD"))}</strong><small>${esc(block.preparedAt || "")}</small></div>
-          <div><span>Reviewed by</span><strong class="wp750-blank">____</strong><small>____ / ____ / ____</small></div>
-          <div><span>Partner sign-off</span><strong class="wp750-blank">Not signed</strong><small>Outside the app</small></div>
         </div>
       </div>`;
   }
@@ -8999,6 +8996,12 @@ let groupActorName = '';
     return `<div class="wp750-schedule-title"><div><h2>${esc(title)}</h2><div class="card-sub">${sub}</div></div><span class="wp750-draft">STRUCTURE</span></div>`;
   }
 
+  /** Revenue as the statements show it. The trial balance carries a credit as a negative; returns and monthly sales are typed as positives. */
+  function revenueShown(value) {
+    const n = wpNum(value);
+    return n < 0 ? -n : n;
+  }
+
   function renderWpSalesAnalysis(container, eng, block, def) {
     const months = wpMonthsFor(eng);
     const sum = (suffix) => months.reduce((s, m) => s + wpNum(wpF(block, `sa.${m}.${suffix}`)), 0);
@@ -9010,7 +9013,7 @@ let groupActorName = '';
         ${wpWorkPaperTitle(def, "sales_analysis", "Sales analysis",
           "Monthly sales, current against prior year. The graph is not enough: every movement is explained. Must agree to the annual financial statements.")}
         <div class="table-scroll"><table class="wp750-table">
-          <thead><tr><th style="width:120px">Month</th><th class="num" style="width:150px">${esc(yearLabel(eng))}</th><th class="num" style="width:150px">${esc(yearLabel(eng, -1))}</th><th class="num" style="width:130px">Movement</th><th class="num" style="width:90px">Movement %</th><th style="width:190px">Explanation</th></tr></thead>
+          <thead><tr><th>Month</th><th class="num">${esc(yearLabel(eng))}</th><th class="num">${esc(yearLabel(eng, -1))}</th><th class="num">Movement</th><th class="num">Movement %</th><th>Explanation</th></tr></thead>
           <tbody>
             ${months
               .map((m) => {
@@ -9024,7 +9027,7 @@ let groupActorName = '';
           <tfoot>
             <tr class="wp750-total"><td>Total per month</td><td class="num">${wpMoney(cy)}</td><td class="num">${wpMoney(py)}</td><td class="num">${wpMoney(cy - py)}</td><td class="num">${py ? (((cy - py) / Math.abs(py)) * 100).toFixed(1) : "0.0"}%</td><td></td></tr>
             <tr><td>Journals</td><td class="num">${wpNumInput(block, "sa.journals.cy", "0.00")}</td><td class="num">${wpNumInput(block, "sa.journals.py", "0.00")}</td><td class="num">${wpMoney(wpNum(wpF(block, "sa.journals.cy")) - wpNum(wpF(block, "sa.journals.py")))}</td><td class="num"></td><td></td></tr>
-            <tr class="wp750-total"><td>Revenue per the annual financial statements</td><td class="num">${wpMoney(block.totalCy)} ${wpTick("AFS", activeLeadSheet)}</td><td class="num">${wpMoney(block.totalPy)} ${wpTick("PYAFS", "")}</td><td class="num">${wpMoney(wpNum(block.totalCy) - wpNum(block.totalPy))}</td><td class="num"></td><td></td></tr>
+            <tr class="wp750-total"><td>Revenue per the annual financial statements</td><td class="num">${wpMoney(revenueShown(block.totalCy))} ${wpTick("AFS", activeLeadSheet)}</td><td class="num">${wpMoney(revenueShown(block.totalPy))} ${wpTick("PYAFS", "")}</td><td class="num">${wpMoney(revenueShown(block.totalCy) - revenueShown(block.totalPy))}</td><td class="num"></td><td></td></tr>
           </tfoot>
         </table></div>
         <p class="wp750-note">Months are entered from the client's general ledger. The total per month plus journals must agree to the lead sheet; any difference is investigated, not adjusted.</p>
@@ -9365,7 +9368,6 @@ let groupActorName = '';
     const periods = ["March/April", "May/June", "July/August", "September/October", "November/December", "January/February"];
     const sum = (suffix) => periods.reduce((s, p) => s + wpNum(wpF(block, `vat.${p}.${suffix}`)), 0);
     const totalSales = sum("sales") + sum("exempt");
-    const declared = totalSales - sum("outputVat");
     const wpt = wpTemplatesLib();
     const reconHtml = wpt && typeof wpt.renderTurnoverReconItems === "function"
       ? wpt.renderTurnoverReconItems(block, { currencySymbol: currencySymbolFor(eng) })
@@ -9376,7 +9378,7 @@ let groupActorName = '';
         ${wpWorkPaperTitle(def, "turnover_recon", "Turnover reconciliation",
           "All revenue received must be declared to the tax authority as standard-rated, zero-rated or exempt. Indirect tax returns are reconciled to the annual financial statements and all reconciling items are documented.")}
         <div class="table-scroll"><table class="wp750-table">
-          <thead><tr><th style="width:160px">VAT period</th><th class="num" style="width:140px">Sales</th><th class="num" style="width:120px">Exempt</th><th class="num" style="width:130px">Output VAT</th><th class="num" style="width:150px">Total sales excl VAT</th><th style="width:110px">Indirect tax return</th></tr></thead>
+          <thead><tr><th>VAT period</th><th class="num">Sales</th><th class="num">Exempt</th><th class="num">VAT</th><th class="num">Total excl VAT</th><th>Return seen</th></tr></thead>
           <tbody>
             ${periods
               .map((p) => {
@@ -9390,8 +9392,8 @@ let groupActorName = '';
           </tbody>
           <tfoot>
             <tr class="wp750-total"><td>Total</td><td class="num">${wpMoney(sum("sales"))}</td><td class="num">${wpMoney(sum("exempt"))}</td><td class="num">${wpMoney(sum("outputVat"))}</td><td class="num">${wpMoney(totalSales)}</td><td></td></tr>
-            <tr><td>Revenue per the annual financial statements</td><td class="num" colspan="3">${wpMoney(block.totalCy)} ${wpTick("AFS", activeLeadSheet)}</td><td class="num">${wpMoney(declared)}</td><td class="num">&reg;</td></tr>
-            <tr class="wp750-total"><td>Variance</td><td class="num" colspan="3">${wpMoney(totalSales - wpNum(block.totalCy))}</td><td class="num"></td><td></td></tr>
+            <tr><td>Revenue per the annual financial statements</td><td class="num" colspan="3"></td><td class="num">${wpMoney(revenueShown(block.totalCy))} ${wpTick("AFS", activeLeadSheet)}</td><td></td></tr>
+            <tr class="wp750-total"><td>Variance</td><td class="num" colspan="3"></td><td class="num">${wpMoney(totalSales - revenueShown(block.totalCy))}</td><td></td></tr>
           </tfoot>
         </table></div>
         ${reconHtml}

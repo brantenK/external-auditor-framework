@@ -1331,7 +1331,8 @@ const eafWpTemplates = (function () {
     const vatTotalSales = hasRawValue(b.vatTotalSales)
       ? round2(wpNum(b.vatTotalSales))
       : round2(vatSales + vatExempt);
-    const afsRevenue = round2(wpNum(b.totalCy));
+    // The trial balance carries revenue as a credit (negative); returns are typed as positives.
+    const afsRevenue = round2(Math.abs(wpNum(b.totalCy)));
     const vatVariance = round2(vatTotalSales - afsRevenue);
 
     const items = Array.isArray(b.turnoverReconItems) ? b.turnoverReconItems : [];
@@ -1387,10 +1388,10 @@ const eafWpTemplates = (function () {
             <thead>
               <tr>
                 <th>Item description</th>
-                <th class="num" style="width:150px">Amount</th>
-                <th style="width:220px">Treatment / Tax recon line</th>
-                <th style="width:140px">Evidence / Tax recon ref</th>
-                <th style="width:80px">Action</th>
+                <th class="num">Amount</th>
+                <th>Treatment / Tax recon line</th>
+                <th>Evidence / Tax recon ref</th>
+                <th>Action</th>
               </tr>
             </thead>
             <tbody>
@@ -1412,19 +1413,19 @@ const eafWpTemplates = (function () {
             <tfoot>
               <tr class="wp750-total">
                 <td>Total reconciling items (${summary.itemCount})</td>
-                <td class="num">${curPrefix()}${wpMoney(summary.reconSum)}</td>
-                <td colspan="3">Supported for annual tax recon: ${curPrefix()}${wpMoney(summary.supportedReconSum)}</td>
+                <td class="num">${wpFmtCur(summary.reconSum, _activeCurSym)}</td>
+                <td colspan="3">Supported for annual tax recon: ${wpFmtCur(summary.supportedReconSum, _activeCurSym)}</td>
               </tr>
               <tr>
-                <td>Indirect tax return vs AFS Revenue variance</td>
-                <td class="num">${curPrefix()}${wpMoney(summary.vatVariance)}</td>
-                <td colspan="3">Indirect tax return total ${curPrefix()}${wpMoney(summary.vatTotalSales)} less AFS revenue ${curPrefix()}${wpMoney(summary.afsRevenue)}</td>
+                <td>Tax returns less revenue in the statements</td>
+                <td class="num">${wpFmtCur(summary.vatVariance, _activeCurSym)}</td>
+                <td colspan="3">Indirect tax return total ${wpFmtCur(summary.vatTotalSales, _activeCurSym)} less AFS revenue ${wpFmtCur(summary.afsRevenue, _activeCurSym)}</td>
               </tr>
               <tr class="wp750-total">
-                <td>Unexplained difference (VAT variance less reconciling items)</td>
-                <td class="num ${Math.abs(summary.unexplainedVariance) > 0.005 ? "wp750-differs" : ""}">${curPrefix()}${wpMoney(summary.unexplainedVariance)}</td>
+                <td>Difference left to explain</td>
+                <td class="num ${Math.abs(summary.unexplainedVariance) > 0.005 ? "wp750-differs" : ""}">${wpFmtCur(summary.unexplainedVariance, _activeCurSym)}</td>
                 <td colspan="3" class="${Math.abs(summary.unexplainedVariance) > 0.005 ? "wp750-differs" : ""}">
-                  ${Math.abs(summary.unexplainedVariance) > 0.005 ? "Open unexplained variance — investigate before clearance" : "Variance fully explained by listed tax recon items"}
+                  ${Math.abs(summary.unexplainedVariance) > 0.005 ? "Not explained yet" : "Fully explained by the items above"}
                 </td>
               </tr>
             </tfoot>

@@ -63,6 +63,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **New schedule status Recorded:** registers and assessments with no two amounts to compare, such as a share register, read **Recorded** when their entries are complete. They used to read Agreed.
 
 ### Fixed
+- **Turnover reconciliation doubled the difference:** revenue carried as a credit was subtracted as a negative, so tax returns that agreed showed twice the revenue as unexplained. Revenue is now compared as the statements show it.
 - A sample outside revenue can't be recorded as agreed when the document shows another amount.
 - A result of the totals or names check counts only for the papers it looked at. After a change, the check has to be run again.
 - Last year's trial balance can only be replaced by a file for the same year.
