@@ -210,7 +210,7 @@ export default async function signoff() {
     });
     await step("home of a sealed file", async () => {
       await nav("home");
-      if (!/signed off and sealed/.test(await text(".home-next h2"))) throw new Error(await text(".home-next"));
+      if (!/signed off and sealed/.test(await text(".home-next h2, .look-next h2"))) throw new Error(await text(".home-next"));
     });
     await step("start next year from the sealed file", async () => {
       await nav("settings");

@@ -58,7 +58,7 @@ export default async function large() {
     }));
     await step("reload", () => within("reload the app with a large ledger", 20000, async () => {
       await page.reload();
-      await page.waitForSelector(".wp-index-section, .home-stages");
+      await page.waitForSelector(".wp-index-section, .home-stages, .look-home");
     }));
     await step("choose a sample", () => within("list a large ledger for sampling", 15000, async () => {
       await nav("data");

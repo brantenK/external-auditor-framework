@@ -60,7 +60,7 @@ html[data-look="a"] {
   /* Home */
   & .main-content.home-active { max-width: none; padding: 0; gap: 0; }
   & .look-next { display: flex; align-items: center; gap: 14px; min-height: 40px; padding: 5px 12px; background: var(--mark); border-bottom: 1px solid var(--border-strong); }
-  & .look-next h2 { font-size: 14px; font-weight: 400; font-stretch: 100%; } & .look-next strong { font-size: 14px; font-weight: 650; font-stretch: 100%; } & .look-next p { flex: 1; }
+  & .look-next span { font-size: 14px; font-stretch: 100%; } & .look-next h2 { padding: 0; font-size: 14px; font-weight: 650; font-stretch: 100%; } & .look-next p { flex: 1; }
   & .look-home { display: grid; grid-template-columns: minmax(0, 1fr) 330px; align-items: stretch; }
   & .look-home h2 { padding: 9px 8px 6px; font-size: 13px; font-weight: 650; font-stretch: 100%; }
   & .look-main { padding-left: 4px; } & .look-side { border-left: 1px solid var(--border-strong); }

@@ -7926,7 +7926,7 @@ let groupActorName = '';
               })
               .join("")}
           </tbody>
-          <tfoot><tr class="wp750-total"><td></td><td>${esc(block.totalLabel || "")} per the trial balance</td><td class="num">${wpMoney(total)}</td><td class="num">${wpMoney(block.totalPy)}</td><td class="num">${wpMoney(wpNum(block.totalCy) - wpNum(block.totalPy))}</td><td class="num">100.0%</td><td>${wpTick("AFS", leadLabel)}</td></tr></tfoot>
+          <tfoot><tr class="wp750-total"><td></td><td>${esc(block.totalLabel || "")} per the trial balance</td><td class="num">${wpMoney(total)}</td><td class="num">${wpMoney(block.totalPy)}</td><td class="num">${wpMoney(wpNum(block.totalCy) - wpNum(block.totalPy))}</td><td class="num">100.0%</td><td>${wpTick("AFS", schemeRefForArea(wpFindAreaDef(activeLeadSheet) || activeLeadSheet))}</td></tr></tfoot>
         </table></div>
         <p class="wp750-note">Classes below clearly trivial are covered by analytical review only. The section total agrees to the trial balance accounts of this lead sheet.</p>
       </div>`;
@@ -8284,7 +8284,7 @@ let groupActorName = '';
               })
               .join("")}
           </tbody>
-          <tfoot><tr class="wp750-total"><td colspan="3">${(block.accounts || []).length} accounts</td><td class="num">${wpMoney((block.accounts || []).reduce((s, a) => s + wpNum(a.cy), 0))}</td><td class="num">${wpMoney((block.accounts || []).reduce((s, a) => s + wpNum(a.py), 0))}</td><td class="num">${wpMoney((block.accounts || []).reduce((s, a) => s + wpNum(a.cy) - wpNum(a.py), 0))}</td><td class="num"></td><td></td><td>${wpTick("TB", leadLabel)}</td></tr></tfoot>
+          <tfoot><tr class="wp750-total"><td colspan="3">${(block.accounts || []).length} accounts</td><td class="num">${wpMoney((block.accounts || []).reduce((s, a) => s + wpNum(a.cy), 0))}</td><td class="num">${wpMoney((block.accounts || []).reduce((s, a) => s + wpNum(a.py), 0))}</td><td class="num">${wpMoney((block.accounts || []).reduce((s, a) => s + wpNum(a.cy) - wpNum(a.py), 0))}</td><td class="num"></td><td></td><td>${wpTick("TB", schemeRefForArea(wpFindAreaDef(activeLeadSheet) || activeLeadSheet))}</td></tr></tfoot>
         </table></div>
         <p class="wp750-note">${pmKnown ? `A movement above performance materiality of ${esc(currencySymbolFor(eng))} ${wpMoney(pm)} is highlighted.` : "Performance materiality is not set, so no movement is highlighted against it."} Commentary is recorded only where evidence supports it; a blank field is an open analytical review point, not an accepted movement.</p>
       </div>`;
@@ -8351,7 +8351,7 @@ let groupActorName = '';
               .join("")}
           </tbody>
           <tfoot>
-            <tr class="wp750-total"><td>${esc(cls.class)}</td><td class="num">${wpMoney(t.cy)} ${wpTick("AFS", leadLabel)}</td><td class="num">${wpMoney(t.py)} ${wpTick("PYAFS", "")}</td></tr>
+            <tr class="wp750-total"><td>${esc(cls.class)}</td><td class="num">${wpMoney(t.cy)} ${wpTick("AFS", schemeRefForArea(wpFindAreaDef(activeLeadSheet) || activeLeadSheet))}</td><td class="num">${wpMoney(t.py)} ${wpTick("PYAFS", "")}</td></tr>
           </tfoot>
         </table></div>
 
@@ -8455,14 +8455,14 @@ let groupActorName = '';
         </div>
 
         <div class="wp750-band">
-          <div class="wp750-band-row"><span>Total value as per annual financial statements</span><strong>${wpMoney(t.cy)}</strong><span class="wp750-band-tick">${wpTick("AFS", leadLabel)}</span></div>
+          <div class="wp750-band-row"><span>Total value as per annual financial statements</span><strong>${wpMoney(t.cy)}</strong><span class="wp750-band-tick">${wpTick("AFS", schemeRefForArea(wpFindAreaDef(activeLeadSheet) || activeLeadSheet))}</span></div>
           <div class="wp750-band-row"><span>Value of items verified to supporting documentation</span><strong>${wpMoney(t.verified)}</strong><span class="wp750-band-note">CC &middot; ${t.documents} document${t.documents === 1 ? "" : "s"} captured</span></div>
           <div class="wp750-band-row wp750-band-pct"><span>% verified</span><strong>${wpPct(t.pct)}</strong><span class="wp750-band-note">&reg; recalculated, not typed</span></div>
         </div>
 
         <div class="wp750-key">
           <div class="wp750-block-label">Key</div>
-          <p>${wpTick("TB", wpRef)} agreed to the trial balance, lead sheet ${esc(activeLeadSheet)} &middot; ${wpTick("PYTB", "")} agreed to the prior-year trial balance &middot; ${wpTick("AFS", leadLabel)} agreed to the annual financial statements &middot; CC cast and agreed &middot; &reg; recalculated &middot; Table 3: VAT treated correctly (${esc(vouchingCfg().verifiedTax.join(" / "))}) &middot; recalculate VAT at 15% &middot; invoice casts (excl + VAT = incl) &middot; capital in nature &middot; in name of company &middot; classification correct (Yes, or the difference named).</p>
+          <p>${wpTick("TB", wpRef)} agreed to the trial balance, lead sheet ${esc(activeLeadSheet)} &middot; ${wpTick("PYTB", "")} agreed to the prior-year trial balance &middot; ${wpTick("AFS", schemeRefForArea(wpFindAreaDef(activeLeadSheet) || activeLeadSheet))} agreed to the annual financial statements &middot; CC cast and agreed &middot; &reg; recalculated &middot; Table 3: VAT treated correctly (${esc(vouchingCfg().verifiedTax.join(" / "))}) &middot; recalculate VAT at 15% &middot; invoice casts (excl + VAT = incl) &middot; capital in nature &middot; in name of company &middot; classification correct (Yes, or the difference named).</p>
         </div>
 
         <div class="wp750-conclusion">
@@ -8495,7 +8495,7 @@ let groupActorName = '';
                   .join("")
               : `<tr><td colspan="8" class="wp750-empty">No intercompany classes are carried on this lead sheet.</td></tr>`}
           </tbody>
-          <tfoot><tr class="wp750-total"><td colspan="2">Intercompany charges</td><td class="num">${wpMoney(rows.reduce((s, r) => s + wpNum(r.charge), 0))}</td><td colspan="3">counterparty income and agreement to be recorded</td><td colspan="2">${wpTick("TB", leadLabel)}</td></tr></tfoot>
+          <tfoot><tr class="wp750-total"><td colspan="2">Intercompany charges</td><td class="num">${wpMoney(rows.reduce((s, r) => s + wpNum(r.charge), 0))}</td><td colspan="3">counterparty income and agreement to be recorded</td><td colspan="2">${wpTick("TB", schemeRefForArea(wpFindAreaDef(activeLeadSheet) || activeLeadSheet))}</td></tr></tfoot>
         </table></div>
         <p class="wp750-note">One line per counterparty. The charge is the ledger amount; the agreement reference, the counterparty's income and the arm's-length assessment are recorded when the charge is tested. Nothing is agreed here yet.</p>
       </div>
@@ -8556,7 +8556,7 @@ let groupActorName = '';
               const imported = manual ? null : wpLedgerForAccount(eng, a.code);
               if (!manual && !imported) return s;
               return s + wpCompletenessTb(a) - (manual ? wpNum(a.ledger) : imported.total);
-            }, 0))}</td><td>${wpTick("TB", leadLabel)}</td></tr></tfoot>
+            }, 0))}</td><td>${wpTick("TB", schemeRefForArea(wpFindAreaDef(activeLeadSheet) || activeLeadSheet))}</td></tr></tfoot>
         </table></div>
         <p class="wp750-note">The population is every trial balance account on this lead sheet. Ledger lines held is pulled from the imported general ledger (or the TB-GL reconciliation) and compared with the trial balance before audit adjustments; type over it to record a manual ledger total. Any non-zero difference remains visible.</p>
       </div>
@@ -8740,7 +8740,7 @@ let groupActorName = '';
         <h2 class="card-title">${esc(ref)} &middot; Conclusion &mdash; ${esc(activeLeadSheet)}</h2>
         <textarea class="wp750-textarea wp750-conclusion-text" data-wp-overall rows="8" placeholder="Recorded when the working papers are complete" aria-label="Section conclusion">${esc(block.conclusion || "")}</textarea>
         <div class="wp750-band" style="margin-top:14px">
-          <div class="wp750-band-row"><span>Total value as per annual financial statements</span><strong>${wpMoney(totals.total)}</strong><span class="wp750-band-tick">${wpTick("AFS", leadLabel)}</span></div>
+          <div class="wp750-band-row"><span>Total value as per annual financial statements</span><strong>${wpMoney(totals.total)}</strong><span class="wp750-band-tick">${wpTick("AFS", schemeRefForArea(wpFindAreaDef(activeLeadSheet) || activeLeadSheet))}</span></div>
           <div class="wp750-band-row"><span>Value of items verified to supporting documentation</span><strong>${wpMoney(totals.verified)}</strong><span class="wp750-band-note">CC &middot; ${totals.documents} document${totals.documents === 1 ? "" : "s"} captured</span></div>
           <div class="wp750-band-row wp750-band-pct"><span>% verified</span><strong>${wpPct(totals.pct)}</strong><span class="wp750-band-note">&reg; recalculated, not typed</span></div>
         </div>
@@ -8990,7 +8990,7 @@ let groupActorName = '';
           <tfoot>
             <tr class="wp750-total"><td>Total per month</td><td class="num">${wpMoney(cy)}</td><td class="num">${wpMoney(py)}</td><td class="num">${wpMoney(cy - py)}</td><td class="num">${py ? (((cy - py) / Math.abs(py)) * 100).toFixed(1) : "0.0"}%</td><td></td></tr>
             <tr><td>Journals</td><td class="num">${wpNumInput(block, "sa.journals.cy", "0.00")}</td><td class="num">${wpNumInput(block, "sa.journals.py", "0.00")}</td><td class="num">${wpMoney(wpNum(wpF(block, "sa.journals.cy")) - wpNum(wpF(block, "sa.journals.py")))}</td><td class="num"></td><td></td></tr>
-            <tr class="wp750-total"><td>Revenue per the annual financial statements</td><td class="num">${wpMoney(block.totalCy)} ${wpTick("AFS", leadLabel)}</td><td class="num">${wpMoney(block.totalPy)} ${wpTick("PYAFS", "")}</td><td class="num">${wpMoney(wpNum(block.totalCy) - wpNum(block.totalPy))}</td><td class="num"></td><td></td></tr>
+            <tr class="wp750-total"><td>Revenue per the annual financial statements</td><td class="num">${wpMoney(block.totalCy)} ${wpTick("AFS", schemeRefForArea(wpFindAreaDef(activeLeadSheet) || activeLeadSheet))}</td><td class="num">${wpMoney(block.totalPy)} ${wpTick("PYAFS", "")}</td><td class="num">${wpMoney(wpNum(block.totalCy) - wpNum(block.totalPy))}</td><td class="num"></td><td></td></tr>
           </tfoot>
         </table></div>
         <p class="wp750-note">Months are entered from the client's general ledger. The total per month plus journals must agree to the lead sheet; any difference is investigated, not adjusted.</p>
@@ -9356,7 +9356,7 @@ let groupActorName = '';
           </tbody>
           <tfoot>
             <tr class="wp750-total"><td>Total</td><td class="num">${wpMoney(sum("sales"))}</td><td class="num">${wpMoney(sum("exempt"))}</td><td class="num">${wpMoney(sum("outputVat"))}</td><td class="num">${wpMoney(totalSales)}</td><td></td></tr>
-            <tr><td>Revenue per the annual financial statements</td><td class="num" colspan="3">${wpMoney(block.totalCy)} ${wpTick("AFS", leadLabel)}</td><td class="num">${wpMoney(declared)}</td><td class="num">&reg;</td></tr>
+            <tr><td>Revenue per the annual financial statements</td><td class="num" colspan="3">${wpMoney(block.totalCy)} ${wpTick("AFS", schemeRefForArea(wpFindAreaDef(activeLeadSheet) || activeLeadSheet))}</td><td class="num">${wpMoney(declared)}</td><td class="num">&reg;</td></tr>
             <tr class="wp750-total"><td>Variance</td><td class="num" colspan="3">${wpMoney(totalSales - wpNum(block.totalCy))}</td><td class="num"></td><td></td></tr>
           </tfoot>
         </table></div>
@@ -12165,7 +12165,7 @@ let groupActorName = '';
     const mis = misstatements(eng);
     const words = (item) => [item.name, item.text].filter(Boolean).join(": ");
     const set = !materialityProblem(m);
-    const nextHtml = `<section class="look-next" aria-label="Next step"><h2>${eng.sealed ? "Finished" : "Next"}</h2><strong>${esc(next.title)}</strong>${next.text ? `<p>${esc(next.text)}</p>` : ""}<button type="button" class="btn btn-primary" id="btnHomeNext" ${next.act}>${esc(next.button)}</button></section>`;
+    const nextHtml = `<section class="look-next" aria-label="Next step"><span>${eng.sealed ? "Finished" : "Next"}</span><h2>${esc(next.title)}</h2>${next.text ? `<p>${esc(next.text)}</p>` : ""}<button type="button" class="btn btn-primary" id="btnHomeNext" ${next.act}>${esc(next.button)}</button></section>`;
     const figures = `<section class="look-figures"><h2>Materiality</h2>${set ? `<table class="look-table"><tbody>
         <tr><th scope="row">Overall</th><td class="num">${esc(formatMoney(m.om, eng))}</td></tr><tr><th scope="row">Performance</th><td class="num">${esc(formatMoney(m.pm, eng))}</td></tr>
         <tr><th scope="row">Clearly trivial</th><td class="num">${esc(formatMoney(m.ct, eng))}</td></tr><tr class="sum"><th scope="row">Errors not corrected</th><td class="num">${esc(formatMoney(mis.uncorrectedPlusProjected, eng))}</td></tr></tbody></table>
