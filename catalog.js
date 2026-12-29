@@ -413,16 +413,16 @@
 
   // Universal Lead / Control Procedures included at the top of every section
   const UNIVERSAL_LEAD_PROCEDURES = [
-    { ref: "L1", assertion: "_lead", text: "Agree each account on the lead sheet to the trial balance and the general ledger, one account at a time, so that opposite differences can't hide each other. Agree the opening balances to last year's signed financial statements." },
-    { ref: "L2", assertion: "_lead", text: "Compare each balance with last year. Explain every movement above performance materiality and any that looks unusual, and agree the client's explanations to evidence." },
-    { ref: "L3", assertion: "_lead", text: "Add up the client's schedules and this section's papers, down and across. Agree their totals to the lead sheet and follow up any difference." },
+    { ref: "L1", assertion: "_lead", text: "Obtain the CY Trial Balance and General Ledger; reconcile the section population to the TB account-by-account (verifying zero hidden offsetting variances) and tie opening balances to PY signed AFS." },
+    { ref: "L2", assertion: "_lead", text: "Perform analytical review (CY vs PY movement in amount and %), identify fluctuations exceeding Performance Materiality or unusual trends, and corroborate management explanations with supporting evidence." },
+    { ref: "L3", assertion: "_lead", text: "Cast and cross-cast all client schedules and working paper tables, verify formula integrity, and protect CaseWare CWDoc/CWLINK/CWEval links where applicable." },
   ];
 
-  // The wording these steps had before, in the same order.
+  // A plainer wording these steps had for a while, in the same order.
   const FORMER_LEAD_PROCEDURES = [
-    "Obtain the CY Trial Balance and General Ledger; reconcile the section population to the TB account-by-account (verifying zero hidden offsetting variances) and tie opening balances to PY signed AFS.",
-    "Perform analytical review (CY vs PY movement in amount and %), identify fluctuations exceeding Performance Materiality or unusual trends, and corroborate management explanations with supporting evidence.",
-    "Cast and cross-cast all client schedules and working paper tables, verify formula integrity, and protect CaseWare CWDoc/CWLINK/CWEval links where applicable.",
+    "Agree each account on the lead sheet to the trial balance and the general ledger, one account at a time, so that opposite differences can't hide each other. Agree the opening balances to last year's signed financial statements.",
+    "Compare each balance with last year. Explain every movement above performance materiality and any that looks unusual, and agree the client's explanations to evidence.",
+    "Add up the client's schedules and this section's papers, down and across. Agree their totals to the lead sheet and follow up any difference.",
   ];
 
   // Vendor-neutral ISA procedures library keyed by primary area / lead-sheet reference.
@@ -1267,6 +1267,10 @@
     "420": { existence: ["420.30", "420.30"], rights: ["420.40"], completeness: ["420.20", "420.20", "420.30"], valuation: ["420.30", "420.50"], classification: ["420.70"], presentation: ["420.70"] },
     "65": { occurrence: ["65.40"], completeness: ["65.20", "65.30"], accuracy: ["65.50"], cutoff: ["65.70"], classification: ["65.90"], presentation: ["65.90"] },
     "A20": { completeness: ["JM.10"], accuracy: ["JM.30"], occurrence: ["JM.20"], cutoff: ["JM.30"], presentation: ["JM.40"] },
+    "A01": { completeness: [["OB.10", "carry"]], accuracy: [["OB.10", "policy"]], occurrence: [["OB.20", "alter"]] },
+    "A02": { completeness: [["AR.20", "complete"]], accuracy: [["AR.20", "support"]], presentation: [["AR.60", "map"]] },
+    "A21": { completeness: [["RP.10", "unknown"]], accuracy: [["RP.30", "disclose"]], occurrence: [["RP.20", "terms"]], presentation: [["RP.40", "disclose"]] },
+    "A22": { completeness: [["SE.10", "missed"]], cutoff: [["SE.20", "missed"]], presentation: [["SE.40", "disclose"]] },
   };
 
   // Work that the revised fraud standard, ISA 240 (Revised), adds to the journals paper for periods it applies to.
@@ -1282,29 +1286,14 @@
     },
   };
 
-  // Used in place of L1 to L3 on papers that cover the whole file and have no accounts of their own.
+  // Added after L1 to L3 on papers that cover the whole file and have no accounts of their own.
   const FILE_WIDE_LEAD_PROCEDURES = [
-    { ref: "L1", assertion: "_lead", text: "List the reports, registers, minutes and statements this paper relies on, who prepared them, and how each was checked to be complete and accurate." },
-    { ref: "L2", assertion: "_lead", text: "Name the section and schedule that each matter found here affects, and check that the work there has dealt with it." },
-    { ref: "L3", assertion: "_lead", text: "Recalculate the totals on each schedule, follow every open point to an outcome, and carry what stays unresolved to the exceptions register." },
+    { ref: "L4", assertion: "_lead", text: "List the reports, registers, minutes and statements this paper relies on, who prepared them, and how each was checked to be complete and accurate." },
+    { ref: "L5", assertion: "_lead", text: "Name the section and schedule that each matter found here affects, and check that the work there has dealt with it." },
+    { ref: "L6", assertion: "_lead", text: "Recalculate the totals on each schedule, follow every open point to an outcome, and carry what stays unresolved to the exceptions register." },
   ];
 
-  // Wording the app used to give these areas. A copy nobody has worked on is replaced when a section takes the new procedures.
-  const SUPERSEDED_PROCEDURES = [
-    "Compare prior-year closing balance sheet accounts line-by-line to current-year opening GL balances, confirming P&L accounts closed to retained earnings.",
-    "Trace any opening-balance adjustments to documented prior-period restatement journals and approved management explanations.",
-    "Inspect first-day postings and reversals to confirm opening balances were not inappropriately altered.",
-    "Extract every GL posting preserving source row references and reconcile every account individually (Opening + Net Movement = Closing) to the Trial Balance.",
-    "Verify opening balances agree to prior-year signed AFS and run deterministic cast and stale-name checks before releasing schedules.",
-    "Map every TB account cleanly to its AFS line item and active working-paper reference without orphaned accounts.",
-    "Obtain management's related-party register and cross-check against corporate registry filings, shareholder registers, payroll, and major counterparty listings.",
-    "Reconcile related-party balances and transactions to executed agreements and GL accounts.",
-    "Evaluate authorisation and arm's-length terms of significant related-party transactions.",
-    "Confirm complete disclosure of relationships, nature of transactions, outstanding balances, and key management compensation.",
-    "Inspect board/management minutes from year-end to report date, post-year-end management accounts, and bank statements for subsequent events and commitments.",
-    "Classify identified subsequent events into adjusting (conditions existed at year-end) versus non-adjusting (conditions arose after year-end).",
-    "Evaluate going concern for at least 12 months from AFS approval date (budgets, cash flow forecasts, covenants, liquidity) and verify required disclosures.",
-  ];
+  // The sentence the app used to give every area it had no procedures for. A copy nobody has worked on makes way for the specific ones.
   const PLACEHOLDER_PROCEDURE = /^Perform substantive audit procedures to test .+, documenting source row references and verifiable evidence\.$/;
 
   const SAMPLING_APPROACHES = [
@@ -1498,7 +1487,8 @@
     const find = (library) => library[keys.find((key) => library[key])] || {};
     const papers = find(PROCEDURE_PAPERS)[assertionId] || [];
     return [
-      ...(find(SPECIFIC_PROCEDURES)[assertionId] || (find(PROCEDURES_LIBRARY)[assertionId] || []).map((text, i) => [text, papers[i] || ""])),
+      ...(find(PROCEDURES_LIBRARY)[assertionId] || []).map((text, i) => [text, ...[papers[i] || ""].flat()]),
+      ...(find(SPECIFIC_PROCEDURES)[assertionId] || []),
       ...(find(ADDED_PROCEDURES)[assertionId] || []),
     ];
   }
@@ -1516,7 +1506,7 @@
     const revised = revisedStandardsApply(engagement);
     const list = [];
     const planned = { active: true, status: "Planned", naReason: "", custom: false };
-    (sec && sec.mode === "file-wide" ? FILE_WIDE_LEAD_PROCEDURES : UNIVERSAL_LEAD_PROCEDURES).forEach((p) => {
+    [...UNIVERSAL_LEAD_PROCEDURES, ...(sec && sec.mode === "file-wide" ? FILE_WIDE_LEAD_PROCEDURES : [])].forEach((p) => {
       list.push({
         id: `${sectionCode}-${p.ref}`,
         ref: p.ref,
@@ -1557,7 +1547,7 @@
 
   /** Every wording the catalogue has given a section in any period, to tell its own text from an auditor's. */
   function isCatalogueText(text, sec, sectionCode, assertionId) {
-    return PLACEHOLDER_PROCEDURE.test(text) || SUPERSEDED_PROCEDURES.includes(text)
+    return PLACEHOLDER_PROCEDURE.test(text)
       || [...UNIVERSAL_LEAD_PROCEDURES, ...FILE_WIDE_LEAD_PROCEDURES].some((p) => p.text === text)
       || FORMER_LEAD_PROCEDURES.includes(text)
       || catalogueProcedures(sec, sectionCode, assertionId).some(([known]) => known === text);
