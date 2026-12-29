@@ -141,10 +141,17 @@ export default async function expenses() {
       await page.click("[data-occ-all]");
       if ((await page.locator(".occ-tests[open]").count()) !== 14) throw new Error("The tests of each item do not open.");
       await quiet(); await tall("what was tested on each item", 9000);
-      await page.setViewportSize({ width: 3300, height: 2600 });
+      await page.setViewportSize({ width: 1700, height: 2900 });
       await page.waitForTimeout(300);
-      await page.locator(".occ-wrap").scrollIntoViewIfNeeded();
-      await shot("occurrence sheet, every column");
+      for (const [part, column] of [["ledger and invoice", 1], ["work done", 16], ["more work done", 22]]) {
+        await page.evaluate((at) => {
+          const box = document.querySelector(".occ-wrap"), first = box.querySelector(".occ-first");
+          const cell = box.querySelector(`thead tr:last-child th:nth-child(${at + 1})`);
+          box.scrollLeft += cell.getBoundingClientRect().left - first.getBoundingClientRect().right;
+        }, column - 1);
+        await shot(`occurrence sheet, ${part}`);
+      }
+      await page.evaluate(() => { document.querySelector(".occ-wrap").scrollLeft = 0; });
       await page.setViewportSize({ width: 1366, height: 768 });
       await page.click("[data-occ-all]");
     });

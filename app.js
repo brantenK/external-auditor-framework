@@ -8398,7 +8398,7 @@ let groupActorName = '';
     const sampledEntries = designs.reduce((sum, design) => sum + wpNum(design.populationCount) - wpNum(design.excludedCount), 0);
     const share = (part) => (total ? `${((part / total) * 100).toFixed(1)}%` : "");
     const entries = classes.reduce((sum, cls) => sum + wpClassGlLines(eng, cls).length, 0);
-    const tax = taxLabelFor(eng);
+    const tax = /vat/i.test(taxLabelFor(eng)) ? "VAT" : taxLabelFor(eng);
     const testsOf = (item) => wpTemplatesLib().occurrenceTests(item, { taxRate: taxRateFor(eng) / 100, taxLabel: tax, company: eng.clientName });
     const resultWords = new Map(wpTemplatesLib().OCCURRENCE_RESULTS);
     const numbered = classes.flatMap((cls) => items.filter((item) => item.cls === cls)).map((item, at) => ({ ...item, number: at + 1 }));

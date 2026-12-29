@@ -693,6 +693,7 @@ def occurrence_papers(lead: dict, eng: dict, context: dict, section: dict | None
         note="How the items were chosen is in section 3 of the main sheet."))
     rate = to_float(context.get("taxRate"), None)
     company, tax = eng.get("clientName"), plain(eng.get("indirectTaxLabel")) or "VAT"
+    tax = "VAT" if "vat" in tax.casefold() else tax
     body, tested, asked, used = [], [], [], set()
     labels = dict(OCCURRENCE_RESULTS)
     for number, item in enumerate(items, start=1):
