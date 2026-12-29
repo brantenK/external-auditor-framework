@@ -1,5 +1,8 @@
 // The whole of one working paper, other expenses, filled in the way an auditor would and with a made-up client:
 // the sample, every invoice, the errors found, the conclusion, the signatures and the Excel file.
+import fs from "node:fs";
+import path from "node:path";
+
 import { openBrowser, startApp } from "../harness.mjs";
 import { DOCUMENTS, EXCEPTIONS, GL, OCCURRENCE, PRIOR_TB, TB, invoiceFor } from "../expenses-work.mjs";
 import { file, screens } from "../small-client.mjs";
@@ -16,6 +19,13 @@ export default async function expenses() {
     await page.click('[data-wp-select="750"]');
     await page.click(`[data-wp-sheet="${name}"]`);
     await page.waitForSelector(`[data-wp-sheet="${name}"][aria-selected="true"]`);
+  };
+  // One picture of a whole sheet, however long it is.
+  const tall = async (name, height) => {
+    await page.setViewportSize({ width: 1366, height });
+    await page.waitForTimeout(300);
+    await shot(name);
+    await page.setViewportSize({ width: 1366, height: 768 });
   };
   try {
     await step("start the client", () => start("Karoo Tools (Pty) Ltd", "za", "2025-12-31"));
@@ -102,8 +112,9 @@ export default async function expenses() {
       if (/Queries without an answer/.test(await text(".occ-facts"))) throw new Error("A query is still open.");
       await page.evaluate(() => document.querySelector(".occ")?.scrollIntoView());
       await shot("occurrence sheet");
-      await shot("occurrence sheet full", { fullPage: true });
-      await page.locator(".occ").screenshot({ path: `${ui.dir}/occurrence-sheet-only.png` });
+      const wide = await page.evaluate(() => { const box = document.querySelector(".occ-table").parentElement; return box.scrollWidth - box.clientWidth; });
+      if (wide > 1) throw new Error(`The occurrence table is ${wide} pixels wider than the page on a laptop.`);
+      await tall("occurrence sheet whole", 1900);
     });
     await step("results reach the list of samples", async () => {
       await sheet("procedures");
@@ -112,8 +123,11 @@ export default async function expenses() {
       if (count("Verified") !== 11 || count("Exception") !== 2) throw new Error(`Results: ${results.join(", ")}`);
     });
     await step("save the paper to Excel", async () => {
-      const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.click("#wpDetailExport")]);
-      await download.saveAs(`${ui.dir}/other-expenses.xlsx`);
+      await quiet();
+      await page.click("#wpDetailExport"); await toast(/is saved in/);
+      const copy = await page.request.get(new URL(await page.getAttribute("#toast a", "href"), app.url).href);
+      if (!copy.ok()) throw new Error(`The copy did not open: ${copy.status()}.`);
+      fs.writeFileSync(path.join(ui.dir, "other-expenses.xlsx"), await copy.body());
     });
   } finally {
     await ui.close(); await app.stop();

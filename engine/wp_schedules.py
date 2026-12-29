@@ -592,7 +592,7 @@ def occurrence_items(lead: dict, year_end: Any, rate: float | None, verified: An
     return items
 
 
-def occurrence_papers(lead: dict, eng: dict, context: dict) -> list[Paper]:
+def occurrence_papers(lead: dict, eng: dict, context: dict, section: dict | None = None) -> list[Paper]:
     listed = [row for row in context.get("workingPapers") or [] if isinstance(row, dict)]
     info = next((row for row in listed if row.get("key") == "occurrence"), None)
     if not info or not any(row.get("key") == "schedules" for row in listed):
@@ -608,6 +608,10 @@ def occurrence_papers(lead: dict, eng: dict, context: dict) -> list[Paper]:
     unanswered = [item for item in items if item["open"]]
     codes = {str(row.get("code") or row.get("accountCode") or "").strip() for row in lead.get("accounts") or [] if isinstance(row, dict)}
     entries = sum(1 for line in eng.get("glLines") or [] if isinstance(line, dict) and str(line.get("accountCode") or "").strip() in codes)
+    aliases = {str(lead.get("code") or "").strip(), str((section or {}).get("code") or "").strip()} - {""}
+    designs = [row for row in eng.get("sampleDesigns") or [] if isinstance(row, dict) and str(row.get("section") or "").strip() in aliases]
+    sampled = round(sum(to_float(row.get("eligibleTotal"), 0.0) or 0.0 for row in designs), 2)
+    sampled_entries = sum(int((to_float(row.get("populationCount"), 0) or 0) - (to_float(row.get("excludedCount"), 0) or 0)) for row in designs)
     paper = Paper(ref=str(info.get("ref") or "750.40"), other_ref=str(info.get("internationalRef") or ""), name=str(info.get("name") or "Occurrence testing"),
                   purpose="Test that each expense chosen from the ledger really happened and belongs to this client, by agreeing it to an invoice that did not "
                           "come from the ledger and to something that shows the goods or services arrived.",
@@ -616,6 +620,7 @@ def occurrence_papers(lead: dict, eng: dict, context: dict) -> list[Paper]:
     paper.result = f"{sum(item['proven'] for item in items)} of {len(items)} items shown to have happened" + (f"; {len(unanswered)} with a query not yet answered" if unanswered else "")
     paper.tables.append(Table("Population and coverage", [Column("What", width=26, span=3), Column("Entries", "count"), Column("Value", "money"), Column("Of the balance", "percent")], [
         ["Expenses in the ledger for these accounts", entries or None, balance, None],
+        *([["Sampled from", sampled_entries, sampled, None]] if sampled and abs(sampled - balance) > 0.005 else []),
         ["Chosen for testing", len(items), chosen, Formula(f"=IF({balance!r}=0,\"n/a\",{{Value}}/{balance!r})")],
         ["Shown to have happened", sum(item["proven"] for item in items), sum(to_float(item["row"].get("excl"), 0.0) for item in items if item["proven"]), None],
         ["Queries not yet answered", len(unanswered), sum(to_float(item["row"].get("excl"), 0.0) for item in unanswered), None]],
@@ -630,8 +635,8 @@ def occurrence_papers(lead: dict, eng: dict, context: dict) -> list[Paper]:
                      *[{True: "✓", False: "✗", None: "-"}[item["marks"][mark]] for mark, _ in OCCURRENCE_MARKS]])
         work_rows.append([number, work.get("received") or "Not recorded", work.get("approvedBy") or "Not recorded", work.get("vatCorrect") or "Not recorded",
                           doc.get("evidenceRef") or "Not recorded"])
-        if item["queries"]:
-            asked.append([number, "\n".join(item["queries"]), item["answer"] or ("See the exception" if item["exception"] else "Not yet answered"), item["exception"] or "-"])
+        if item["queries"] or item["answer"]:
+            asked.append([number, "\n".join(item["queries"]) or "Nothing", item["answer"] or ("See the exception" if item["exception"] else "Not yet answered"), item["exception"] or "-"])
     if body:
         paper.tables.append(Table("Items tested: the ledger beside the invoice", [
             Column("No.", width=6), Column("Expense", width=20), Column("Ledger date", width=11), Column("Reference", width=13), Column("Description", width=24),
@@ -891,7 +896,7 @@ def section_papers(eng: dict, section: dict, context: dict) -> tuple[list[Paper]
             papers.append(catalogue_paper(key, schedule, info))
     code = str(section.get("code") or "").strip()
     papers += fixed_papers(code, lead, eng, context)
-    papers += occurrence_papers(lead, eng, context)
+    papers += occurrence_papers(lead, eng, context, section)
     papers += vouching_papers(lead, eng, context)
     papers.sort(key=lambda paper: [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", paper.ref)])
     listed = {paper.ref for paper in papers}

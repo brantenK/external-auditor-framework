@@ -8369,7 +8369,7 @@ let groupActorName = '';
       const parts = [`${design.effectiveSize} of ${Number(design.populationCount).toLocaleString("en-US")} entries worth ${formatMoney2(design.eligibleTotal, eng)}, chosen ${method}`];
       if (design.interval && design.approvedMethod !== "monetary_unit") parts.push(`starting at entry ${design.start} and then every ${design.interval}`);
       if (design.seed) parts.push(`starting number ${design.seed}`);
-      if (design.keyItemThreshold) parts.push(`everything of ${formatMoney2(design.keyItemThreshold, eng)} or more is tested (${design.keyItemCount || 0})`);
+      if (design.keyItemThreshold) parts.push(`every entry of ${formatMoney2(design.keyItemThreshold, eng)} or more is tested (${design.keyItemCount ? `there ${design.keyItemCount === 1 ? "is" : "are"} ${design.keyItemCount}` : "there is none"})`);
       if (design.excludedCount) parts.push(`${design.excludedCount} left out: ${design.exclusions || "no reason recorded"}`);
       if (design.replacementReason) parts.push(`replaced an earlier choice: ${design.replacementReason}`);
       return `${parts.join(", ")}.`;
@@ -8391,6 +8391,9 @@ let groupActorName = '';
     const open = items.filter((item) => item.open);
     const ids = new Set(items.flatMap((item) => [item.row.sampleId, item.row.id]).filter(Boolean));
     const exceptions = (eng.exceptions || []).filter((ex) => ex && (ids.has(ex.sampleId) || ids.has(ex.sourceRef) || items.some((item) => item.exception === ex.id)));
+    const designs = (eng.sampleDesigns || []).filter((design) => design && String(design.section || "").trim() === activeLeadSheet);
+    const sampledFrom = wpRound2(designs.reduce((sum, design) => sum + wpNum(design.eligibleTotal), 0));
+    const sampledEntries = designs.reduce((sum, design) => sum + wpNum(design.populationCount) - wpNum(design.excludedCount), 0);
     const share = (part) => (total ? `${((part / total) * 100).toFixed(1)}%` : "");
     const entries = classes.reduce((sum, cls) => sum + wpClassGlLines(eng, cls).length, 0);
     const say = (value) => esc(value) || '<span class="occ-blank">not recorded</span>';
@@ -8417,7 +8420,7 @@ let groupActorName = '';
           ${field("work", "capital", "Capital in nature", work.capital, 'list="wp-yesno-list" placeholder="Yes or No"')}
           ${field("work", "classification", "In the right account", work.classification, 'list="wp-class-list"')}</fieldset>
         ${row.sampleId && (item.queries.length || item.exception) ? `<div class="occ-exception"><label class="field"><span>Exception, if it is an error</span><select class="select-input" data-occ-exception="${id}"><option value="">None</option>${(eng.exceptions || []).map((ex) => `<option value="${esc(ex.id)}" ${item.exception === ex.id ? "selected" : ""}>${esc(ex.id)} ${esc(String(ex.actual || "").slice(0, 60))}</option>`).join("")}</select></label><button type="button" class="btn btn-sm" data-sample-exception>Add an exception</button></div>` : ""}
-        ${item.queries.length ? `<label class="field occ-answer"><span>What the client said, and what you did about it</span><textarea class="textarea" rows="2" data-wp-work="answer" data-wp-row="${id}">${esc(work.answer || "")}</textarea></label>` : ""}
+        <label class="field occ-answer"><span>${item.queries.length ? "What the client said, and what you did about it" : "Anything to add"}</span><textarea class="textarea" rows="2" data-wp-work="answer" data-wp-row="${id}">${esc(work.answer || "")}</textarea></label>
       </td></tr>`;
     };
     let number = 0;
@@ -8432,7 +8435,7 @@ let groupActorName = '';
           number += 1;
           const isOpen = openOccurrenceItem === row.id;
           const notes = [...item.queries.map((text) => `<span class="${item.open ? "occ-query" : ""}">${esc(text)}</span>`),
-            item.answer ? `<span>Answer: ${esc(item.answer)}</span>` : "", item.exception ? `<span>Exception ${esc(item.exception)}</span>` : ""].filter(Boolean);
+            item.answer ? `<span>${item.queries.length ? "Answer" : "Note"}: ${esc(item.answer)}</span>` : "", item.exception ? `<span>Exception ${esc(item.exception)}</span>` : ""].filter(Boolean);
           return `<tr class="occ-item ${isOpen ? "is-open" : ""}" data-occ-row="${esc(row.id)}">
             <td><button type="button" class="occ-number" data-occ-open="${esc(row.id)}" aria-expanded="${isOpen}" aria-label="Item ${number}, ${esc(row.glRef || row.description)}. ${isOpen ? "Close" : "Fill in"}">${number}</button></td>
             <td>${esc(row.date)}</td><td class="occ-ref">${esc(row.glRef)}</td><td>${esc(row.description)}</td><td class="num">${wpMoney(row.excl)}</td>
@@ -8440,7 +8443,7 @@ let groupActorName = '';
             <td class="num">${hasAmount(doc.excl) ? wpMoney(doc.excl) : ""}<small>${hasAmount(doc.vat) ? wpMoney(doc.vat) : ""}</small></td>
             <td class="num ${item.gap ? "wp750-differs" : ""}">${item.gap === null ? "" : wpMoney(item.gap)}</td>
             ${marks.map(([letter]) => `<td class="occ-mark">${mark(item.marks[letter])}</td>`).join("")}</tr>
-            ${notes.length || work.received || work.approvedBy ? `<tr class="occ-note"><td></td><td colspan="${8 + marks.length}">${[work.received ? `<span>Received: ${esc(work.received)}</span>` : "", work.approvedBy ? `<span>Approved by ${esc(work.approvedBy)}</span>` : "", ...notes].filter(Boolean).join(" ")}</td></tr>` : ""}
+            ${notes.length || work.received || work.approvedBy ? `<tr class="occ-note"><td></td><td colspan="${8 + marks.length}">${[work.received ? `<span>Received: ${esc(work.received)}.</span>` : "", work.approvedBy ? `<span>Approved by ${esc(work.approvedBy)}.</span>` : "", ...notes].filter(Boolean).join(" ")}</td></tr>` : ""}
             ${isOpen ? editor(item) : ""}`;
         }).join("")}`;
     }).join("");
@@ -8453,7 +8456,8 @@ let groupActorName = '';
         <p class="card-sub">Did each expense in the ledger really happen, and does it belong to this client? Each entry chosen is agreed to an invoice that did not come from the ledger, and to something that shows the goods or services arrived.</p>
         <table class="file-table occ-facts"><tbody>
           <tr><th scope="row">Population</th><td>${entries ? `${entries.toLocaleString("en-US")} ledger entries` : "The ledger is not brought in yet"}</td><td class="num">${wpMoney(total)}</td><td></td></tr>
-          <tr><th scope="row">Items chosen</th><td>${items.length}</td><td class="num">${wpMoney(chosen)}</td><td class="num">${share(chosen)}</td></tr>
+          ${sampledFrom && Math.abs(sampledFrom - total) > 0.005 ? `<tr><th scope="row">Sampled from</th><td>${sampledEntries.toLocaleString("en-US")} of these entries</td><td class="num">${wpMoney(sampledFrom)}</td><td></td></tr>` : ""}
+          <tr><th scope="row">Items chosen</th><td>${items.length}</td><td class="num">${wpMoney(chosen)}</td><td class="num">${chosen && sampledFrom ? `${((chosen / sampledFrom) * 100).toFixed(1)}% of what was sampled` : share(chosen)}</td></tr>
           <tr><th scope="row">Shown to have happened</th><td>${proven.length} of ${items.length}</td><td class="num">${wpMoney(proven.reduce((sum, item) => sum + wpNum(item.row.excl), 0))}</td><td></td></tr>
           ${open.length ? `<tr class="is-exceeded"><th scope="row">Queries without an answer</th><td>${open.length}</td><td class="num">${wpMoney(open.reduce((sum, item) => sum + wpNum(item.row.excl), 0))}</td><td></td></tr>` : ""}
         </tbody></table>
@@ -9626,7 +9630,7 @@ let groupActorName = '';
           }
           syncOccurrenceResult(eng, block, row);
         });
-        toast("Document captured on " + found.cls.ref + ".");
+        toast(`Saved for ${found.cls.class || found.cls.ref}.`);
       });
     });
     container.querySelectorAll("[data-wp-work]").forEach((input) => {
