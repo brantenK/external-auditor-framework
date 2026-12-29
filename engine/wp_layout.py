@@ -115,6 +115,9 @@ def write_tick(
 # --- Values ----------------------------------------------------------------
 
 def to_float(value: Any, default: float | None = 0.0) -> float | None:
+    # Imported ledger lines already hold numbers, and there can be tens of thousands of them on every paper.
+    if type(value) in (int, float):
+        return float(value) if math.isfinite(value) else default
     if value is None or (isinstance(value, str) and not value.strip()):
         return default
     if isinstance(value, bool):

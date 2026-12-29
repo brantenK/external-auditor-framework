@@ -245,7 +245,31 @@ export function resolveWorkspace(releaseDir, env = process.env) {
 }
 
 /** Read the engine-published live model (atomic file, one JSON row per line). */
+const liveReads = new Map();
+
+/**
+ * The published workspace. Reading it is quick to repeat: the file is replaced as a whole on every save, so
+ * until then the last reading stands. What it returns is shared, so callers read it and never change it.
+ */
 export function readLive(file) {
+  let info;
+  try {
+    info = fs.statSync(file, { bigint: true });
+  } catch {
+    return parseLive(file, new Map());
+  }
+  const stamp = `${info.ino}:${info.mtimeNs}:${info.size}`;
+  const held = liveReads.get(file);
+  if (held?.stamp === stamp) return held.model;
+  const ledgers = new Map();
+  const model = parseLive(file, ledgers, held?.ledgers);
+  liveReads.set(file, { stamp, model, ledgers });
+  return model;
+}
+
+const LEDGER_LINE = /^\{"kind": "ledger", "engagement_id": "([^"\\]+)", "ledgerKey": "([0-9a-f]{64})"/;
+
+function parseLive(file, ledgers, heldLedgers) {
   const model = {
     preferences: {},
     engagements: new Map(),
@@ -264,6 +288,13 @@ export function readLive(file) {
   model.syncedAt = formatStamp(fs.statSync(file).mtimeMs);
   for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
     if (!line.trim()) continue;
+    const ledger = LEDGER_LINE.exec(line.slice(0, 400));
+    if (ledger && heldLedgers?.has(ledger[2])) {
+      ledgers.set(ledger[2], heldLedgers.get(ledger[2]));
+      const eng = model.engagements.get(ledger[1]);
+      if (eng) eng.glLines = heldLedgers.get(ledger[2]);
+      continue;
+    }
     let record;
     try {
       record = JSON.parse(line);
@@ -278,7 +309,11 @@ export function readLive(file) {
     }
     if (record.kind === "preferences") model.preferences = payload;
     else if (record.kind === "engagement") model.engagements.set(record.engagement_id, payload);
-    else if (record.kind === "history" || record.kind === "tbRecons" || record.kind === "samples") {
+    else if (record.kind === "ledger") {
+      ledgers.set(record.ledgerKey, payload);
+      const eng = model.engagements.get(record.engagement_id);
+      if (eng) eng.glLines = payload;
+    } else if (record.kind === "history" || record.kind === "tbRecons" || record.kind === "samples") {
       if (!model.rows.has(record.engagement_id)) {
         model.rows.set(record.engagement_id, { history: [], tbRecons: [], samples: [] });
       }
@@ -339,7 +374,7 @@ export function summaries(model) {
 export function withoutLedger(engagement, heldKey = null) {
   const lines = engagement?.glLines;
   if (!Array.isArray(lines) || !lines.length) return engagement;
-  const ledgerKey = createHash("sha256").update(JSON.stringify(lines)).digest("hex").slice(0, 24);
+  const ledgerKey = engagement.ledgerKey || createHash("sha256").update(JSON.stringify(lines)).digest("hex").slice(0, 24);
   if (heldKey !== null && heldKey !== ledgerKey) return { ...engagement, ledgerKey };
   const { glLines: _held, ...rest } = engagement;
   return { ...rest, ledgerKey, ledgerHeld: true };

@@ -530,14 +530,43 @@ _GL_LINE_FIELDS = ("sourceRow", "date", "accountCode", "accountName", "reference
                    "debit", "credit", "rowType", "vat", "vatAmount", "tax", "excl", "incl")
 
 
+_READ_ONCE: dict[tuple[str, str], tuple[tuple, object]] = {}
+
+
+def _read_once(path: Path, name: str, make):
+    """One command reads the same large import file several times. This reads it again only if it was written since.
+
+    Every write replaces the file, so its identity, time and size change with its content. The result is shared:
+    callers read it and never change it.
+    """
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return make()
+    stamp = (info.st_ino, info.st_mtime_ns, info.st_size)
+    held = _READ_ONCE.get((str(path), name))
+    if held is None or held[0] != stamp:
+        held = _READ_ONCE[(str(path), name)] = (stamp, make())
+    return held[1]
+
+
+def _batch_store(child: Path, kind: str):
+    path = _batches_path(child, kind)
+    return _read_once(path, "store", lambda: load_json(path, {}))
+
+
 def imported_gl_lines(child: Path) -> list[dict]:
+    return list(_read_once(_batches_path(child, "gl"), "lines", lambda: _gl_lines(child)))
+
+
+def _gl_lines(child: Path) -> list[dict]:
     """Read-only projection of the committed GL import batches for working papers.
 
     Attached to the engagement AFTER its revision is computed, so exposing the
     ledger lines never changes the engagement revision. Each line carries the
     "<sourceName>:<sourceRow>" key that sample selections record in sourceRow.
     """
-    data = load_json(_batches_path(child, "gl"), {})
+    data = _batch_store(child, "gl")
     batches = data.get("batches", []) if isinstance(data, dict) else []
     lines: list[dict] = []
     for batch in batches:
@@ -564,7 +593,7 @@ def imported_files(child: Path) -> list[dict]:
     """
     files: list[dict] = []
     for kind in ("tb", "py", "gl", "subledger"):
-        data = load_json(_batches_path(child, kind), {})
+        data = _batch_store(child, kind)
         for batch in (data.get("batches", []) if isinstance(data, dict) else []):
             if not isinstance(batch, dict):
                 continue
@@ -594,7 +623,7 @@ def replaced_source_effects(eng: dict, child: Path | None) -> dict:
         path = _batches_path(child, kind)
         # Look before parsing: a ledger can run to many megabytes and is seldom replaced.
         if path.is_file() and b'"replacedBatches"' in path.read_bytes():
-            stores[kind] = load_json(path, {})
+            stores[kind] = _batch_store(child, kind)
     if (stores["tb"].get("replacedBatches") if isinstance(stores["tb"], dict) else None):
         now: dict[str, Decimal] = {}
         for row in _tb_source_rows(child, eng)[0]:
@@ -682,6 +711,76 @@ def _import_totals(rows: list[dict]) -> dict:
     return {field: _money(sum((_decimal(row.get(field) or 0, field) for row in rows), Decimal(0))) for field in fields}
 
 
+_ROW_KEYS = {"sections": "code", "exceptions": "id", "journals": "id"}
+_WHOLE_VALUE_LIMIT = 4000
+
+
+def _parts(key: str, value) -> dict | None:
+    """A register by its row ids, or a record by its fields. None when the ids don't tell the rows apart."""
+    if isinstance(value, dict):
+        return value
+    name = _ROW_KEYS.get(key)
+    if not name or not isinstance(value, list):
+        return None
+    ids = [row.get(name) if isinstance(row, dict) else None for row in value]
+    if any(not isinstance(one, str) or not one for one in ids) or len(set(ids)) != len(ids):
+        return None
+    return dict(zip(ids, value))
+
+
+def _slim_update(key: str, change: dict, before) -> dict:
+    """The same update, holding only the rows that changed when the whole is large.
+
+    The app saves while the auditor types. A full copy of every working paper in each history entry would make
+    each save slower than the one before it.
+    """
+    slim = dict(change)
+    if len(json.dumps(change["base"], ensure_ascii=False)) > _WHOLE_VALUE_LIMIT:
+        del slim["base"]
+        slim["baseSha256"] = digest(change["base"])
+    old, new = _parts(key, before), _parts(key, change["value"])
+    if old is not None and new is not None and type(before) is type(change["value"]) \
+            and len(json.dumps(change["value"], ensure_ascii=False)) > _WHOLE_VALUE_LIMIT:
+        del slim["value"]
+        slim["order"] = list(new)
+        slim["changed"] = {name: part for name, part in new.items() if name not in old or old[name] != part}
+        slim["kind"] = key
+        if digest(_changed_value(before, slim)) != digest(change["value"]):
+            raise ValueError(f"The change to {key} could not be recorded.")
+    return slim
+
+
+def _apply_updates(base: dict, eng: dict, events) -> None:
+    """Bring the recorded app updates into eng. One made on another starting value than base holds is passed over."""
+    digests: dict[str, str] = {}
+    for event in events:
+        for key, change in event.get("appUpdate", {}).items():
+            if "baseSha256" in change:
+                if key not in digests:
+                    digests[key] = digest(base.get(key))
+                same = digests[key] == change["baseSha256"]
+            else:
+                same = base.get(key) == change["base"]
+            if same:
+                eng[key] = _changed_value(eng.get(key), change)
+
+
+def _changed_value(before, change: dict):
+    if "value" in change:
+        return change["value"]
+    held = {**(_parts(change["kind"], before) or {}), **change["changed"]}
+    parts = {name: held[name] for name in change["order"]}
+    return list(parts.values()) if change["kind"] in _ROW_KEYS else parts
+
+
+def _recorded_values(child: Path) -> dict:
+    """The app's fields as the history records them, before anything is worked out from them."""
+    base = load_json(child / "engagement.json", {})
+    eng = dict(base)
+    _apply_updates(base, eng, read_history(child / "ai-work-history.jsonl"))
+    return eng
+
+
 def read_engagement(child: Path, identity=None) -> dict:
     eng = load_json(child / "engagement.json", {})
     if identity is None:
@@ -694,10 +793,7 @@ def read_engagement(child: Path, identity=None) -> dict:
     # An app update carries its original field values as a baseline. A later
     # direct edit of the engagement profile takes precedence for that field.
     base = dict(eng)
-    for event in history:
-        for key, change in event.get("appUpdate", {}).items():
-            if base.get(key) == change["base"]:
-                eng[key] = change["value"]
+    _apply_updates(base, eng, history)
     eng["folderName"] = child.name
     eng["folderPath"] = str(child)
     eng["tbRecons"] = load_json(child / "02_Reconciliations" / "tb-gl-recon.json", eng.get("tbRecons", []))
@@ -1277,6 +1373,7 @@ def apply_app_update(child: Path, eng: dict, command: dict, role=None, approval_
     else:
         _entry_phase = "00 - Governance & Setup"
         _entry_section = "Engagement"
+    recorded = _recorded_values(child) if updates else {}
     entry = {
         "id": command["id"], "actor": ROLE_ACTOR.get(role, "App change request") if approval_source else "App change request",
         "phase": _entry_phase, "section": _entry_section,
@@ -1284,7 +1381,7 @@ def apply_app_update(child: Path, eng: dict, command: dict, role=None, approval_
         "summary": f"Synced {len(pending)} AI Work History records and engagement fields: "
                    + (", ".join(updates) or "none"),
         "sources": [f"Approval: {approval_source}"] if approval_source else [],
-        "appUpdate": updates, "importedHistory": imported, "commandHash": digest(command),
+        "appUpdate": {key: _slim_update(key, change, recorded.get(key)) for key, change in updates.items()}, "importedHistory": imported, "commandHash": digest(command),
     }
     if updates:
         entry["substantiveGeneration"] = eng.get("substantiveGeneration", 0) + 1
@@ -4176,7 +4273,7 @@ def read_engagement_for_sync(child: Path, identity: dict, checklist: dict) -> di
     return eng
 
 
-def engagement_summary(eng: dict) -> dict:
+def engagement_summary(eng: dict, ledger_key: str | None = None) -> dict:
     """The one definition of the per-engagement metadata row.
 
     Used by both the live projection (sync-all) and the local API read route so
@@ -4188,8 +4285,15 @@ def engagement_summary(eng: dict) -> dict:
     metadata["sampleCount"] = len(eng["samples"])
     metadata["lastAppCommand"] = next((row["id"] for row in eng["history"] if "appUpdate" in row), "")
     metadata["approvalIdentities"] = approval_identity_status()
-    metadata["projectionToken"] = digest(eng)
+    metadata["ledgerKey"] = ledger_key or _ledger(eng)[0]
+    metadata["projectionToken"] = digest({**eng, "glLines": metadata["ledgerKey"]})
     return metadata
+
+
+def _ledger(eng: dict) -> tuple[str, str]:
+    """The ledger lines as text, and a key that changes when any of them does."""
+    text = json.dumps(eng.get("glLines") or [], ensure_ascii=False)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest(), text
 
 
 def sync_all(app_dir: Path, sync_dir: Path) -> dict:
@@ -4295,7 +4399,9 @@ def sync_all(app_dir: Path, sync_dir: Path) -> dict:
         "engagements": engagements_full,
         "syncIssues": sync_issues,
     }
-    js_content = "window.EAF_DISK_SNAPSHOT = " + json.dumps(snapshot, indent=2, ensure_ascii=False) + ";\n"
+    # Laid out for reading while it is small. With a large ledger the layout alone would take seconds on every save.
+    large = any(len(eng.get("glLines") or []) > 2000 for eng in engagements_full)
+    js_content = "window.EAF_DISK_SNAPSHOT = " + json.dumps(snapshot, indent=None if large else 2, ensure_ascii=False) + ";\n"
     write_text_atomic(app_dir / "disk-snapshot.js", js_content)
     if backup_app != app_dir:
         write_text_atomic(backup_app / "disk-snapshot.js", js_content)
@@ -4367,9 +4473,16 @@ def publish_live(engagements: list[dict], preferences: dict, sync_issues: list[d
                     emit("allocation_preview", eng["id"], preview)
                 except RECORD_READ_ERRORS:
                     emit("allocation_preview_issue", eng["id"], {"reason": "The allocation preview is unavailable."})
-            metadata = engagement_summary(eng)
+            ledger_key, ledger_text = _ledger(eng)
+            metadata = engagement_summary(eng, ledger_key)
             token = metadata["projectionToken"]
+            # The ledger is most of a large file and seldom changes. On its own line, with its key first, the app
+            # can see that it already holds these lines without reading them again.
+            lines = metadata.pop("glLines", None)
             emit("engagement", eng["id"], metadata)
+            if lines:
+                handle.write(json.dumps({"kind": "ledger", "engagement_id": eng["id"], "ledgerKey": ledger_key,
+                                         "payload": ledger_text}, ensure_ascii=False) + "\n")
             for kind in ("history", "tbRecons", "samples"):
                 for row in eng[kind]:
                     payload = {key: value for key, value in row.items()

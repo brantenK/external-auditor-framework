@@ -14,6 +14,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Checks in words:** every paper says "Agrees to the trial balance" or "Agrees to the invoice" where it used to show a symbol that needed the legend.
 - **Sheet names:** the tabs of an exported paper carry the name of the paper beside its reference. The first column stays in view on wide sheets.
 
+### Faster saving
+- **Large ledgers:** a save with 50,000 ledger lines takes about a third of the time it did, and a paper opens sooner. The app reads the ledger again only when it changed.
+- **Long engagements:** the history used to keep a full copy of every working paper with each save, so each save took longer than the last. It now records the papers that changed. Files saved by earlier versions open as before and carry on. An earlier version can't open an engagement saved by this one.
+
 ### Fixed (working papers)
 - **A February year-end:** the paper for expenses could not be exported for a year ending on 28 February in a leap year, and a few checks started the year on 29 February or 2 March. The year now starts on 1 March, and the next year of a February year-end ends on the last day of February.
 - **An invoice that differs from the ledger:** section 5 of the Excel paper could show its amount with VAT beside a ledger amount without. It now shows the amount before VAT, so the variance is the real one. The class schedules also show the invoice's description, the ledger amount including tax and the tax recalculation, as on screen.
