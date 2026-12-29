@@ -1,0 +1,33 @@
+/* Shared by both proposed looks: take away the boxes, pills and shadows, then let each look set its own type and rules. */
+html[data-look] {
+  color-scheme: light;
+  --radius: 0px; --radius-sm: 0px; --radius-lg: 0px; --shadow: none;
+  --mono: var(--font); --display-font: var(--font); --primary-ink: #fff; --on-amber: #fff;
+
+  & body { background: var(--bg); color: var(--text); font-family: var(--font); font-variant-numeric: tabular-nums lining-nums; letter-spacing: 0; }
+  & h1, & h2, & h3, & h4, & .page-heading h1, & .wp-detail-title, & .brand-title { letter-spacing: 0; }
+  & button, & input, & select, & textarea { font-family: inherit; font-variant-numeric: inherit; }
+  & .card, & .wp750-card { background: none; border: 0; border-radius: 0; box-shadow: none; padding: 0; margin: 0 0 20px; }
+  & .wp-index, & .wp-detail { border: 0; border-radius: 0; box-shadow: none; }
+  & .badge, & .tab-count, & .sync-pill, & .wp750-draft, & .agent-pill { background: none !important; border: 0; padding: 0; border-radius: 0; font-weight: 600; letter-spacing: 0; text-transform: none; min-height: 0; }
+  & .badge-verified { color: var(--green); } & .badge-open { color: var(--red); } & .badge-draft, & .badge-neutral { color: var(--text-muted); } & .badge-blue { color: var(--blue); }
+  & .sidebar-field-label, & .wp-index-label, & .wp-detail-eyebrow, & .wp750-mat-label, & .wp750-block-label, & .wp750-table caption { text-transform: none; letter-spacing: 0; }
+  & .wp750-draft, & .wp-ring, & .brand-sub, & .nav-group-label, & .sync-dot, & .agent-dot, & .nav-tab svg, & .btn svg { display: none; }
+  & .btn { border-radius: 2px; box-shadow: none; font-weight: 550; gap: 0; }
+  & .banner { border-radius: 0; border-width: 0 0 0 4px; }
+  & .select-input, & .input, & .textarea, & .wp750-input { border-radius: 0; box-shadow: none; }
+  & .wp750-sheetlink { border-radius: 0; }
+  & .wp750-table thead th, & .wp750-headtable th, & .review-table th { background: none; letter-spacing: 0; text-transform: none; }
+  & .wp750-table .wp750-mono, & .wp750-table .num { font-size: inherit; }
+  & .modal-card { border-radius: 0; box-shadow: 0 0 0 1px var(--border-strong); }
+  & .toast { border-radius: 0; }
+  & .look-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  & .look-table { width: 100%; border-collapse: collapse; }
+  & .look-table th { font-weight: 400; text-align: left; }
+  & .look-table .num { text-align: right; white-space: nowrap; }
+  & .look-home button:not(.btn) { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  & .look-home button:not(.btn):hover { text-decoration: underline; text-underline-offset: 2px; }
+  & .look-home h1, & .look-home h2, & .look-home p, & .look-home ul, & .look-home ol, & .look-next h2, & .look-next p, & .look-margin h2, & .look-margin p, & .look-margin ul, & .look-margin dl, & .look-margin dd { margin: 0; padding: 0; }
+  & .look-home ul, & .look-home ol, & .look-margin ul { list-style: none; }
+  & :focus-visible { outline: 2px solid var(--focus) !important; outline-offset: 1px; }
+}

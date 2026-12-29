@@ -65,9 +65,10 @@ export async function startApp() {
   };
 }
 
-export async function openBrowser(name, { width = 1366, height = 768 } = {}) {
+export async function openBrowser(name, { width = 1366, height = 768, look = process.env.EAF_LOOK || "" } = {}) {
   const browser = await chromium.launch({ channel: process.env.EAF_BROWSER_CHANNEL || "chrome", headless: true });
   const context = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce" });
+  if (look) await context.addInitScript((name) => { try { localStorage.setItem("eafLook", name); } catch { /* not this page */ } }, look);
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   const dir = path.join(OUT, name);

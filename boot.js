@@ -11,3 +11,7 @@
 if (location.protocol === "file:") {
   document.write('<script src="disk-snapshot.js"><\/script>');
 }
+
+// Prototype only: shows one of the two proposed looks.
+const chosenLook = localStorage.getItem("eafLook");
+if (chosenLook) document.documentElement.dataset.look = chosenLook;

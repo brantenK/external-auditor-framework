@@ -2360,8 +2360,8 @@ let groupActorName = '';
         ${!ageing && Math.abs(outBy) > 0.005 && !result.idempotent ? `<div class="banner banner-warn">${chosenKind() === "gl" ? "Debits and credits differ" : "The balances don't add up to nil. They differ"} by ${esc(amount(Math.abs(outBy)))}. You can still bring it in and follow up the difference.</div>` : ""}
         ${otherMoney ? `<div class="banner banner-warn">The file says its amounts are in ${esc(otherMoney)}, and this client's file is in ${esc(currencyCodeFor(eng))}. Nothing is converted, so check which is right.</div>` : ""}
         ${rows.length ? `<div class="table-scroll"><table class="review-table import-sample"><thead><tr>${cells.map(([name,, num]) => `<th scope="col" class="${num ? "num" : ""}">${esc(name)}</th>`).join("")}</tr></thead>
-          <tbody>${rows.slice(0, 5).map((row) => `<tr>${cells.map(([, get, num]) => `<td class="${num ? "num" : ""}">${esc(get(row) || "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
-          <p class="field-hint">First ${Math.min(5, rows.length)} lines. Check that the amounts are in the right columns.</p>` : ""}`;
+          <tbody>${rows.slice(0, lookName() ? 14 : 5).map((row) => `<tr>${cells.map(([, get, num]) => `<td class="${num ? "num" : ""}">${esc(get(row) || "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+          <p class="field-hint">First ${Math.min(lookName() ? 14 : 5, rows.length)} lines. Check that the amounts are in the right columns.</p>` : ""}`;
       el("impSubmit").textContent = result.idempotent ? "Close" : replacing ? "Replace it" : `Bring in ${count}`;
       return true;
     };
@@ -7609,7 +7609,7 @@ let groupActorName = '';
       <div class="card wp750-card">
         <div class="wp750-schedule-title">
           <div>
-            <h2>${esc(leadLabel)} &middot; Lead sheet &mdash; ${esc(leadName)}</h2>
+            <h2>${lookName() ? "Lead sheet" : `${esc(leadLabel)} &middot; Lead sheet &mdash; ${esc(leadName)}`}</h2>
             <div class="card-sub">Account list, current and prior year, agreed to the trial balance. Branch/class totals remain separate from rounding or display adjustments.</div>
           </div>
           <span class="wp750-draft">STRUCTURE</span>
@@ -12120,6 +12120,72 @@ let groupActorName = '';
     });
   }
 
+  // ---- The two proposed looks share this markup. Each look's stylesheet lays it out its own way. ----
+  const lookName = () => document.documentElement.dataset.look || "";
+  const lookGo = (to) => `data-look-go="${esc(JSON.stringify(to))}"`;
+
+  function lookPaperRows(eng) {
+    return wpActiveScopedSections(eng).map((sec) => {
+      const block = sec.leadSheet || {};
+      const has = Array.isArray(block.accounts) && block.accounts.length > 0;
+      const cy = has ? wpTotals(block).total : null;
+      const py = has ? block.accounts.reduce((sum, a) => sum + wpNum(a.py), 0) : null;
+      return { code: sec.code, ref: schemeRefForArea(sec.areaId || sec.code), name: sec.name || sec.code, cy, py, work: sectionProgress(sec) };
+    });
+  }
+
+  function lookPapersTable(eng) {
+    const pm = wpNum(eng.materiality?.pm);
+    const rows = lookPaperRows(eng);
+    if (!rows.length) return "";
+    const whole = (value) => (value === null ? "" : Math.round(value).toLocaleString("en-US"));
+    return `<div class="table-scroll"><table class="look-table look-papers">
+      <thead><tr><th scope="col">Ref</th><th scope="col">Working paper</th><th scope="col" class="num">${esc(yearLabel(eng, 0))}</th><th scope="col" class="num">${esc(yearLabel(eng, -1))}</th><th scope="col" class="num">Change</th><th scope="col" class="num">%</th><th scope="col">Size</th><th scope="col" class="num">Work done</th></tr></thead>
+      <tbody>${rows.map((row) => {
+        const change = row.cy === null ? null : row.cy - row.py;
+        const big = row.cy !== null && pm > 0 && Math.abs(row.cy) >= pm;
+        return `<tr><td class="ref">${esc(row.ref)}</td><td><button type="button" ${lookGo(["paper", row.code])}>${esc(row.name)}</button></td><td class="num">${whole(row.cy)}</td><td class="num">${whole(row.py)}</td><td class="num">${whole(change)}</td><td class="num">${change !== null && row.py ? (change / Math.abs(row.py) * 100).toFixed(1) : ""}</td><td class="size">${big ? "Over PM" : row.cy === null ? "" : "Under PM"}</td><td class="num work${row.work.total && row.work.done === row.work.total ? " is-done" : row.work.done ? " is-part" : ""}">${row.work.total ? `${row.work.done} of ${row.work.total}` : ""}</td></tr>`;
+      }).join("")}</tbody></table></div>`;
+  }
+
+  function lookHomeHtml(eng, stages, now, next) {
+    const m = eng.materiality || {};
+    const mis = misstatements(eng);
+    const words = (item) => [item.name, item.text].filter(Boolean).join(": ");
+    const set = !materialityProblem(m);
+    const nextHtml = `<section class="look-next" aria-label="Next step"><h2>${esc(next.title)}</h2>${next.text ? `<p>${esc(next.text)}</p>` : ""}<button type="button" class="btn btn-primary" id="btnHomeNext" ${next.act}>${esc(next.button)}</button></section>`;
+    const figures = `<section class="look-figures"><h2>Materiality</h2>${set ? `<table class="look-table"><tbody>
+        <tr><th scope="row">Overall</th><td class="num">${esc(formatMoney(m.om, eng))}</td></tr><tr><th scope="row">Performance</th><td class="num">${esc(formatMoney(m.pm, eng))}</td></tr>
+        <tr><th scope="row">Clearly trivial</th><td class="num">${esc(formatMoney(m.ct, eng))}</td></tr><tr class="sum"><th scope="row">Errors not corrected</th><td class="num">${esc(formatMoney(mis.uncorrectedPlusProjected, eng))}</td></tr></tbody></table>
+        <p>${materialityReady(eng) ? `Confirmed by ${esc(eng.materialityConfirmedBy || "the approver")}` : "Waiting for a partner or reviewer to confirm it."}</p>` : '<p>Not set yet.</p><button type="button" class="btn btn-sm" data-home-goto="setup">Set materiality</button>'}</section>`;
+    const items = (stage, count) => `<ul>${stage.items.slice(0, count).map((item) => `<li><button type="button" ${lookGo(item.to)}>${esc(words(item))}</button></li>`).join("")}${stage.left > count ? `<li><button type="button" data-home-goto="review">${stage.left - count} more</button></li>` : ""}</ul>`;
+    const state = (stage) => (stage.done ? "is-done" : stage === now ? "is-now" : "");
+    if (lookName() === "a") return `<h1 class="look-sr">${esc(eng.clientName)}</h1>${nextHtml}
+      <div class="look-home"><section class="look-main"><h2>Working papers</h2>${lookPapersTable(eng) || "<p>Bring in the trial balance to start the papers.</p>"}</section>
+      <aside class="look-side"><section class="look-parts"><h2>Left to do</h2><table class="look-table"><tbody>${stages.map((stage, index) => `<tr class="${state(stage)}"><th scope="row"><button type="button" data-home-stage="${index}">${esc(stage.title)}</button></th><td class="num">${stage.left || "Done"}</td></tr>${stage === now && stage.id !== "papers" ? stage.items.slice(1, 6).map((item) => `<tr class="look-item"><td colspan="2"><button type="button" ${lookGo(item.to)}>${esc(words(item))}</button></td></tr>`).join("") : ""}`).join("")}</tbody></table></section>${figures}</aside></div>`;
+    return `<div class="look-home"><article class="look-main"><header><h1>${esc(eng.clientName)}</h1><p>Audit file for the year ended ${esc(longDate(eng.yearEnd) || "to be confirmed")}${eng.framework ? `, prepared under ${esc(eng.framework)}` : ""}</p></header>
+      <ol class="look-contents">${stages.map((stage, index) => `<li class="${state(stage)}"><h2><button type="button" data-home-stage="${index}">${esc(stage.title)}</button><span>${stage.done ? "Done" : `${stage.left} left`}</span></h2>${stage.id === "papers" ? lookPapersTable(eng) || items(stage, 3) : stage.done ? "" : items(stage, 3)}</li>`).join("")}</ol></article>
+      <aside class="look-side">${nextHtml}${figures}</aside></div>`;
+  }
+
+  function lookMarginHtml(eng, sec) {
+    const gaps = signoffGaps(eng).flatMap((gap) => gap.items).filter((item) => item.to[0] === "paper" && item.to[1] === sec.code);
+    const m = eng.materiality || {};
+    const signed = [["prepared", "Prepared"], ["reviewed", "Reviewed"], ["final", "Partner"]];
+    const area = wpFindAreaDef(sec.code) || {};
+    const standards = [...(area.isaRefs || []), ...(area.accountingRefs || [])];
+    return `<aside class="look-margin" aria-label="About this paper">
+      <section><h2>Signatures</h2><dl>${signed.map(([key, label]) => `<div><dt>${label}</dt><dd class="${wpSignoffText(eng, key) ? "" : "is-blank"}">${esc(wpSignoffText(eng, key)) || "Not yet"}</dd></div>`).join("")}</dl></section>
+      <section><h2>Left on this paper</h2>${gaps.length ? `<ul>${gaps[0].text.split(", ").map((part) => `<li>${esc(part)}</li>`).join("")}</ul>` : "<p>Nothing.</p>"}</section>
+      <section><h2>Materiality</h2><dl class="figures"><div><dt>Overall</dt><dd>${esc(formatMoney(m.om, eng))}</dd></div><div><dt>Performance</dt><dd>${esc(formatMoney(m.pm, eng))}</dd></div><div><dt>Trivial</dt><dd>${esc(formatMoney(m.ct, eng))}</dd></div></dl></section>
+      ${standards.length ? `<section><h2>Standards</h2><p>${esc(standards.join(", "))}</p></section>` : ""}</aside>`;
+  }
+
+  document.addEventListener("click", (event) => {
+    const to = event.target.closest?.("[data-look-go]");
+    if (to) goTo(JSON.parse(to.dataset.lookGo));
+  });
+
   function homeOverviewHtml(eng) {
     const stages = homeStages(eng);
     const now = stages.find((stage) => !stage.done);
@@ -12129,6 +12195,7 @@ let groupActorName = '';
       ? { title: "This file is signed off and sealed", text: "You can read every paper. Next year's file starts from this one.", button: "Start next year's file", act: 'data-home-roll=""' }
       : first ? { title: words(first), text: `${now.title}: ${now.left} thing${now.left === 1 ? "" : "s"} left in this part.`, button: "Go there", act: 'data-home-item="0"' }
         : { title: "Everything is ready", text: "", button: "Open sign-off", act: 'data-home-goto="review"' };
+    if (lookName()) return lookHomeHtml(eng, stages, now, next);
     const mis = misstatements(eng);
     const m = eng.materiality || {};
     const ready = materialityReady(eng) && !materialityProblem(m);
@@ -12481,6 +12548,7 @@ let groupActorName = '';
             <div class="wp-detail-actions" id="wpDetailActions">${detailActionsHtml}</div>
           </header>
           <div class="wp-detail-body" id="wpDetailBody"></div>
+          ${lookName() === "b" && selectedSec ? lookMarginHtml(eng, selectedSec) : ""}
         </section>
       </div>`;
 

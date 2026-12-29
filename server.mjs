@@ -119,6 +119,7 @@ const STATIC_ALLOWLIST = new Map([
   ["/ui-kit.js", "ui-kit.js"],
   ["/file-records.js", "file-records.js"],
   ["/styles.css", "styles.css"],
+  ...["look-base.css", "look-a.css", "look-b.css", "fonts/archivo.woff2", "fonts/stix-two-text.woff2", "fonts/stix-two-text-italic.woff2", "fonts/sofia-sans-semi-condensed.woff2"].map((name) => [`/${name}`, name]),
   ["/disk-snapshot.js", "disk-snapshot.js"],
   ["/eaf-logo.png", "eaf-logo.png"],
 ]);
@@ -160,6 +161,7 @@ const CONTENT_TYPES = new Map([
   [".js", "text/javascript; charset=utf-8"],
   [".css", "text/css; charset=utf-8"],
   [".png", "image/png"],
+  [".woff2", "font/woff2"],
   [".pdf", "application/pdf"],
   [".json", "application/json; charset=utf-8"],
 ]);
@@ -1221,7 +1223,7 @@ async function route(req, res) {
       }
       return sendJson(res, 200, {
         ok: parsed.ok !== false, ...stamp(readLive(PATHS.liveFile)),
-        result: { ...summary, keptAs, sample: rows.slice(0, 8) },
+        result: { ...summary, keptAs, sample: rows.slice(0, 14) },
       });
     }
 
