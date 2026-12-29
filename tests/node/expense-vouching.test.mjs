@@ -324,6 +324,18 @@ test("the entries around year end are listed once, and what was typed on them st
   assert.equal(block.cutoffRows.invoice.before[0].docNo, "S1");
   assert.match(api.wpCutoffEntriesHtml(eng, block), /Agreed to the delivery note/);
 
+  // A corrected line is not listed again. A line brought in from a new copy of the ledger is known by what it says.
+  Object.assign(block.cutoffRows.entries.before[3], { amount: 31, glRef: "INV-3A" });
+  assert.equal(api.bringInYearEndEntries(eng, block), false);
+  assert.deepEqual(amounts("before"), [20, 60, 60, 31]);
+  block.cutoffRows.entries.before[3].amount = 30; block.cutoffRows.entries.before[3].glRef = "INV-3";
+  eng.glLines = eng.glLines.map((one) => ({ ...one, batchId: "second", sourceKey: `${one.sourceKey}0` }));
+  assert.equal(api.bringInYearEndEntries(eng, block), false);
+  // One cleared by hand is listed afresh.
+  block.cutoffRows.entries.before[3] = { account: "", amount: "", source: block.cutoffRows.entries.before[3].source };
+  assert.equal(api.bringInYearEndEntries(eng, block), true);
+  assert.deepEqual(amounts("before"), [20, 60, 60, 30]);
+
   const busy = { yearEnd: "2026-12-31", glLines: Array.from({ length: 90 }, (_, at) => line(at, "2026-12-15", at + 1)) };
   const other = { accounts: [{ code: "5300" }] };
   api.bringInYearEndEntries(busy, other);

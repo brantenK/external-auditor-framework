@@ -445,7 +445,7 @@ def _cutoff_entries(holder: dict, live: bool = False) -> list[Table]:
     for side in ("before", "after"):
         rows, filled = _typed_rows(sides.get(side) or [], ["lead", "cutoffRows", "entries", side],
                                    ("account", "glRef", "glDate", "details", "amount", "docNo", "docDate", "servicePeriod", "evidenceRef", "correctPeriod", "comments"),
-                                   ("text", "text", "date", "text", "money", "text", "date", "text", "evidence", "yn", "text"), live)
+                                   ("text", "text", "date", "text", "money", "text", "date", "text", "evidence", "yn", "text"), live, ("source",))
         for row in rows:
             if not isinstance(row, EntryRow):
                 said = str(bare(row[9]) or "")

@@ -9118,12 +9118,18 @@ let groupActorName = '';
     let added = 0;
     const left = [];
     for (const side of ["before", "after"]) {
-      const rows = entries[side] = (Array.isArray(entries[side]) ? entries[side] : []).filter((row) => row && Object.values(row).some((value) => String(value ?? "").trim()));
+      const rows = entries[side] = (Array.isArray(entries[side]) ? entries[side] : []).filter((row) => row && Object.entries(row).some(([key, value]) => key !== "source" && String(value ?? "").trim()));
       const same = (row) => [row.account, row.glRef, row.glDate, wpNum(row.amount)].join("|");
+      // A listed line is known by its place in the ledger, so correcting what it says doesn't list it again. A ledger
+      // brought in anew has other places, and a line typed by hand has none: those are known by what they say.
+      const place = (line) => (line.sourceKey ? `${line.batchId || ""}|${line.sourceKey}` : "");
+      const places = new Set(wpGlLines(eng).map(place).filter(Boolean));
+      const listed = new Set(rows.map((row) => row.source).filter((source) => places.has(source)));
       const held = new Map();
-      rows.forEach((row) => held.set(same(row), (held.get(same(row)) || 0) + 1));
+      rows.filter((row) => !listed.has(row.source)).forEach((row) => held.set(same(row), (held.get(same(row)) || 0) + 1));
       for (const line of found[side].rows) {
-        const row = { account: String(line.accountCode).trim(), glRef: String(line.reference || line.sourceKey || line.sourceRow || ""), glDate: String(line.date || "").slice(0, 10), details: String(line.description || ""), amount: wpGlAmount(line) };
+        if (listed.has(place(line))) continue;
+        const row = { account: String(line.accountCode).trim(), glRef: String(line.reference || line.sourceKey || line.sourceRow || ""), glDate: String(line.date || "").slice(0, 10), details: String(line.description || ""), amount: wpGlAmount(line), source: place(line) };
         const times = held.get(same(row)) || 0;
         if (times) { held.set(same(row), times - 1); continue; }
         rows.push(row);
