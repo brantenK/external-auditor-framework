@@ -3171,15 +3171,11 @@ let groupActorName = '';
   function syncWizardProcedures() {
     const meta = getSectionMeta(wizard.sectionCode);
     if (!meta) return;
-    const generated = CAT.getProceduresForSection(meta.code, wizard.assertions);
-    // Preserve edits/status/custom procedures already in wizard
-    const existingById = {};
-    (wizard.procedures || []).forEach((p) => {
-      existingById[p.id] = p;
-    });
-    const merged = generated.map((g) => (existingById[g.id] ? Object.assign({}, g, existingById[g.id]) : g));
-    const customs = (wizard.procedures || []).filter((p) => p.custom);
-    wizard.procedures = merged.concat(customs);
+    // Procedures already in the section stay as they are. An assertion with none gets the standard ones.
+    const kept = (wizard.procedures || []).filter((p) => p.custom || p.assertionId === "_lead" || wizard.assertions.includes(p.assertionId));
+    wizard.procedures = CAT.updateProcedures(
+      { code: meta.code, assertions: wizard.assertions, procedures: kept }, getActiveEngagement(), { addOnly: true }
+    ).procedures;
   }
 
   function renderWizardStep1(body) {
@@ -3356,7 +3352,7 @@ let groupActorName = '';
         ${list
           .map((a) => {
             const on = wizard.assertions.includes(a.id);
-            const procCount = ((CAT.PROCEDURES_LIBRARY[meta.code] || {})[a.id] || []).length || 1;
+            const procCount = CAT.getProceduresForSection(meta.code, [a.id], getActiveEngagement()).filter((p) => p.assertionId === a.id).length;
             return `
             <button type="button" class="option-card ${on ? "selected" : ""}" data-assertion="${esc(a.id)}">
               <div style="display:flex;justify-content:space-between;align-items:center">
@@ -3496,6 +3492,7 @@ let groupActorName = '';
     const meta = getSectionMeta(wizard.sectionCode);
     const activeCount = wizard.procedures.filter((p) => p.active).length;
     const naCount = wizard.procedures.length - activeCount;
+    const updated = CAT.updateProcedures({ code: meta.code, assertions: wizard.assertions, procedures: wizard.procedures }, getActiveEngagement());
 
     // Group by assertionLabel
     const groups = [];
@@ -3516,6 +3513,10 @@ let groupActorName = '';
         </div>
         <button type="button" class="btn btn-soft btn-sm" id="btnAddCustomProc">+ Add Custom Procedure</button>
       </div>
+      ${updated.added.length ? `<div class="banner banner-info" style="margin-bottom:12px"><div>
+          <strong>${updated.added.length} standard procedure${updated.added.length === 1 ? "" : "s"} for this section ${updated.added.length === 1 ? "isn't" : "aren't"} in the file yet.</strong>
+          <div>Adding them changes nothing you have tested, reworded or added. Older standard wording that nobody has worked on is marked not applicable.</div></div>
+          <button type="button" class="btn btn-sm" id="btnUpdateProcs">Add them</button></div>` : ""}
 
       ${groups
         .map(
@@ -3532,7 +3533,8 @@ let groupActorName = '';
                 <input type="checkbox" data-pcheck="${idx}" ${proc.active ? "checked" : ""} style="margin-top:4px;cursor:pointer" title="Include procedure" />
                 <div class="proc-ref">${esc(proc.ref)}</div>
                 <div>
-                  <input type="text" class="proc-text-input" data-ptext="${idx}" value="${esc(proc.text)}" />
+                  <input type="text" class="proc-text-input" data-ptext="${idx}" value="${esc(proc.text)}" title="${esc(proc.text)}" />
+                  ${proc.schedule || proc.risk ? `<div class="field-hint">${[proc.schedule && `Record on ${proc.schedule}`, proc.risk && `Risk: ${proc.risk}`].filter(Boolean).map(esc).join(" &middot; ")}</div>` : ""}
                   ${
                     !proc.active
                       ? `<input type="text" class="input proc-na-input" data-pna="${idx}" placeholder="Reason why N/A (logged to audit trail)..." value="${esc(proc.naReason || "")}" />`
@@ -3615,6 +3617,10 @@ let groupActorName = '';
       });
     });
     document.getElementById("btnAddCustomProc").addEventListener("click", openAddCustomProcModal);
+    document.getElementById("btnUpdateProcs")?.addEventListener("click", () => {
+      wizard.procedures = updated.procedures;
+      renderWizardStep4(body);
+    });
     document.getElementById("btnStep4Back").addEventListener("click", () => {
       wizard.step = 3;
       renderMainContent();
@@ -7736,6 +7742,13 @@ let groupActorName = '';
 
   const WP_MONTHS = ["March", "April", "May", "June", "July", "August", "September", "October", "November", "December", "January", "February"];
 
+  /** The months of the financial year in order, from the month after year-end. Figures are kept by month name, so none moves. */
+  function wpMonthsFor(eng) {
+    const month = Number(/^\d{4}-(\d{2})/.exec(String(eng?.yearEnd || "").replace(/\//g, "-"))?.[1]);
+    const first = month ? (month + 10) % 12 : 0; // WP_MONTHS starts in March.
+    return [...WP_MONTHS.slice(first), ...WP_MONTHS.slice(0, first)];
+  }
+
   function wpF(block, key) {
     return ((block.fields || {})[key] || "");
   }
@@ -7937,7 +7950,7 @@ let groupActorName = '';
   }
 
   function renderWpSalesAnalysis(container, eng, block, def) {
-    const months = WP_MONTHS;
+    const months = wpMonthsFor(eng);
     const sum = (suffix) => months.reduce((s, m) => s + wpNum(wpF(block, `sa.${m}.${suffix}`)), 0);
     const cy = sum("cy");
     const py = sum("py");
@@ -7969,7 +7982,7 @@ let groupActorName = '';
   }
 
   function renderWpGrossProfit(container, eng, block, def) {
-    const months = WP_MONTHS;
+    const months = wpMonthsFor(eng);
     const totals = months.reduce(
       (t, m) => {
         t.turnover += wpNum(wpF(block, `gp.${m}.turnover`));

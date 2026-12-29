@@ -406,7 +406,7 @@ def export_working_paper_xlsx(
     banner = f"{eff_firm.upper()} — AUDIT WORKING PAPER" if eff_firm else "AUDIT WORKING PAPER"
     framework = str(eng.get("framework") or "IFRS for SMEs").strip()
     client_name = "" if template_mode else str(eng.get("clientName") or "").strip()
-    year_end = "" if template_mode else str(lead.get("yearEnd") or eng.get("yearEnd") or "").strip()
+    year_end = "" if template_mode else str(eng.get("yearEnd") or lead.get("yearEnd") or "").strip()
     signed, lapsed = ({}, []) if template_mode else _signoffs(eng)
     section_warnings = lapsed + _dated_before(eng, signed, *(holder.get(key) for holder in (lead, section) for key in ("preparedAt", "performedAt")))
     own_preparer = "" if template_mode else (person(lead.get("preparedBy"), lead.get("preparedAt"))
@@ -426,6 +426,7 @@ def export_working_paper_xlsx(
     main_sheet = _sheet_name(f"WP {code}", taken)
     for paper in papers:
         paper.sheet = _sheet_name(paper.ref, taken)
+    paper_sheets = {ref.casefold(): paper.sheet for paper in papers for ref in (paper.ref, paper.other_ref) if ref}
 
     wb = Workbook()
     ws = wb.active
@@ -563,12 +564,16 @@ def export_working_paper_xlsx(
         if not done and recorded(proc.get("naReason")):
             outcome.append(f"Not applicable: {plain(proc['naReason'])}")
         assertion = proc.get("assertionLabel") or labels.get(proc.get("assertionId")) or proc.get("assertionId") or proc.get("assertion")
-        body.append([proc.get("ref") or proc.get("id"), plain(proc.get("description") or proc.get("title") or proc.get("text")),
+        wording = plain(proc.get("description") or proc.get("title") or proc.get("text"))
+        if recorded(proc.get("risk")):
+            wording += f"\nRisk: {plain(proc['risk'])}"
+        schedule = plain(proc.get("schedule"))
+        body.append([proc.get("ref") or proc.get("id"), wording, Link(schedule, paper_sheets[schedule.casefold()]) if schedule.casefold() in paper_sheets else schedule,
                      "All" if str(assertion or "") == "_lead" else humanize(assertion) if assertion and str(assertion).islower() else assertion,
                      status, reference, "; ".join(filter(None, outcome)), tick(procedure_tick(proc)) if done else ""])
-    columns = [Column("Ref"), Column("Procedure", span=6), Column("Assertion", span=2), Column("Status"), Column("Evidence"), Column("Result"), Column("Tick", "tick")]
+    columns = [Column("Ref"), Column("Procedure", span=5), Column("Schedule"), Column("Assertion", span=2), Column("Status"), Column("Evidence"), Column("Result"), Column("Tick", "tick")]
     if body or template_mode:
-        placed = sheet.table(columns, body or [[""] * 7 for _ in range(3)])
+        placed = sheet.table(columns, body or [[""] * 8 for _ in range(3)])
         first, last, status_col = placed["first"], placed["last"], placed["letters"]["Status"]
         sheet.pairs([("Procedures", Formula(f"=COUNTA(A{first}:A{last})")),
                      ("Performed", Formula(f'=COUNTIF({status_col}{first}:{status_col}{last},"Tested")+COUNTIF({status_col}{first}:{status_col}{last},"Verified")'))], across=2)

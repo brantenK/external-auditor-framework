@@ -617,28 +617,6 @@
         "Verify AFS disclosure of directors'/key management compensation and retirement benefit contributions as required by the reporting framework.",
       ],
     },
-    "A01": {
-      completeness: [
-        "Compare prior-year closing balance sheet accounts line-by-line to current-year opening GL balances, confirming P&L accounts closed to retained earnings.",
-      ],
-      accuracy: [
-        "Trace any opening-balance adjustments to documented prior-period restatement journals and approved management explanations.",
-      ],
-      occurrence: [
-        "Inspect first-day postings and reversals to confirm opening balances were not inappropriately altered.",
-      ],
-    },
-    "A02": {
-      completeness: [
-        "Extract every GL posting preserving source row references and reconcile every account individually (Opening + Net Movement = Closing) to the Trial Balance.",
-      ],
-      accuracy: [
-        "Verify opening balances agree to prior-year signed AFS and run deterministic cast and stale-name checks before releasing schedules.",
-      ],
-      presentation: [
-        "Map every TB account cleanly to its AFS line item and active working-paper reference without orphaned accounts.",
-      ],
-    },
     "A20": {
       completeness: [
         "Obtain the complete journal population, verify total debits equal total credits, and reconcile net movement to the Trial Balance account by account.",
@@ -656,32 +634,670 @@
         "Summarise AUD, RCL, and OVR journals and uncorrected misstatements for management representation and partner sign-off.",
       ],
     },
+  };
+
+  /*
+   * Specific procedures for the areas that used to get one generic line per assertion.
+   *
+   * Written for this project in its own words. They follow the topics of the standards named on each area and copy no
+   * standard, guide or firm template. They help a registered auditor plan. The auditor decides what the engagement
+   * needs, changes the wording and removes what doesn't apply.
+   *
+   * Each entry is [what to do, schedule the work is recorded on, risk it answers, period]. The risk is a key of the
+   * area's list in AREA_RISKS. The optional period is "revised" for periods that begin on or after 15 December 2026,
+   * or "earlier" for the ones before.
+   */
+  const AREA_RISKS = {
+    "347": {
+      exist: "A group loan or investment is recorded that isn't there, or isn't the entity's",
+      omit: "A group balance, guarantee or transaction is left out or differs from the other party's records",
+      recover: "A group loan or investment is carried above what can be recovered",
+      terms: "Loans without fixed terms are shown in the wrong maturity band, or related parties aren't disclosed",
+    },
+    "348": {
+      direction: "The balance is owed the other way round, or to a different party",
+      omit: "Advances, repayments or interest are missing from the loan account",
+      recover: "An amount due to the entity can't be collected",
+      terms: "Maturity, security or the relationship is misdescribed in the financial statements",
+    },
+    "550": {
+      omit: "A borrowing, lease or guarantee isn't recorded",
+      measure: "Interest, the lease liability or the closing balance is calculated wrongly",
+      covenant: "A covenant was breached or a facility falls due, and the debt is still shown as non-current",
+      rights: "An asset is pledged or restricted and nothing says so",
+    },
+    "620": {
+      omit: "A facility, overdraft or guarantee at a bank isn't recorded",
+      measure: "Interest and bank charges are wrong or in the wrong period",
+      offset: "Overdrafts are set off against cash with no right to do so",
+      liquidity: "The facility expires or is over its limit, which bears on going concern",
+    },
+    "805": {
+      valid: "Shares were issued, bought back or transferred without authority",
+      records: "The share register, the registry's records and the ledger don't agree",
+      class: "An instrument with debt terms is shown as equity, or the reverse",
+      comply: "A statutory record or filing is missing, which may be non-compliance",
+    },
+    "810": {
+      opening: "Opening retained income doesn't agree with last year's signed financial statements",
+      dividend: "A distribution was paid without authority, or recorded in the wrong period or amount",
+      direct: "Income, expenses or errors are taken straight to equity",
+      restrict: "A restricted reserve is used or described wrongly",
+    },
+    "695": {
+      omit: "An assessment, penalty or interest charge isn't recorded",
+      agree: "The control account doesn't agree with the tax authority's statement",
+      uncertain: "A disputed amount is recognised or left out on weak grounds",
+      show: "Tax due and tax refundable are netted off or shown in the wrong place",
+    },
+    "395": {
+      omit: "A temporary difference has no deferred tax",
+      recover: "A deferred tax asset is recognised with no convincing evidence of future taxable profit",
+      measure: "The tax base or the rate used is wrong",
+      show: "Deferred tax is recognised in the wrong statement or netted off without a right to do so",
+    },
+    "795": {
+      compute: "Taxable income is wrong because an adjustment is missing, unsupported or treated wrongly",
+      rate: "The tax rate or the use of losses doesn't follow the law for the period",
+      period: "Last year's under or over provision isn't recorded",
+      explain: "The tax note doesn't explain why the charge differs from the standard rate",
+    },
+    "A01": {
+      carry: "Opening balances weren't brought forward correctly from the closing balances",
+      policy: "Accounting policies changed, or weren't applied the same way in both years",
+      prior: "A misstatement from last year still affects this year's figures",
+      alter: "First-day entries change balances that were already signed off",
+    },
+    "A02": {
+      complete: "The ledger given to the auditor isn't the whole ledger",
+      access: "Records can be changed without trace, or by people who shouldn't be able to",
+      support: "Subsidiary records don't agree with the control accounts",
+      map: "Accounts are left out of the financial statements or counted twice",
+    },
+    "A17": {
+      return: "Returns don't agree with the ledger, so tax is over or under declared",
+      input: "Input tax is claimed on documents or expenses that don't qualify",
+      cutoff: "Tax on transactions near year-end is in the wrong period",
+      comply: "Late or missing returns lead to penalties that aren't recorded",
+    },
+    "A18": {
+      omit: "Interest on a loan, lease or overdraft isn't recorded",
+      measure: "Interest is calculated on the wrong rate, days or balance",
+      cutoff: "Interest accrued at year-end is missing",
+      class: "Capital, fees or exchange differences are shown as interest, or borrowing costs are capitalised wrongly",
+    },
+    "A19": {
+      valid: "Income is recorded that wasn't earned or received",
+      omit: "Receipts outside normal trading aren't recorded",
+      cutoff: "Income is recognised in the wrong period",
+      class: "Trading revenue, recoveries or gains are mixed up with other income",
+    },
     "A21": {
+      unknown: "A related party or transaction exists that management hasn't told the auditor about",
+      business: "A transaction outside normal business has no real business reason and may hide fraud",
+      terms: "The financial statements say terms were at arm's length and nothing supports that",
+      disclose: "Related party balances, transactions or management pay aren't fully disclosed",
+    },
+    "A22": {
+      missed: "An event after year-end that changes the figures or needs disclosure is missed",
+      viability: "The entity may not be able to carry on, and the assessment doesn't say so",
+      forecast: "The cash-flow forecast rests on assumptions the evidence doesn't support",
+      disclose: "A material uncertainty isn't disclosed, or isn't disclosed clearly",
+    },
+    "A23": {
+      exist: "Inventory on the listing isn't there, or belongs to someone else",
+      omit: "Inventory on hand or in transit isn't on the listing",
+      cost: "Cost is wrong because prices, quantities or overheads are wrong",
+      nrv: "Damaged, old or slow-moving inventory is carried above what it will sell for",
+      cutoff: "Goods moving around year-end are counted twice or not at all",
+    },
+    "A24": {
+      exist: "A property on the register doesn't exist or isn't owned by the entity",
+      omit: "A purchase, improvement or change in use isn't recorded",
+      value: "Fair value rests on unsuitable assumptions, or impairment is missed where cost is used",
+      class: "Property used by the owner or held for sale in trading is shown as investment property",
+    },
+    "A25": {
+      exist: "An investment isn't held by the entity, or is pledged",
+      omit: "Purchases, sales or income on investments aren't recorded",
+      value: "The price or model used for the value is out of date or unsupported",
+      class: "The measurement category or the current and non-current split is wrong",
+    },
+    "A26": {
+      valid: "Investment income is recorded without a right to receive it",
+      omit: "Interest or dividends earned aren't recorded",
+      measure: "The rate, period or withholding tax is wrong",
+      cutoff: "Income accrued at year-end is missing or recognised early",
+    },
+    "A27": {
+      recognise: "Costs are capitalised that don't qualify, such as research, training or marketing",
+      rights: "The entity doesn't control the asset, or the licence has ended",
+      amortise: "The useful life or start date is wrong, so amortisation is wrong",
+      impair: "An asset is carried above what can be recovered",
+    },
+  };
+
+  const SPECIFIC_PROCEDURES = {
+    "347": {
+      existence: [
+        ["Get the share certificate, securities register or custodian statement for each investment and agree the holder's name, the number held and the percentage to the group structure.", "347.10", "exist"],
+        ["Ask each group company for written confirmation of the loan balance at year-end, sent straight to the auditor, and agree it to the ledger. Where the same firm audits the other company, inspect that company's ledger account instead.", "347.30", "exist"],
+      ],
+      rights: [
+        ["Read the loan and shareholder agreements. Record who may call for repayment, what security is held, and any pledge, subordination or guarantee given for another group company.", "347.40", "terms"],
+      ],
       completeness: [
-        "Obtain management's related-party register and cross-check against corporate registry filings, shareholder registers, payroll, and major counterparty listings.",
+        ["Compare the list of group companies with the registry search, the directors' interests, the minutes and last year's file, and follow up any company with no balance or transactions recorded.", "347.10", "omit"],
+        ["Match management fees, rent, interest and recharges in this ledger with the other company's ledger for the same months, and record every item found on one side only.", "347.50", "omit"],
       ],
-      accuracy: [
-        "Reconcile related-party balances and transactions to executed agreements and GL accounts.",
+      valuation: [
+        ["For each loan due to the entity, inspect the borrower's latest financial statements and cash position and compare its net assets with the debt. Assess whether management's loss allowance reflects what that shows.", "347.40", "recover"],
+        ["Recalculate interest from the agreed rate and the dates of the advances and repayments. Where a loan is interest-free, check how the framework has it measured and whether that was done.", "347.40", "recover"],
+        ["Look for signs that an investment is worth less than its carrying amount, such as losses, negative equity or a closed business, and test management's estimate of the recoverable amount.", "347.20", "recover"],
       ],
-      occurrence: [
-        "Evaluate authorisation and arm's-length terms of significant related-party transactions.",
+      classification: [
+        ["Check whether each relationship is a subsidiary, associate, joint arrangement or simple investment by looking at voting rights and board appointments, not only the percentage held.", "347.10", "terms"],
+        ["Classify each loan as current or non-current from the terms in force at year-end. A promise made after year-end doesn't change the position at year-end.", "347.40", "terms"],
       ],
       presentation: [
-        "Confirm complete disclosure of relationships, nature of transactions, outstanding balances, and key management compensation.",
+        ["Agree each balance, transaction, guarantee and term in the related party note to these schedules, and check whether consolidated financial statements are needed or an exemption is properly claimed.", "347.50", "terms"],
+      ],
+    },
+    "348": {
+      existence: [
+        ["Get the signed loan agreement and a balance confirmation from the counterparty, sent straight to the auditor. Agree the parties, the direction of the debt and the amount.", "348.10", "direction"],
+        ["Trace the original advance, and each large movement this year, to the bank statement and the approval.", "348.20", "direction"],
+      ],
+      rights: [
+        ["Establish from the agreement who owes whom, whether the debt was ceded or subordinated, and whether security was given or received.", "348.30", "terms"],
+      ],
+      completeness: [
+        ["Read bank statements and minutes for receipts from, and payments to, the counterparty after the last recorded movement and into the new year, and check that each one is in the loan account.", "348.20", "omit"],
+      ],
+      valuation: [
+        ["Rebuild the loan from opening balance to closing balance and recalculate interest on the dated movements at the agreed rate.", "348.20", "omit"],
+        ["Where the amount is due to the entity, assess collection from repayments since year-end, the counterparty's finances and the value of any security, and compare the result with the loss allowance.", "348.20", "recover"],
+      ],
+      classification: [
+        ["Split the balance between amounts due within twelve months and later, using the repayment terms in force at year-end.", "348.30", "terms"],
+      ],
+      presentation: [
+        ["Establish whether the counterparty is a related party, and agree the terms, security, interest and balance in the notes to the agreement.", "348.30", "terms"],
+      ],
+    },
+    "550": {
+      existence: [
+        ["Get a statement or confirmation from every lender at year-end, sent straight to the auditor, and agree the capital, interest and arrears to the ledger.", "550.30", "measure"],
+        ["For loans taken up this year, trace the money received to the bank and the approval to the minutes.", "550.10", "omit"],
+      ],
+      rights: [
+        ["Read each agreement for the borrower's name, the security, and any cession, bond or guarantee. Trace the pledged assets to the asset registers and the notes.", "550.10", "rights"],
+      ],
+      completeness: [
+        ["Look for borrowings that aren't recorded: compare the bank confirmations, finance costs, minutes, legal letters, regular debit orders and credit bureau or security register searches with the facility list.", "550.20", "omit"],
+        ["Read rental, equipment and service contracts, and scan rent and hire expenses, for arrangements that give the entity the right to use an asset. Trace each one to the lease assessment.", "550.50", "omit"],
+      ],
+      valuation: [
+        ["Recalculate the interest for each period at the contract rate and separate it from capital and fees. Follow up any difference from the lender's statement.", "550.40", "measure"],
+        ["For each lease, recalculate the opening liability from the payments, term and discount rate, or test the straight-line charge where the framework allows it. Test management's reasons for the term, renewal options and rate.", "550.50", "measure"],
+      ],
+      classification: [
+        ["Work out the part repayable within twelve months from the amortisation schedule and compare it with the current portion.", "550.60", "covenant"],
+        ["Recalculate every covenant at year-end from the audited figures. Where one was breached, establish whether the lender could demand payment at that date and whether any waiver was given before it.", "550.60", "covenant"],
+      ],
+      presentation: [
+        ["Agree the maturity table, rates, security, covenant and lease disclosures to the schedules. Refer facilities that expire within the going concern period to the going concern work.", "550.60", "covenant"],
+      ],
+    },
+    "620": {
+      existence: [
+        ["Get a bank confirmation straight from each bank covering every account, facility, limit, security and guarantee. Agree the drawn balance to the bank reconciliation.", "620.10", "omit"],
+      ],
+      rights: [
+        ["Read the facility letter for the borrower's name, the security and any guarantee or cross-default clause, and trace each security to the asset or note it affects.", "620.10", "omit"],
+      ],
+      completeness: [
+        ["Compare the accounts and facilities on the bank confirmation with the trial balance and last year's list. Follow up any that appear in one place only, including cards and dormant accounts.", "620.10", "omit"],
+      ],
+      valuation: [
+        ["Recalculate interest for at least two months from the daily or average balance and the facility rate. Follow up differences and test whether they repeat in other months.", "620.20", "measure"],
+        ["Check that interest and charges up to year-end were posted before the close, using the first statement after year-end.", "620.20", "measure"],
+      ],
+      classification: [
+        ["Where an overdraft is shown net of cash, inspect the agreement that gives the right of set-off and ask whether the entity means to settle net. Otherwise propose separate presentation.", "620.30", "offset"],
+      ],
+      presentation: [
+        ["Compare the highest use of the facility during the year and after year-end with its limit and its review date. Pass any excess or expiry to the going concern work, and agree the facility note to the letter.", "620.30", "liquidity"],
+      ],
+    },
+    "805": {
+      existence: [
+        ["Agree issued shares by class to the securities register, the share certificates and the registry's own record.", "805.20", "records"],
+        ["For each issue, buy-back or transfer this year, inspect the resolution, the filing and the bank entry for the consideration.", "805.30", "valid"],
+      ],
+      rights: [
+        ["Read the constitution and any shareholder agreement for rights, preferences and restrictions on each class, and compare them with the note.", "805.10", "class"],
+      ],
+      completeness: [
+        ["Read all shareholder and board minutes from the start of the year to now for share issues, options, buy-backs and changes of director, and trace each one to the registers.", "805.30", "records"],
+        ["Compare officers and annual returns on the registry with the entity's records. Consider any missing filing as possible non-compliance with law, and record what was done about it.", "805.40", "comply"],
+      ],
+      valuation: [
+        ["Recalculate share capital and any premium from the number of shares and the issue price, net of issue costs where the framework needs it, and check that authorised shares weren't exceeded.", "805.10", "valid"],
+      ],
+      classification: [
+        ["Assess any instrument with compulsory redemption, fixed dividends or a holder's right to be repaid against the framework's definition of a liability.", "805.10", "class"],
+      ],
+      presentation: [
+        ["Agree the share capital note and the statement of changes in equity to the movement by class, including authorised shares, rights and shares held by directors where that disclosure is required.", "805.50", "records"],
+      ],
+    },
+    "810": {
+      existence: [
+        ["Agree opening retained income and each reserve to last year's signed financial statements, and explain any difference before testing movements.", "810.10", "opening"],
+        ["Agree the profit or loss for the year to the statement of profit or loss after audit adjustments.", "810.10", "opening"],
+      ],
+      rights: [
+        ["Read the constitution, loan agreements and law for limits on distributions or on the use of each reserve, and check that this year's movements stayed within them.", "810.30", "restrict"],
+      ],
+      completeness: [
+        ["Read minutes and bank statements for dividends or other payments to shareholders, up to the date of this work. Include private expenses the entity paid for them, and trace each one to equity or to the shareholder's account.", "810.20", "dividend"],
+      ],
+      valuation: [
+        ["For each distribution, inspect the board resolution and the solvency and liquidity assessment that the law asks for. Recalculate the split between shareholders and any withholding tax, and trace payment to the bank.", "810.20", "dividend"],
+        ["Recalculate movements on revaluation and other reserves from the underlying asset schedules, with the related deferred tax.", "810.30", "restrict"],
+      ],
+      classification: [
+        ["List every entry posted straight to equity and inspect its support. Decide with the engagement lead whether it belongs in profit or loss, other comprehensive income or a prior-period correction.", "810.40", "direct"],
+      ],
+      presentation: [
+        ["Agree every column of the statement of changes in equity to these schedules. Where a prior-period error was corrected, check that the comparatives were restated and the note explains it.", "810.40", "direct"],
+      ],
+    },
+    "695": {
+      existence: [
+        ["Get the tax authority's statement of account from its own portal, with the auditor watching, or as a confirmed copy. Agree the balance for each tax year to the control account.", "695.10", "agree"],
+      ],
+      rights: [
+        ["Agree the taxpayer's name and number on the statement and assessments to the entity, and inspect support for any refund shown as an asset, including whether the authority has disputed or held it back.", "695.30", "uncertain"],
+      ],
+      completeness: [
+        ["Compare assessments, letters of audit or query, penalties and interest on the statement with the ledger. Ask management and the tax adviser about open disputes.", "695.10", "omit"],
+      ],
+      valuation: [
+        ["Rebuild the control account for each tax year from opening balance, charge, payments, refunds, penalties and interest to closing balance.", "695.10", "agree"],
+        ["Trace each provisional or instalment payment to the bank and to the year it was credited to. Recalculate interest or penalties where the estimate was too low or the payment late.", "695.20", "omit"],
+        ["For each disputed or uncertain treatment, read the correspondence and advice, and assess whether the amount recognised is the one the framework calls for.", "695.30", "uncertain"],
+      ],
+      classification: [
+        ["Check that amounts payable and refundable are set off only for the same authority and with a legal right to do so, and that other taxes aren't included in the income tax balance.", "695.30", "show"],
+      ],
+      presentation: [
+        ["Agree the balance to the statement of financial position and tax paid to the cash flow statement, and check that tax contingencies are disclosed.", "695.30", "show"],
+      ],
+    },
+    "395": {
+      existence: [
+        ["Agree the carrying amount of each item in the deferred tax calculation to its audited lead sheet, and the tax base to the tax computation or the tax asset register.", "395.10", "measure"],
+        ["Agree tax losses carried forward to the latest assessments and to this year's computation.", "395.20", "recover"],
+      ],
+      rights: [
+        ["Check that losses and allowances are still available to this entity, looking at changes in ownership or trade, time limits and any restriction on how much can be used in one year.", "395.20", "recover"],
+      ],
+      completeness: [
+        ["Go through every line of the statement of financial position and record whether a temporary difference exists. Pay attention to leases, provisions, prepayments, income received in advance, revaluations and fair value changes.", "395.10", "omit"],
+      ],
+      valuation: [
+        ["Recalculate deferred tax on each difference at the rate enacted, or as good as enacted, at year-end for the period and way it will reverse.", "395.10", "measure"],
+        ["Where an asset is recognised, compare the forecast of taxable profit with the going concern forecast, with past results against budget, and with the timing of reversing differences. Record why recovery is or isn't supported.", "395.20", "recover"],
+      ],
+      classification: [
+        ["Trace each movement to profit or loss, other comprehensive income or equity according to where the underlying item was recognised.", "395.30", "show"],
+      ],
+      presentation: [
+        ["Agree the movement by type of difference to the tax note, and check that unrecognised losses, their expiry and the basis for recognising an asset are disclosed.", "395.30", "show"],
+      ],
+    },
+    "795": {
+      occurrence: [
+        ["Agree profit before tax in the computation to the audited statement of profit or loss, and trace each adjustment to the lead sheet or document it comes from.", "795.10", "compute"],
+      ],
+      completeness: [
+        ["Read the expense, provision, donation, penalty, legal and capital accounts for items that aren't deductible or are deductible at another time, and check that each one was adjusted.", "795.10", "compute"],
+        ["Check that every income stream, capital gain and allowance from the other sections is in the computation.", "795.10", "compute"],
+      ],
+      accuracy: [
+        ["Confirm the rate, small business rules, allowances and limits on losses from the law or the tax authority's own publication for this tax year. Record the source and the date read, then recalculate the charge.", "795.10", "rate"],
+        ["Add current tax, deferred tax and prior-year adjustments, and agree each one to its ledger account and working paper.", "795.20", "compute"],
+      ],
+      cutoff: [
+        ["Compare last year's provision with the assessment issued since. Check that the difference was recorded this year, and consider whether it points to an error last year.", "795.20", "period"],
+      ],
+      classification: [
+        ["Check that penalties, interest, withholding taxes and other taxes aren't inside income tax expense unless the framework puts them there, and that tax on equity items went to equity.", "795.20", "explain"],
+      ],
+      presentation: [
+        ["Recalculate the reconciliation from the standard rate to the effective rate. Every line needs a cause that can be traced to the computation, and none should be a balancing figure.", "795.30", "explain"],
+      ],
+    },
+    "A01": {
+      completeness: [
+        ["Compare every closing balance in last year's signed financial statements and final trial balance with this year's opening balance, account by account. Check that income and expense accounts started at nil.", "OB.10", "carry"],
+        ["Where another auditor signed last year, or it wasn't audited, read their report and file where access is given. Decide what further work each material opening balance needs, such as later receipts, rolled-back counts or confirmations.", "OB.10", "prior"],
+      ],
+      accuracy: [
+        ["Recalculate opening retained income from last year's closing figure, result and dividends, and explain any difference.", "OB.30", "carry"],
+        ["Bring forward last year's uncorrected misstatements, and work out what each one does to this year's profit and closing balances.", "OB.30", "prior"],
+      ],
+      occurrence: [
+        ["Inspect every manual entry dated on the first day of the year. Agree reversals to the closing entries they reverse, and get support for the rest.", "OB.20", "alter"],
+      ],
+      cutoff: [
+        ["Test whether last year's accruals, prepayments and stock were released or used in the right period, using the first invoices and payments of this year.", "OB.20", "prior"],
+      ],
+      presentation: [
+        ["Compare this year's accounting policies with last year's. For any change or restatement, inspect the reason and recalculate the effect, and check that the comparatives and the note show it.", "OB.10", "policy"],
+        ["If enough evidence on opening balances can't be obtained, or they contain a misstatement that matters, refer the effect on the report to the engagement partner.", "OB.30", "prior"],
+      ],
+    },
+    "A02": {
+      completeness: [
+        ["Get the full ledger straight from the accounting system, record the report settings used, and agree opening balance plus movement to closing balance for every account in the trial balance.", "AR.20", "complete"],
+        ["Check that document and journal numbers run without gaps for the year and that all periods are included. Follow up breaks, deleted entries and postings after the close.", "AR.50", "complete"],
+      ],
+      accuracy: [
+        ["Agree the debtors, creditors, payroll, stock and asset records to their control accounts at year-end, and at one other month-end.", "AR.30", "support"],
+        ["Check that loan, asset and guarantee registers carry the details the other sections rely on, and agree their totals to the ledger.", "AR.40", "support"],
+      ],
+      occurrence: [
+        ["Inspect who can post, change and approve entries in the accounting system, whether a log of changes is kept, and whether anyone can both process and approve. Pass weaknesses to the control deficiencies list.", "AR.10", "access"],
+        ["Scan suspense, clearing and rarely used accounts, and get an explanation and support for balances still open at year-end.", "AR.50", "access"],
+      ],
+      cutoff: [
+        ["Check when each period was closed, and list entries posted to a period after its close. Pass unusual ones to the journal testing.", "AR.50", "access"],
+      ],
+      presentation: [
+        ["Trace every trial balance account to one lead sheet and one line of the financial statements, and clear accounts that map to none or to two.", "AR.60", "map"],
+        ["Assess whether accounting records are good enough to audit and meet the law on keeping them. Refer serious gaps to the engagement partner, because they can affect the report.", "AR.10", "access"],
+      ],
+    },
+    "A17": {
+      existence: [
+        ["Agree the balance for each tax period to the return filed and the tax authority's statement, and trace settlement after year-end to the bank.", "VAT.10", "return"],
+      ],
+      rights: [
+        ["Agree the registration number and tax periods on the returns to the entity's registration, and inspect support for refunds still due, including any the authority is reviewing.", "VAT.10", "comply"],
+      ],
+      completeness: [
+        ["Get every return for the year. Follow up missing or late returns, and compare penalties and interest on the statement with the ledger.", "VAT.10", "comply"],
+        ["Reconcile sales in the ledger with sales on the returns for the year, by rate, and explain exempt and zero-rated supplies, credit notes and sales of assets.", "VAT.30", "return"],
+      ],
+      valuation: [
+        ["Recalculate output and input tax for two or more periods from the ledger at the rate in force, and follow up differences from the return.", "VAT.10", "return"],
+        ["Test input tax on the largest purchases to valid tax invoices in the entity's name. Look for claims the law doesn't allow, such as entertainment or passenger vehicles where those rules apply.", "VAT.10", "input"],
+        ["Bridge the control account from the opening balance to the returns still unpaid at year-end, and trace each reconciling item to the next return.", "VAT.20", "return"],
+      ],
+      classification: [
+        ["Check that amounts due and refundable are shown separately from trade balances where they are material, and that penalties are treated as expenses.", "VAT.40", "comply"],
+      ],
+      presentation: [
+        ["Inspect tax invoices and credit notes either side of year-end for the right tax period, and agree the closing balance to the payables or receivables note.", "VAT.40", "cutoff"],
+      ],
+    },
+    "A18": {
+      occurrence: [
+        ["Agree interest charged this year to lender statements for each facility and trace a sample of payments to the bank.", "FC.10", "measure"],
+      ],
+      completeness: [
+        ["Match every loan, lease, overdraft and supplier account that bears interest to an interest charge in the ledger. Investigate each one with none, or with fewer months than expected.", "FC.10", "omit"],
+      ],
+      accuracy: [
+        ["Recalculate interest for each period between rate changes, from the balance, rate and days in the agreement, and follow up differences above the clearly trivial amount.", "FC.20", "measure"],
+        ["Compare the year's average rate for each facility with the contract rate and last year's, and explain anything out of line.", "FC.20", "measure"],
+      ],
+      cutoff: [
+        ["Recalculate interest from the last payment to year-end, and agree the accrual to the first statement of the new year.", "FC.30", "cutoff"],
+      ],
+      classification: [
+        ["Separate capital repayments, fees, exchange differences and penalties from interest. Where borrowing costs are capitalised, test that the asset qualifies and the start and stop dates are right.", "FC.30", "class"],
+      ],
+      presentation: [
+        ["Agree finance costs by type to the note, and interest paid to the cash flow statement.", "FC.30", "class"],
+      ],
+    },
+    "A19": {
+      occurrence: [
+        ["Select the largest and most unusual entries in other income, and trace each one to the agreement or document that gives the right to it and to the money received.", "OI.20", "valid"],
+      ],
+      completeness: [
+        ["Read bank statements, contracts and minutes for rent, insurance claims, grants, recoveries, scrap sales and sales of assets, and trace what is found to the ledger.", "OI.30", "omit"],
+        ["Compare each type of income with last year and with what the contracts say should have come in, and follow up missing months.", "OI.30", "omit"],
+      ],
+      accuracy: [
+        ["Recalculate amounts from the contract, claim or disposal papers, without indirect tax, and agree them to the ledger.", "OI.20", "valid"],
+      ],
+      cutoff: [
+        ["Inspect receipts in the last month of the year and the first two months after it for the period each belongs to. Pay attention to grants with conditions and claims not yet accepted.", "OI.30", "cutoff"],
+      ],
+      classification: [
+        ["Decide from its source whether each stream is trading revenue, other income, a gain or a recovery of an expense, and check that interest and dividends are shown where the framework puts them.", "OI.10", "class"],
+      ],
+      presentation: [
+        ["Agree other income by type to the note, and check that single items large enough to matter are named.", "OI.10", "class"],
+      ],
+    },
+    "A21": {
+      completeness: [
+        ["Get management's signed list of related parties. Compare it with registry searches on the directors and shareholders, last year's file, the minutes, declarations of interest and the bank and legal confirmations.", "RP.10", "unknown"],
+        ["Search the ledger, debtors, creditors and payroll for the names on the list, shared addresses or bank accounts, and for dealings at no charge or on unusual terms. Tell the whole team about any new name found.", "RP.10", "unknown"],
+      ],
+      accuracy: [
+        ["Confirm each closing balance with the other party or its records, and agree the year's transactions to agreements and the ledger.", "RP.30", "disclose"],
+        ["Agree pay, benefits and fees of key management to payroll, minutes and contracts.", "RP.40", "disclose"],
+      ],
+      occurrence: [
+        ["For each significant transaction outside normal business, read the contract, establish the business reason, check who approved it and consider whether it suggests fraud or hidden debt.", "RP.20", "business"],
+      ],
+      cutoff: [
+        ["Review related party transactions in the last month of the year and after it for reversals, round amounts and settlements that undo a year-end balance.", "RP.30", "business"],
+      ],
+      presentation: [
+        ["Agree every relationship, transaction, balance, guarantee, term and loss allowance in the note to these schedules.", "RP.40", "disclose"],
+        ["Where the financial statements say that terms were at arm's length, get evidence such as prices charged to others. If there is none, ask management to remove the statement.", "RP.20", "terms"],
       ],
     },
     "A22": {
       completeness: [
-        "Inspect board/management minutes from year-end to report date, post-year-end management accounts, and bank statements for subsequent events and commitments.",
+        ["Read minutes, management accounts, bank statements, legal letters and large invoices from year-end to as close as possible to the report date, and ask management about new borrowing, claims, losses, sales of assets and changes in law.", "SE.10", "missed"],
+        ["Ask how management looks for later events, and repeat the enquiry and the reading on the day the report is ready to be signed.", "SE.10", "missed"],
+      ],
+      accuracy: [
+        ["Test the forecast: agree the opening cash to the bank, check the arithmetic, compare last year's forecast with what happened, and trace the main assumptions to orders, contracts and facility letters.", "SE.30", "forecast"],
+        ["Recalculate the lowest cash balance if sales fall, customers pay late or a facility isn't renewed, and record how much room is left.", "SE.30", "forecast"],
+      ],
+      occurrence: [
+        ["Get evidence for each plan management relies on. For a promise of support, get it in writing for the whole period and test whether the supporter can pay.", "SE.40", "viability"],
+        ["Get management's own going concern assessment. It has to cover at least twelve months from the date of the financial statements, and longer where the framework asks for it. Ask about events known beyond that date.", "SE.30", "viability", "earlier"],
+        ["Get management's own going concern assessment and evaluate its method, main assumptions and data, whether or not any doubt was found. It has to cover at least twelve months from the date the financial statements are approved. If it is shorter, ask for it to be extended and record the answer.", "SE.30", "viability", "revised"],
+        ["Consider whether management's judgements lean one way, and evaluate evidence that contradicts the assessment as well as evidence that supports it.", "SE.30", "forecast", "revised"],
       ],
       cutoff: [
-        "Classify identified subsequent events into adjusting (conditions existed at year-end) versus non-adjusting (conditions arose after year-end).",
+        ["For each event, decide from the evidence whether the condition was there at year-end, which changes the figures, or arose later, which may need a note. Recalculate the amount.", "SE.20", "missed"],
       ],
       presentation: [
-        "Evaluate going concern for at least 12 months from AFS approval date (budgets, cash flow forecasts, covenants, liquidity) and verify required disclosures.",
+        ["Read the going concern and later events notes against this work. If a material uncertainty exists, check that the note names the events, management's plans and the uncertainty itself, in plain terms.", "SE.40", "disclose"],
+        ["Give the engagement partner the facts needed to decide whether the report needs a section on material uncertainty, or whether the opinion is affected.", "SE.40", "disclose", "earlier"],
+        ["Give the engagement partner the facts needed for the going concern section, which every report now carries, and tell those charged with governance about significant doubt and how it was dealt with.", "SE.40", "disclose", "revised"],
+      ],
+    },
+    "A23": {
+      existence: [
+        ["Before the count, read the instructions, list the sites and choose which to attend by value and risk. At the count, watch whether the instructions are followed and record condition, movements and sheet numbers.", "INV.20", "exist"],
+        ["Count a selection from the sheets to the shelf and from the shelf to the sheets, clear differences on the day, and keep copies of the last sheets, receipts and dispatch notes.", "INV.30", "exist"],
+        ["If the count was on another date, reconcile purchases, sales and production between the two dates and test the entries. If attendance wasn't possible, record why, and what other evidence was obtained.", "INV.40", "cutoff"],
+      ],
+      rights: [
+        ["Identify goods held for others, on consignment or pledged. Get written confirmation for stock held by third parties, and visit or get further evidence where it is material.", "INV.70", "exist"],
+      ],
+      completeness: [
+        ["Trace auditor and client test counts, and the full run of count sheet numbers, to the final priced listing. Explain sheets that are missing, added or changed.", "INV.30", "omit"],
+        ["Inspect supplier invoices and shipping terms either side of year-end for goods in transit that belong to the entity.", "INV.70", "omit"],
+      ],
+      valuation: [
+        ["For a sample of items, agree unit cost to recent supplier invoices with freight and discounts, recalculate the cost formula, and extend quantity by price to the listing.", "INV.50", "cost"],
+        ["For goods the entity makes, test material, labour and overhead rates to payroll and production records. Check that overhead is spread on normal output and that idle time and selling costs are left out.", "INV.50", "cost"],
+        ["Compare cost with selling prices after year-end less costs to finish and sell. Test the ageing and usage reports, and recalculate the write-down for old, damaged or slow items.", "INV.60", "nrv"],
+      ],
+      classification: [
+        ["Agree the listing to the ledger by class, compare days in stock and gross margin with last year, and explain changes that don't fit what is known about the business.", "INV.10", "cost"],
+      ],
+      presentation: [
+        ["Test the last receipts and dispatches before year-end, and the first after it, to the ledger and to cost of sales and revenue in the same period.", "INV.40", "cutoff"],
+        ["Agree the note to the schedules: classes, cost formula, write-downs, reversals and inventory pledged as security.", "INV.80", "nrv"],
+      ],
+    },
+    "A24": {
+      existence: [
+        ["Search the deeds or land registry for every property and agree the owner, description and any bond to the register.", "IP.10", "exist"],
+        ["Visit or view the main properties and record their condition, who occupies them and any building work.", "IP.10", "exist"],
+      ],
+      rights: [
+        ["Read bank confirmations, bonds and leases for security, restrictions on sale and rights held by tenants, and trace each to the note.", "IP.10", "exist"],
+      ],
+      completeness: [
+        ["Read capital spending, repairs, legal fees and minutes for purchases, improvements and disposals missing from the movement schedule, and trace each one to its agreement and to the bank.", "IP.20", "omit"],
+      ],
+      valuation: [
+        ["Where fair value is used, assess the valuer's qualifications, experience and independence, agree the instructions given, and test the rents, vacancy, rates and comparable sales used against independent sources.", "IP.40", "value"],
+        ["Compare the value with last year's and with sales since then. Work out how far the main assumption would have to move to cause a material change.", "IP.40", "value"],
+        ["Where the property is carried at cost, recalculate depreciation from the date it was ready for use, and assess signs of impairment.", "IP.30", "value"],
+      ],
+      classification: [
+        ["Compare each property's use with leases and the visit. Identify property used by the entity, let to group companies or being developed for sale, and test the date and value of any transfer.", "IP.50", "class"],
+      ],
+      presentation: [
+        ["Agree the reconciliation, valuation basis, rental income, direct costs, restrictions and commitments in the note to the schedules.", "IP.50", "class"],
+      ],
+    },
+    "A25": {
+      existence: [
+        ["Get statements or confirmations straight from the custodian, broker, fund or borrower at year-end, and agree the holder, number of units and balance.", "FA.10", "exist"],
+      ],
+      rights: [
+        ["Inspect certificates, agreements and bank confirmations for investments pledged, lent or registered in another name.", "FA.10", "exist"],
+      ],
+      completeness: [
+        ["Rebuild the holdings from opening units, purchases, sales and reinvestments to closing units. Trace movements to broker notes and the bank, including the weeks after year-end.", "FA.20", "omit"],
+        ["Compare investment income received with the holdings to find an investment that isn't recorded.", "FA.50", "omit"],
+      ],
+      valuation: [
+        ["Agree quoted prices at year-end to an independent source and recalculate the value and the gain or loss.", "FA.30", "value"],
+        ["For unlisted investments, test the method, inputs and data in management's valuation, and compare with recent transactions or the investee's financial statements.", "FA.30", "value"],
+        ["For loans and deposits at amortised cost, recalculate the balance and assess the loss allowance from the borrower's ability to pay.", "FA.40", "value"],
+      ],
+      classification: [
+        ["Agree the measurement category to the terms of each instrument and how it is managed, and split current from non-current by maturity and intention.", "FA.50", "class"],
+      ],
+      presentation: [
+        ["Agree the categories, fair value basis, risks, pledges and related party holdings in the notes to the schedules.", "FA.50", "class"],
+      ],
+    },
+    "A26": {
+      occurrence: [
+        ["Trace interest and dividends recorded to bank receipts and to statements from the bank, fund or company paying them.", "II.10", "valid"],
+      ],
+      completeness: [
+        ["For every deposit, loan and investment held during the year, including those sold, work out the income expected and compare it with what was recorded.", "II.10", "omit"],
+        ["Check dividends declared against published announcements or the investee's minutes, and trace each one to the ledger.", "II.30", "omit"],
+      ],
+      accuracy: [
+        ["Recalculate loan interest from the balance, rate and dates in the agreement, and follow up differences.", "II.20", "measure"],
+        ["Recalculate dividends from the units held on the record date, and agree the gross amount and withholding tax to the certificate.", "II.30", "measure"],
+      ],
+      cutoff: [
+        ["Recalculate interest earned but not received at year-end, and check that dividends were recognised when the right to them arose, not when paid.", "II.10", "cutoff"],
+      ],
+      classification: [
+        ["Separate interest, dividends and gains on value or sale, and check that income from group companies goes to the related party schedules.", "II.20", "measure"],
+      ],
+      presentation: [
+        ["Agree income by type to the notes, and interest and dividends received to the cash flow statement.", "II.30", "valid"],
+      ],
+    },
+    "A27": {
+      existence: [
+        ["For the main assets, inspect proof that each one is there and in use, such as the licence, registration, working software or product, and trace additions to invoices or time records.", "IA.10", "recognise"],
+      ],
+      rights: [
+        ["Read licences, purchase agreements and registrations for the owner, term, territory, renewal and restrictions.", "IA.20", "rights"],
+      ],
+      completeness: [
+        ["Read software, legal, consulting and development expenses for costs that should be capitalised. Read contracts and minutes for rights bought or granted that aren't on the register.", "IA.20", "recognise"],
+      ],
+      valuation: [
+        ["For development costs capitalised, test the date the framework's conditions were met, and remove research, training, marketing and general overhead. Where the framework makes such costs an expense, check that none were capitalised.", "IA.10", "recognise"],
+        ["Recalculate amortisation from the date each asset was ready for use, and compare its life with the contract term, plans to replace it and past experience.", "IA.20", "amortise"],
+        ["Look for signs of impairment, such as a lost contract, an abandoned project or falling income, and test the recoverable amount, including goodwill and assets not amortised.", "IA.30", "impair"],
+      ],
+      classification: [
+        ["Check that software forming part of equipment, prepaid subscriptions and hosted services aren't shown as intangible assets unless the framework allows it.", "IA.10", "rights"],
+      ],
+      presentation: [
+        ["Agree the movement by class, useful lives, method, impairment and assets pledged or restricted in the note to the schedules.", "IA.30", "amortise"],
       ],
     },
   };
+
+  // Where the work of each procedure in PROCEDURES_LIBRARY is recorded, in the order of its procedures.
+  const PROCEDURE_PAPERS = {
+    "700": { occurrence: ["700.70", "700.70", "700.70"], completeness: ["700.50", "700.80"], accuracy: ["700.40", "700.45"], cutoff: ["700.55", "700.65"], classification: ["700.40", "700.40"], presentation: ["700.90", "700.90"] },
+    "720": { occurrence: ["720.40", "720.50", "720.40"], accuracy: ["720.50", "720.40", "720.40"], completeness: ["720.60", "720.60", "720.60"], cutoff: ["720.60", "720.60"], classification: ["720.40", "720.40", "720.70"], presentation: ["720.70", "720.50"] },
+    "750": { occurrence: ["750.40", "750.40", "750.40"], completeness: ["750.50", "750.50"], accuracy: ["750.40", "750.40"], cutoff: ["750.60"], classification: ["750.40"], presentation: ["750.80", "750.40"] },
+    "305": { existence: ["305.40", "305.70"], rights: ["305.50", "305.50"], completeness: ["305.10", "305.30", "305.40"], valuation: ["305.20", "305.60", "305.60"], classification: ["305.10"], presentation: ["305.80"] },
+    "430": { existence: ["430.10", "430.30"], rights: ["430.70"], completeness: ["430.10", "430.60"], valuation: ["430.40", "430.80"], classification: ["430.50"], presentation: ["430.90"] },
+    "630": { existence: ["630.10"], rights: ["630.70"], completeness: ["630.20", "630.50", "630.70"], valuation: ["630.70"], classification: ["630.80"], presentation: ["630.80"] },
+    "420": { existence: ["420.30", "420.30"], rights: ["420.40"], completeness: ["420.20", "420.20", "420.30"], valuation: ["420.30", "420.50"], classification: ["420.70"], presentation: ["420.70"] },
+    "65": { occurrence: ["65.40"], completeness: ["65.20", "65.30"], accuracy: ["65.50"], cutoff: ["65.70"], classification: ["65.90"], presentation: ["65.90"] },
+    "A20": { completeness: ["JM.10"], accuracy: ["JM.30"], occurrence: ["JM.20"], cutoff: ["JM.30"], presentation: ["JM.40"] },
+  };
+
+  // Work that the revised fraud standard, ISA 240 (Revised), adds to the journals paper for periods it applies to.
+  const ADDED_PROCEDURES = {
+    "A20": {
+      completeness: [
+        ["Show that the list of journals is complete, including adjustments made outside the ledger such as consolidation and disclosure entries, before selecting from it.", "JM.10", "", "revised"],
+      ],
+      occurrence: [
+        ["Ask people who process entries about unusual requests. If the entity has a way to report fraud, read what was reported this year and how it was dealt with, and pass anything relevant to the engagement partner.", "JM.20", "", "revised"],
+        ["Compare last year's significant estimates with what happened since, look for a pattern that favours one result, and use it when testing this year's estimates.", "JM.30", "", "revised"],
+      ],
+    },
+  };
+
+  // Used in place of L1 to L3 on papers that cover the whole file and have no accounts of their own.
+  const FILE_WIDE_LEAD_PROCEDURES = [
+    { ref: "L1", assertion: "_lead", text: "List the reports, registers, minutes and statements this paper relies on, who prepared them, and how each was checked to be complete and accurate." },
+    { ref: "L2", assertion: "_lead", text: "Name the section and schedule that each matter found here affects, and check that the work there has dealt with it." },
+    { ref: "L3", assertion: "_lead", text: "Recalculate the totals on each schedule, follow every open point to an outcome, and carry what stays unresolved to the exceptions register." },
+  ];
+
+  // Wording the app used to give these areas. A copy nobody has worked on is replaced when a section takes the new procedures.
+  const SUPERSEDED_PROCEDURES = [
+    "Compare prior-year closing balance sheet accounts line-by-line to current-year opening GL balances, confirming P&L accounts closed to retained earnings.",
+    "Trace any opening-balance adjustments to documented prior-period restatement journals and approved management explanations.",
+    "Inspect first-day postings and reversals to confirm opening balances were not inappropriately altered.",
+    "Extract every GL posting preserving source row references and reconcile every account individually (Opening + Net Movement = Closing) to the Trial Balance.",
+    "Verify opening balances agree to prior-year signed AFS and run deterministic cast and stale-name checks before releasing schedules.",
+    "Map every TB account cleanly to its AFS line item and active working-paper reference without orphaned accounts.",
+    "Obtain management's related-party register and cross-check against corporate registry filings, shareholder registers, payroll, and major counterparty listings.",
+    "Reconcile related-party balances and transactions to executed agreements and GL accounts.",
+    "Evaluate authorisation and arm's-length terms of significant related-party transactions.",
+    "Confirm complete disclosure of relationships, nature of transactions, outstanding balances, and key management compensation.",
+    "Inspect board/management minutes from year-end to report date, post-year-end management accounts, and bank statements for subsequent events and commitments.",
+    "Classify identified subsequent events into adjusting (conditions existed at year-end) versus non-adjusting (conditions arose after year-end).",
+    "Evaluate going concern for at least 12 months from AFS approval date (budgets, cash flow forecasts, covenants, liquidity) and verify required disclosures.",
+  ];
+  const PLACEHOLDER_PROCEDURE = /^Perform substantive audit procedures to test .+, documenting source row references and verifiable evidence\.$/;
 
   const SAMPLING_APPROACHES = [
     { id: "key_plus_residual", label: "Key Items Above Threshold + Residual Sample", desc: "Test 100% of items >= threshold, then sample the residual pool using a documented risk-based sample size." },
@@ -830,57 +1446,155 @@
     };
   }
 
-  function getProceduresForSection(sectionCode, assertionIds) {
-    const sec = SECTIONS.find(
-      (s) =>
-        s.code === sectionCode ||
-        s.areaId === sectionCode ||
-        s.casewareRef === sectionCode ||
-        s.internationalRef === sectionCode
-    );
-    const lib =
-      PROCEDURES_LIBRARY[sectionCode] ||
-      (sec && (PROCEDURES_LIBRARY[sec.code] || PROCEDURES_LIBRARY[sec.casewareRef] || PROCEDURES_LIBRARY[sec.areaId])) ||
-      {};
+  /*
+   * Which edition of the standards an engagement falls under.
+   *
+   * ISA 240 (Revised) and ISA 570 (Revised 2024) apply to periods beginning on or after 15 December 2026. Source: IAASB
+   * Handbook 2026 edition, volume 1, read on 29 December 2026. South Africa adopts the ISAs through IRBA board notices.
+   * engine/standards.py holds the same rule for the exporter, and a test keeps the two the same.
+   */
+  const REVISED_STANDARDS_FROM = "2026-12-15";
+
+  /** The first day of the engagement's period: the one recorded in planning, or twelve months back from year-end. */
+  function periodStart(engagement) {
+    const eng = engagement || {};
+    const isDay = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value);
+    const recorded = String((eng.planning && eng.planning.periodStart) || "").trim().replace(/\//g, "-");
+    if (isDay(recorded)) return recorded;
+    const yearEnd = String(eng.yearEnd || "").trim().replace(/\//g, "-");
+    if (!isDay(yearEnd)) return "";
+    const [year, month, day] = yearEnd.split("-").map(Number);
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    // The day after the same date a year earlier. A month-end stays a month-end, so 28 February gives 1 March.
+    const start = day >= lastDay ? new Date(Date.UTC(year - 1, month, 1)) : new Date(Date.UTC(year - 1, month - 1, day + 1));
+    return start.toISOString().slice(0, 10);
+  }
+
+  /** True when the revised fraud and going concern standards apply, by date or because the firm adopted both early. */
+  function revisedStandardsApply(engagement) {
+    if (engagement && engagement.planning && engagement.planning.revisedStandardsAdoptedEarly === true) return true;
+    const start = periodStart(engagement);
+    return Boolean(start) && start >= REVISED_STANDARDS_FROM;
+  }
+
+  /** ISA references with the edition that applies to the engagement's period. */
+  function standardsForEngagement(refs, engagement) {
+    const revised = revisedStandardsApply(engagement);
+    const editions = { "ISA 240": revised ? "ISA 240 (Revised)" : "ISA 240", "ISA 570": revised ? "ISA 570 (Revised 2024)" : "ISA 570 (Revised)" };
+    return (refs || []).map((ref) => editions[ref] || ref);
+  }
+
+  /** The catalogue's own wording for an area and assertion, as [text, paper, risk key, period]. */
+  function catalogueProcedures(sec, sectionCode, assertionId) {
+    const keys = [sectionCode, ...(sec ? [sec.code, sec.casewareRef, sec.areaId] : [])];
+    const find = (library) => library[keys.find((key) => library[key])] || {};
+    const papers = find(PROCEDURE_PAPERS)[assertionId] || [];
+    return [
+      ...(find(SPECIFIC_PROCEDURES)[assertionId] || (find(PROCEDURES_LIBRARY)[assertionId] || []).map((text, i) => [text, papers[i] || ""])),
+      ...(find(ADDED_PROCEDURES)[assertionId] || []),
+    ];
+  }
+
+  function areaRisks(sec, sectionCode) {
+    return AREA_RISKS[sectionCode] || (sec && (AREA_RISKS[sec.code] || AREA_RISKS[sec.areaId])) || {};
+  }
+
+  /**
+   * The planned procedures for a section. `engagement` picks the wording for its period; without one, the wording for
+   * periods before the revised standards is used.
+   */
+  function getProceduresForSection(sectionCode, assertionIds, engagement) {
+    const sec = sectionByAnyRef(sectionCode);
+    const revised = revisedStandardsApply(engagement);
     const list = [];
-    UNIVERSAL_LEAD_PROCEDURES.forEach((p) => {
+    const planned = { active: true, status: "Planned", naReason: "", custom: false };
+    (sec && sec.mode === "file-wide" ? FILE_WIDE_LEAD_PROCEDURES : UNIVERSAL_LEAD_PROCEDURES).forEach((p) => {
       list.push({
         id: `${sectionCode}-${p.ref}`,
         ref: p.ref,
         assertionId: "_lead",
         assertionLabel: "Lead Schedule & Controls (All Assertions)",
         text: p.text,
-        active: true,
-        status: "Planned",
-        naReason: "",
-        custom: false,
+        ...planned,
       });
     });
 
     const allAssertions = ASSERTIONS_BY_TYPE[sec ? sec.type : "BS"] || [];
+    const risks = areaRisks(sec, sectionCode);
+    const specific = Object.keys(risks).length > 0;
     let counter = 1;
     (assertionIds || []).forEach((aid) => {
       const aMeta = allAssertions.find((a) => a.id === aid);
-      const procs = lib[aid] || [
+      const known = catalogueProcedures(sec, sectionCode, aid).filter(([, , , period]) => !period || (period === "revised") === revised);
+      const procs = known.length ? known : [[
         `Perform substantive audit procedures to test ${aMeta ? aMeta.label : aid} for ${sec ? sec.name : sectionCode}, documenting source row references and verifiable evidence.`,
-      ];
-      procs.forEach((txt) => {
-        const refCode = `${aMeta ? aMeta.code : "P"}${counter}`;
+      ]];
+      procs.forEach(([text, paper, risk]) => {
         list.push({
-          id: `${sectionCode}-${aid}-${counter}`,
-          ref: refCode,
+          // The areas rewritten with specific procedures get ids of their own, so work saved under an old id is never shown against new wording.
+          id: `${sectionCode}-${aid}-${specific ? "s" : ""}${counter}`,
+          ref: `${aMeta ? aMeta.code : "P"}${counter}`,
           assertionId: aid,
           assertionLabel: aMeta ? aMeta.label : aid,
-          text: txt,
-          active: true,
-          status: "Planned",
-          naReason: "",
-          custom: false,
+          text,
+          ...(paper ? { schedule: paper } : {}),
+          ...(risk && risks[risk] ? { risk: risks[risk] } : {}),
+          ...planned,
         });
         counter += 1;
       });
     });
     return list;
+  }
+
+  /** Every wording the catalogue has given a section in any period, to tell its own text from an auditor's. */
+  function isCatalogueText(text, sec, sectionCode, assertionId) {
+    return PLACEHOLDER_PROCEDURE.test(text) || SUPERSEDED_PROCEDURES.includes(text)
+      || [...UNIVERSAL_LEAD_PROCEDURES, ...FILE_WIDE_LEAD_PROCEDURES].some((p) => p.text === text)
+      || catalogueProcedures(sec, sectionCode, assertionId).some(([known]) => known === text);
+  }
+
+  /**
+   * Bring a section's procedures up to date with the catalogue without losing work.
+   *
+   * New procedures are added as Planned. A procedure that was worked on, reworded, added by the auditor or named in the
+   * risk register stays exactly as it is. The app's own older wording that nobody has touched is marked not applicable,
+   * with the reason, and stays visible. With `addOnly` nothing is replaced, and only assertions with no procedure at all
+   * gain any.
+   */
+  function updateProcedures(section, engagement, { addOnly = false } = {}) {
+    const code = section && section.code;
+    const sec = sectionByAnyRef(code);
+    const current = ((section && section.procedures) || []).filter((p) => p && typeof p === "object");
+    if (!sec) return { procedures: current, added: [], replaced: [] };
+    const covered = new Set(addOnly ? current.map((p) => p.assertionId) : []);
+    const wanted = getProceduresForSection(code, (section.assertions || []).filter((id) => id !== "_lead" && !covered.has(id)), engagement)
+      .filter((p) => !covered.has(p.assertionId));
+    const risks = ((engagement && engagement.planning && engagement.planning.risks) || []).filter((r) => r && [code, sec.code, sec.areaId].includes(r.section));
+    const inRisks = (p) => risks.some((r) => r.procedureRef && (r.procedureRef === p.ref || r.procedureRef === `${code}.${p.ref}`));
+    const untouched = (p) => !p.custom && p.active !== false && ["Planned", "Pending", "Not started", "", undefined].includes(p.status)
+      && !["evidenceRef", "notes", "result", "conclusion", "naReason", "riskId", "alternativeReason"].some((key) => p[key]);
+    const byText = new Map(wanted.map((p) => [p.text, p]));
+    const replaced = [];
+    const kept = current.map((p) => {
+      const match = byText.get(p.text);
+      if (match) return { ...(match.schedule ? { schedule: match.schedule } : {}), ...(match.risk ? { risk: match.risk } : {}), ...p };
+      if (addOnly || !untouched(p) || inRisks(p) || !isCatalogueText(p.text, sec, code, p.assertionId)) return p;
+      replaced.push(p.ref || p.id);
+      return { ...p, active: false, status: "N/A", replaced: true, naReason: "Replaced by the specific procedures for this section." };
+    });
+    const have = new Set(kept.filter((p) => !p.replaced).map((p) => p.text));
+    const refs = new Set(kept.map((p) => p.ref)), ids = new Set(kept.map((p) => p.id));
+    const next = (value, taken) => {
+      if (!taken.has(value)) { taken.add(value); return value; }
+      const [, stem, number] = /^(.*?)(\d+)$/.exec(value) || [null, `${value}-`, "1"];
+      let n = Number(number);
+      while (taken.has(`${stem}${n}`)) n += 1;
+      taken.add(`${stem}${n}`);
+      return `${stem}${n}`;
+    };
+    const added = wanted.filter((p) => !have.has(p.text)).map((p) => ({ ...p, id: next(p.id, ids), ref: next(p.ref, refs) }));
+    return { procedures: [...kept, ...added], added: added.map((p) => p.ref), replaced };
   }
 
   const SENIOR_REVIEW_CHECKLIST = [
@@ -945,6 +1659,7 @@
   ];
 
   const sectionByRef = (ref) => SECTIONS.find((s) => s.code === ref || s.areaId === ref) || null;
+  const sectionByAnyRef = (ref) => sectionByRef(ref) || SECTIONS.find((s) => s.casewareRef === ref || s.internationalRef === ref) || null;
 
   /**
    * Where an account most likely belongs, with the words that say so, or null when its name doesn't settle it.
@@ -985,7 +1700,7 @@
       scopeNote, status: "DRAFT", assertions, sheetLayout: "combined", deliveryMode: "standalone_xlsx",
       workbookName: `${fy} ${meta.code} ${meta.name} - Testing.xlsx`.trim(),
       sampling: { risk: "Moderate", approach: "key_plus_residual", threshold: "", creditsHandling: "Separate pool & reconcile", unit: "Item / Document", clientRequestWorkbook: true },
-      procedures: getProceduresForSection(meta.code, assertions),
+      procedures: getProceduresForSection(meta.code, assertions, options),
       leadSheet: {
         ref: meta.code, areaId: meta.areaId || meta.code, name: meta.name, mode, linkedTo: meta.linkedTo || null, yearEnd,
         accounts: [], classes: [], totalCy: 0, totalPy: 0, fields: {}, schedules: {},
@@ -1132,7 +1847,14 @@
     createAllocationTemplate,
     SENIOR_REVIEW_CHECKLIST,
     createDefaultChecklist,
+    AREA_RISKS,
+    FILE_WIDE_LEAD_PROCEDURES,
+    REVISED_STANDARDS_FROM,
+    periodStart,
+    revisedStandardsApply,
+    standardsForEngagement,
     getProceduresForSection,
+    updateProcedures,
     suggestSectionForAccount,
     findSection,
     createSection,
