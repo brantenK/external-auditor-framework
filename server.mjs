@@ -227,6 +227,8 @@ async function loadAreaBridge() {
 }
 
 /** Catalogue titles and calculator results for a working-paper export. Without the bridge the paper still exports. */
+let paperTurn = Promise.resolve();
+
 async function exportContext(engagement, section, live = false) {
   const bridge = await loadAreaBridge();
   return bridge.__error ? {} : bridge.buildExportContext(engagement, section, live);
@@ -853,10 +855,10 @@ async function route(req, res) {
       if (!section) return fail(res, 422, "ESECTION", "Say which section to open.");
       const changes = body.changes && typeof body.changes === "object" && !Array.isArray(body.changes) ? body.changes : {};
       const context = await exportContext({ ...fullEngagement(model, meta.id), ...(meta.sealed ? {} : changes) }, section, true);
-      const make = () => runEngine(PATHS, ["--error-format", "json", "paper-model", "--folder", meta.folderName, "--section", section], { input: JSON.stringify({ context, changes }) });
-      let result = await make();
-      // A save may have been writing the file at that moment. Read it again once nothing is.
-      if (result.code !== 0) result = await withFileLock(PATHS.writeLockFile, make);
+      // One at a time, so papers being opened never keep a save waiting for its turn.
+      const turn = paperTurn.then(() => runEngine(PATHS, ["--error-format", "json", "paper-model", "--folder", meta.folderName, "--section", section], { input: JSON.stringify({ context, changes }) }));
+      paperTurn = turn.catch(() => {});
+      const result = await turn;
       const paper = result.code === 0 ? parseEngineJson(result.stdout) : null;
       if (!paper) return fail(res, 422, "EPAPER", parseEngineJson(result.stderr)?.message || "The paper could not be opened.");
       return sendJson(res, 200, { ok: true, paper });

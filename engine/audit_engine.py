@@ -8477,7 +8477,8 @@ def main():
     args = p.parse_args()
     try:
         use_root(args.root)
-        with workspace_lock():
+        # A paper opened on screen waits for a long save to finish. Nothing is lost by waiting, and an error would stop the auditor.
+        with workspace_lock(45.0 if args.cmd == "paper-model" else 5.0):
             run(args)
     except (ValueError, KeyError, TypeError, OSError, AttributeError) as error:
         exit_map = {"validation": 2, "sealed": 2, "revision": 3, "locked": 4, "notfound": 5, "role": 6}
