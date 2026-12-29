@@ -853,7 +853,10 @@ async function route(req, res) {
       if (!section) return fail(res, 422, "ESECTION", "Say which section to open.");
       const changes = body.changes && typeof body.changes === "object" && !Array.isArray(body.changes) ? body.changes : {};
       const context = await exportContext({ ...fullEngagement(model, meta.id), ...(meta.sealed ? {} : changes) }, section, true);
-      const result = await runEngine(PATHS, ["--error-format", "json", "paper-model", "--folder", meta.folderName, "--section", section], { input: JSON.stringify({ context, changes }) });
+      const make = () => runEngine(PATHS, ["--error-format", "json", "paper-model", "--folder", meta.folderName, "--section", section], { input: JSON.stringify({ context, changes }) });
+      let result = await make();
+      // A save may have been writing the file at that moment. Read it again once nothing is.
+      if (result.code !== 0) result = await withFileLock(PATHS.writeLockFile, make);
       const paper = result.code === 0 ? parseEngineJson(result.stdout) : null;
       if (!paper) return fail(res, 422, "EPAPER", parseEngineJson(result.stderr)?.message || "The paper could not be opened.");
       return sendJson(res, 200, { ok: true, paper });

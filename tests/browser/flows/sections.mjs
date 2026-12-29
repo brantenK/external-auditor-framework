@@ -19,8 +19,10 @@ export default async function sections() {
       for (const area of areas) {
         await page.click("#wpDetailAreaLib");
         const extra = page.locator(`[data-lib-activate="${area}"]`);
-        await (await extra.count() ? extra : page.locator(`[data-lib-open="${area}"]`)).click();
-        await page.evaluate(() => { if (!document.getElementById("modalBackdrop").classList.contains("hidden")) document.getElementById("mCancel")?.click(); });
+        const dormant = await extra.count() > 0;
+        await (dormant ? extra : page.locator(`[data-lib-open="${area}"]`)).click();
+        if (dormant) { await page.fill("#dormantScopeNote", "Asked for by the group auditor"); await page.click("#btnConfirmActivateTemplate"); }
+        await page.waitForFunction(() => document.getElementById("modalBackdrop").classList.contains("hidden"));
         await page.waitForSelector("#wpDetailAreaLib");
       }
       await saved();

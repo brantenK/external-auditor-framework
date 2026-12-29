@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added (working papers)
+- **A working paper opens as a workbook:** the paper on screen is the workbook it is saved as, with column letters, row numbers, sheet tabs with the same names and order, a formula bar and the paper's own heading on every sheet. Type in a cell, move with the arrow keys, Tab and Enter, copy and paste to and from Excel, fill down, undo, and widen a column. A total shows its formula, and a reference to another sheet opens it. A cell with a pale blue edge can be typed in. Any other cell says where its figure comes from. Lines marked + are for new entries, and the Excel file leaves them out while they are empty.
+- **The forms are still there:** choose Form beside Workbook at the top of a paper. The choice is remembered.
+
+### Changed (working papers)
+- **Checks in words:** every paper says "Agrees to the trial balance" or "Agrees to the invoice" where it used to show a symbol that needed the legend.
+- **Sheet names:** the tabs of an exported paper carry the name of the paper beside its reference. The first column stays in view on wide sheets.
+
 ### Fixed (working papers)
 - **A February year-end:** the paper for expenses could not be exported for a year ending on 28 February in a leap year, and a few checks started the year on 29 February or 2 March. The year now starts on 1 March, and the next year of a February year-end ends on the last day of February.
 - **An invoice that differs from the ledger:** section 5 of the Excel paper could show its amount with VAT beside a ledger amount without. It now shows the amount before VAT, so the variance is the real one. The class schedules also show the invoice's description, the ledger amount including tax and the tax recalculation, as on screen.

@@ -13,7 +13,7 @@ export default async function worked() {
   const app = await startApp();
   const ui = await openBrowser("worked");
   const { page, step, shot } = ui;
-  const { nav, hub, saved, role, start, bringIn, toast, quiet } = screens(ui, app);
+  const { workbook, nav, hub, saved, role, start, bringIn, toast, quiet } = screens(ui, app);
   try {
     await step("start", () => start("Apex Widgets Ltd"));
     await step("figures", () => bringIn(csv("trial-balance.csv"), csv("general-ledger.csv")));
@@ -86,7 +86,7 @@ export default async function worked() {
       const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       if (over > 1) throw new Error(`The page is ${over} pixels wider than the window.`);
     };
-    const paper = async (code, sheet) => { await nav("workpapers"); await page.click(`[data-wp-select="${code}"]`); await page.click(`[data-wp-sheet="${sheet}"]`); await page.waitForSelector(`[data-wp-sheet="${sheet}"][aria-selected="true"]`); };
+    const paper = async (code, sheet) => { await nav("workpapers"); if (await page.locator('[data-paper-view="form"][aria-pressed="false"]').count()) await page.click('[data-paper-view="form"]'); await page.click(`[data-wp-select="${code}"]`); await page.click(`[data-wp-sheet="${sheet}"]`); await page.waitForSelector(`[data-wp-sheet="${sheet}"][aria-selected="true"]`); };
     const places = [
       ["home", () => nav("home")],
       ["lead sheet", () => paper("750", "lead")],
@@ -102,6 +102,7 @@ export default async function worked() {
       ["client records", () => nav("data")],
       ["months", () => hub("monthly")],
       ["settings", () => nav("settings")],
+      ["workbook", async () => { await nav("workpapers"); await workbook("750", "Lead sheet"); }],
     ];
     for (const [name, go] of places) await step(name, async () => { await go(); await page.waitForTimeout(400); await readable(); await fits(); });
     await step("bring in a corrected trial balance", async () => {
