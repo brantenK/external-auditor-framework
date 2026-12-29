@@ -88,6 +88,7 @@ LEGEND_ROWS = (
     ("V^BANK", "Vouched to the bank statement", ""),
     ("V^DOC", "Vouched to another supporting document, named on the line", ""),
     ("O^CONF", "Confirmation obtained from a third party", ""),
+    ("O^REC", "Third-party record observed or obtained", ""),
     ("I^INS", "Inspected the asset, record or document", ""),
     ("A^REV", "Analytical procedure performed", ""),
     ("E^ENQ", "Enquiry made of management or staff", ""),
@@ -103,7 +104,7 @@ LEGEND_ROWS = (
 TICK_WORDS = {
     "B^TB": "Agrees to the trial balance", "B^PYTB": "Agrees to last year's trial balance", "B^GL": "Agrees to the ledger", "B^AFS": "Agrees to the financial statements",
     "V^CINV": "Agrees to the invoice", "V^CN": "Agrees to the credit note", "V^DN": "Agrees to the delivery note", "V^AGR": "Agrees to the contract",
-    "V^BANK": "Agrees to the bank statement", "V^DOC": "Agrees to the document named", "O^CONF": "Confirmed by a third party", "I^INS": "Inspected",
+    "V^BANK": "Agrees to the bank statement", "V^DOC": "Agrees to the document named", "O^CONF": "Confirmed by a third party", "O^REC": "Third-party record obtained", "I^INS": "Inspected",
     "A^REV": "Analysed", "E^ENQ": "Asked management", "P^DONE": "Performed as described", "^": "Added up", "^CC": "Added up both ways", "®": "Tax recalculated", "m": "Below clearly trivial"}
 WORD_LABELS = {"CY tick": "Current year checked", "PY tick": "Prior year checked", "Ledger tick": "Ledger checked", "Doc tick": "Document checked", "Tick": "Kind of check",
                "Above PM": "Above performance materiality"}
