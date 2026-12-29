@@ -1385,6 +1385,32 @@ const eafWpTemplates = (function () {
   }
 
   /** Every item chosen for testing, with its marks and what the auditor still has to ask about. */
+  /** What an invoice comes to for one entry: its amount before tax, or the part of it that belongs to the entry. */
+  function documentShare(doc) {
+    const value = hasRawValue(doc?.portion) ? doc.portion : doc?.excl;
+    return hasRawValue(value) ? wpNum(value) : null;
+  }
+
+  /** Whether the tax on an invoice was treated correctly, and why. */
+  function taxTreatment(item, rate, tax) {
+    const { row, doc, work } = item;
+    const vat = String(work.vatCorrect ?? "").trim();
+    if (!vat) return "Not tested yet";
+    const shown = hasRawValue(doc.vat) ? wpNum(doc.vat) : null;
+    const due = round2(wpNum(doc.excl) * rate);
+    if (EXEMPT_VAT.test(vat)) {
+      if (shown) return `No, the invoice shows ${tax} of ${wpMoney(shown)} although the answer is ${vat.toLowerCase()}`;
+      return /not registered/i.test(vat) ? `Yes, the supplier is not registered for ${tax} and charged none` : `Yes, the supply is ${vat.toLowerCase()}, so no ${tax} is charged`;
+    }
+    if (/^tax shown$/i.test(vat) && shown && rate && hasRawValue(doc.excl)) {
+      if (Math.abs(shown - due) > 0.02) return `No, the invoice shows ${tax} of ${wpMoney(shown)} and ${Math.round(rate * 1000) / 10}% is ${wpMoney(due)}`;
+      const kept = item.gap !== null && Math.abs(item.gap) <= 0.005 && !wpNum(row.vat);
+      return `Yes, the invoice shows ${tax} at ${Math.round(rate * 1000) / 10}%${kept ? ", and the expense was posted without it" : ""}`;
+    }
+    if (/^no tax shown$/i.test(vat)) return `Not settled, the invoice shows no ${tax}${String(work.answer ?? "").trim() ? ". See the answer" : " and the reason is not recorded"}`;
+    return `Not settled: ${vat.toLowerCase()}`;
+  }
+
   function occurrenceItems(block, options = {}) {
     const rate = options.taxRate == null ? 0 : Number(options.taxRate) || 0;
     const verified = (options.verifiedTax || ["Tax shown", "No tax shown"]).map((word) => word.toLowerCase());
@@ -1408,7 +1434,8 @@ const eafWpTemplates = (function () {
       const { row, doc, work, cls } = item;
       const seen = Boolean(said(doc.invoiceNumber) && said(doc.supplier));
       const priced = hasRawValue(doc.excl);
-      const gap = priced ? round2(wpNum(doc.excl) - wpNum(row.excl)) : null;
+      const own = documentShare(doc);
+      const gap = own === null ? null : round2(own - wpNum(row.excl));
       const date = /^\d{4}-\d{2}-\d{2}$/.test(said(doc.date)) ? said(doc.date) : "";
       const answer = (value) => (!said(value) ? null : !/^no\b/i.test(said(value)));
       const vat = said(work.vatCorrect).toLowerCase();
@@ -1473,8 +1500,8 @@ const eafWpTemplates = (function () {
     const period = said(work.period);
     return [
       ["In this financial year", said(row.date), said(doc.date), item.marks.year === null ? blank : item.marks.year ? "Yes" : period ? `No, it belongs to ${period.toLowerCase()}` : "No, the date is outside the year"],
-      [`Amount excluding ${tax}`, money(row.excl), money(doc.excl), item.gap === null ? blank : Math.abs(item.gap) <= 0.005 ? "Agrees" : `Differs, the invoice is ${wpMoney(Math.abs(item.gap))} ${item.gap < 0 ? "less" : "more"}`],
-      [`${tax} treated correctly`, hasRawValue(row.vat) ? money(row.vat) : `The ledger line has no ${tax}`, money(doc.vat), vat || blank],
+      [`Amount excluding ${tax}`, money(row.excl), hasRawValue(doc.portion) ? `${money(doc.portion)} of the ${money(doc.excl)} on the invoice` : money(doc.excl), item.gap === null ? blank : Math.abs(item.gap) <= 0.005 ? "Agrees" : `Differs, the invoice is ${wpMoney(Math.abs(item.gap))} ${item.gap < 0 ? "less" : "more"}`],
+      [`${tax} treated correctly`, hasRawValue(row.vat) ? money(row.vat) : `The ledger line has no ${tax}`, money(doc.vat), none ? blank : taxTreatment(item, rate, tax)],
       [`Recalculate ${tax}`, rate && hasRawValue(doc.excl) ? `${percent} of ${money(doc.excl)} is ${wpMoney(due)}` : "", money(doc.vat),
         EXEMPT_VAT.test(vat) ? `Does not apply, ${vat.toLowerCase()}` : !rate || !priced ? blank : Math.abs(wpNum(doc.vat) - due) <= 0.02 ? "Agrees" : `Differs by ${wpMoney(Math.abs(wpNum(doc.vat) - due))}`],
       ["Invoice casts", priced ? `${money(doc.excl)} plus ${money(doc.vat)} is ${wpMoney(total)}` : "", money(doc.incl), said(work.casts) || blank],
@@ -2501,7 +2528,7 @@ const eafWpTemplates = (function () {
     summarizeCutoffRows,
     renderTurnoverReconItems,
     summarizeTurnoverRecon,
-    OCCURRENCE_RESULTS, occurrenceTests, occurrenceYear,
+    OCCURRENCE_RESULTS, occurrenceTests, documentShare, occurrenceYear,
     occurrenceItems,
     bindSequenceRows,
     bindCutoffRows,

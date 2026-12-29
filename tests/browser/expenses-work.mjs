@@ -46,8 +46,8 @@ export const DOCUMENTS = [
 ];
 
 const vat = (amount) => Math.round(amount * 15) / 100;
-const paid = (date, invoiceNumber, supplier, description, excl, evidenceRef, work) => ({
-  doc: { date, invoiceNumber, supplier, description, excl, vat: vat(excl), evidenceRef },
+const paid = (date, invoiceNumber, supplier, description, excl, evidenceRef, { portion, ...work }) => ({
+  doc: { date, invoiceNumber, supplier, description, excl, vat: vat(excl), evidenceRef, ...(portion ? { portion } : {}) },
   work: { period: "This year", companyName: "Yes", vatCorrect: "Tax shown", casts: "Totals agree", capital: "No", classification: "Yes", ...work },
 });
 
@@ -66,8 +66,8 @@ export function invoiceFor(reference) {
     reason: "A provision, so there is no invoice. The attorney's letter says a payout to a former distributor is probable, between 8,000 and 12,000." };
   if (kind === "RNT") return paid(day("01"), `KIP-25${month}`, "Kopanong Industrial Park (Pty) Ltd", "Rent, rates and metered utilities, Unit 4", 11400, "Rent and utility invoices 2025",
     { received: "Lease, and the month's meter reading signed on site", approvedBy: "T. Naidoo, operations manager" });
-  if (kind === "INS") return paid("2025-01-06", "HCI-2218", "Halden Commercial Insurers Ltd", "One twelfth of the yearly premium of 37,200", 3100, "Insurance policy and premium invoice",
-    { received: "Policy schedule, cover 1 January to 31 December 2025", approvedBy: "L. Pillay, finance director",
+  if (kind === "INS") return paid("2025-01-06", "HCI-2218", "Halden Commercial Insurers Ltd", "Premium for the year, January to December 2025", 37200, "Insurance policy and premium invoice",
+    { received: "Policy schedule, cover 1 January to 31 December 2025", approvedBy: "L. Pillay, finance director", portion: 3100,
       answer: "One invoice for the year, spread over twelve months. Recalculated: 37,200 divided by 12 is 3,100." });
   if (kind === "IT") return paid(day("14"), `CCH-${month}25`, "Cedar Cloud Hosting (Pty) Ltd", "ERP hosting and licences for the month", 4150, "IT hosting invoices 2025",
     { received: "Hosting report and the user list for the month", approvedBy: "R. Adams, IT manager" });

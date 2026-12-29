@@ -258,11 +258,11 @@ def _resolve_testing_rows(eng: dict, aliases: set[str], section: dict) -> list[d
         number = doc.get("docNumber") or doc.get("invoiceNumber")
         refs = (number, evidence_ref or doc.get("ref") or doc.get("docRef"))
         ledger_amount = to_float(sample.get("amount"), None)
-        figures = [value for value in (to_float(doc.get(key), None) for key in ("excl", "incl", "amount")) if value is not None]
+        figures = [value for value in (to_float(doc.get(key), None) for key in ("portion", "excl", "incl", "amount")) if value is not None]
         # The figure on the same footing as the ledger: the one that agrees, or else the amount before tax that the schedule compares.
         doc_amount = next((value for value in figures if ledger_amount is not None and abs(value - ledger_amount) <= 0.005), None)
         if doc_amount is None and figures:
-            before_tax = to_float((voucher.get("doc") or {}).get("excl"), None)
+            before_tax = next((value for value in (to_float((voucher.get("doc") or {}).get(key), None) for key in ("portion", "excl")) if value is not None), None)
             doc_amount = before_tax if before_tax is not None else min(figures, key=lambda value: abs(value - ledger_amount)) if ledger_amount is not None else figures[-1]
         result = capture.get("result", sample.get("result"))
         notes = capture.get("notes") or capture.get("alternativeReason") or "" if captured else work.get("notes", "")

@@ -143,7 +143,7 @@ export default async function expenses() {
       await quiet(); await tall("what was tested on each item", 9000);
       await page.setViewportSize({ width: 1700, height: 2900 });
       await page.waitForTimeout(300);
-      for (const [part, column] of [["ledger and invoice", 1], ["work done", 16], ["more work done", 22]]) {
+      for (const [part, column] of [["ledger and invoice", 1], ["invoice amounts", 10], ["work done", 16], ["more work done", 22]]) {
         await page.evaluate((at) => {
           const box = document.querySelector(".occ-wrap"), first = box.querySelector(".occ-first");
           const cell = box.querySelector(`thead tr:last-child th:nth-child(${at + 1})`);

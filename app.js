@@ -7095,6 +7095,11 @@ let groupActorName = '';
     });
   }
 
+  // The part of an invoice that belongs to the entry, when one invoice covers several.
+  function docShare(doc) {
+    return wpNum(doc && doc.portion !== "" && doc.portion != null ? doc.portion : (doc || {}).excl);
+  }
+
   function wpClassTotals(block, cls) {
     const accounts = cls.accountCodes ? wpAccountList(block, cls.accountCodes) : [];
     const cy = accounts.reduce((s, a) => s + wpNum(a.cy), 0);
@@ -7106,7 +7111,7 @@ let groupActorName = '';
     rows.forEach((row) => {
       ledger += wpNum(row.excl);
       if (wpRowVerified(row)) {
-        verified += wpNum((row.doc || {}).excl);
+        verified += docShare(row.doc);
         documents += 1;
       }
     });
@@ -7132,7 +7137,7 @@ let groupActorName = '';
       (cls.rows || []).forEach((row) => {
         lines += 1;
         if (wpRowVerified(row)) {
-          verified += wpNum((row.doc || {}).excl);
+          verified += docShare(row.doc);
           documents += 1;
         }
       });
@@ -8402,7 +8407,7 @@ let groupActorName = '';
     const testsOf = (item) => wpTemplatesLib().occurrenceTests(item, { taxRate: taxRateFor(eng) / 100, taxLabel: tax, company: eng.clientName });
     const resultWords = new Map(wpTemplatesLib().OCCURRENCE_RESULTS);
     const numbered = classes.flatMap((cls) => items.filter((item) => item.cls === cls)).map((item, at) => ({ ...item, number: at + 1 }));
-    const columns = 27;
+    const columns = 28;
     const body = classes.map((cls) => {
       const own = numbered.filter((item) => item.cls === cls);
       if (!own.length) return "";
@@ -8420,11 +8425,11 @@ let groupActorName = '';
           return `<tr class="occ-item" data-occ-row="${id}">
             <th scope="row" class="occ-first"><strong>${number}</strong> <span class="occ-ref">${esc(row.glRef)}</span></th>
             <td>${esc(row.date)}</td><td>${esc(row.description)}</td><td>${esc(row.allocation)}</td><td class="num">${wpMoney(row.excl)}</td><td class="num">${wpMoney(row.vat)}</td><td class="num">${wpMoney(row.incl)}</td>
-            ${cell("doc", "date", doc.date, "Invoice date", `type="date"`)}
+            ${cell("doc", "date", doc.date, "Invoice date, as year-month-day", `placeholder="${item.result === "none" ? "No invoice" : "2025-03-01"}"`)}
             ${prose("doc", "invoiceNumber", doc.invoiceNumber, "Invoice number", item.result === "none" ? "No invoice" : "not held")}
             ${prose("doc", "supplier", doc.supplier, "Supplier", item.result === "none" ? "No invoice" : "not held")}
             ${prose("doc", "description", doc.description, "What the invoice is for", item.result === "none" ? "No invoice" : "not held")}
-            ${cell("doc", "excl", doc.excl, `Invoice amount excluding ${tax}`, "num")}${cell("doc", "vat", doc.vat, `${tax} on the invoice`, "num")}${cell("doc", "incl", doc.incl, `Invoice amount including ${tax}`, "num")}
+            ${cell("doc", "excl", doc.excl, `Invoice amount excluding ${tax}`, "num")}${cell("doc", "vat", doc.vat, `${tax} on the invoice`, "num")}${cell("doc", "incl", doc.incl, `Invoice amount including ${tax}`, "num")}${cell("doc", "portion", doc.portion, `The part of the invoice for this entry, excluding ${tax}`, `num placeholder="${doc.excl === "" || doc.excl == null ? "" : "All of it"}"`)}
             <td class="num ${item.difference ? "wp750-differs" : ""}">${item.difference === null ? "" : wpMoney(item.difference)}</td>
             ${cell("work", "vatCorrect", work.vatCorrect, `${tax} treated correctly`, `list="occVat" placeholder="${waiting}"`)}
             <td>${esc(said[`Recalculate ${tax}`])}${/^(Agrees|Differs)/.test(said[`Recalculate ${tax}`] || "") ? `<small>${esc(testsOf(item)[3].file)}</small>` : ""}</td>
@@ -8447,7 +8452,7 @@ let groupActorName = '';
     }).join("");
     const itemBlocks = numbered.map((item) => `<details class="occ-tests" ${openOccurrenceItems ? "open" : ""}><summary><strong>${item.number}. ${esc(item.row.glRef || item.row.description)}</strong>, ${wpMoney(item.row.excl)}. ${esc(resultWords.get(item.result))}${item.exception ? ` (${esc(item.exception)})` : ""}</summary>
       <table class="file-table"><thead><tr><th>Test</th><th>What the ledger or the file says</th><th>${item.result === "none" ? "What was seen instead of an invoice" : `What the document says${item.doc.supplier ? `: ${esc(item.doc.supplier)}, ${esc(item.doc.invoiceNumber)}` : ""}`}</th><th>Result</th></tr></thead>
-      <tbody>${testsOf(item).map((test) => `<tr><th scope="row">${esc(test.test)}</th><td>${esc(test.file)}</td><td>${esc(test.document)}</td><td class="${/^(No, (?!it is an expense)|Differs)/.test(test.result) ? "occ-query" : ""}">${esc(test.result)}</td></tr>`).join("")}
+      <tbody>${testsOf(item).map((test) => `<tr><th scope="row">${esc(test.test)}</th><td>${esc(test.file)}</td><td>${esc(test.document)}</td><td class="${/^(No, (?!it is an expense)|Differs|Not settled)/.test(test.result) ? "occ-query" : ""}">${esc(test.result)}</td></tr>`).join("")}
         <tr><th scope="row">Evidence</th><td colspan="3">${esc(item.doc.evidenceRef || "Not recorded")}</td></tr>
         ${item.queries.length || item.answer ? `<tr><th scope="row">${item.queries.length ? "Asked and answered" : "Note"}</th><td colspan="3">${esc(item.queries.join(" "))} ${esc(item.answer)}</td></tr>` : ""}</tbody></table></details>`).join("");
     const untested = classes.filter((cls) => !items.some((item) => item.cls === cls) && Math.abs(wpClassTotals(block, cls).cy) > 0.005);
@@ -8465,14 +8470,14 @@ let groupActorName = '';
         </tbody></table>
         <p><strong>How the items were chosen.</strong> ${selection.length ? selection.map(esc).join(" ") : "No sample is saved for this section."}</p>
         ${items.length ? `<div class="wp750-threewrap occ-wrap" role="region" aria-label="Items tested: general ledger, supporting document and work done" tabindex="0"><table class="wp750-table wp750-3t occ-table">
-          <thead><tr class="wp750-caption-row"><th colspan="7"><span>1. General ledger</span></th><th colspan="7" class="wp750-sep">2. Supporting document</th><th></th><th colspan="6" class="wp750-sep">3. Work done</th><th colspan="6" class="wp750-sep">4. More work done</th></tr>
+          <thead><tr class="wp750-caption-row"><th colspan="7"><span>1. General ledger</span></th><th colspan="8" class="wp750-sep">2. Supporting document</th><th></th><th colspan="6" class="wp750-sep">3. Work done</th><th colspan="6" class="wp750-sep">4. More work done</th></tr>
             <tr><th class="occ-first">Item and GL reference</th><th>Date</th><th>Description</th><th>Allocation</th><th class="num">Excl ${esc(tax)}</th><th class="num">${esc(tax)}</th><th class="num">Incl ${esc(tax)}</th>
-              <th class="wp750-sep">Date</th><th>Invoice number</th><th>Supplier</th><th>Description</th><th class="num">Excl ${esc(tax)}</th><th class="num">${esc(tax)}</th><th class="num">Incl ${esc(tax)}</th><th class="num">Difference excl ${esc(tax)}</th>
+              <th class="wp750-sep">Date</th><th>Invoice number</th><th>Supplier</th><th>Description</th><th class="num">Excl ${esc(tax)}</th><th class="num">${esc(tax)}</th><th class="num">Incl ${esc(tax)}</th><th class="num">Part for this entry, excl ${esc(tax)}</th><th class="num">Difference excl ${esc(tax)}</th>
               <th class="wp750-sep">${esc(tax)} treated correctly</th><th>Recalculate ${esc(tax)}</th><th>Invoice casts</th><th>Capital in nature</th><th>In name of company</th><th>Classification correct</th>
               <th class="wp750-sep">In this financial year</th><th>Goods or services received</th><th>Approved by the client</th><th>Evidence</th><th>Result</th><th>Notes</th></tr></thead>
           <tbody>${body}</tbody>
           <tfoot><tr class="wp750-total"><th class="occ-first">${items.length} item${items.length === 1 ? "" : "s"}</th><td colspan="3"></td><td class="num">${wpMoney(chosen)}</td><td class="num"></td><td class="num"></td><td colspan="4" class="wp750-sep"></td>
-            ${["excl", "vat", "incl"].map((key) => `<td class="num">${wpMoney(items.reduce((sum, item) => sum + wpNum(item.doc[key]), 0))}</td>`).join("")}<td class="num">${wpMoney(items.reduce((sum, item) => sum + (item.difference || 0), 0))}</td><td colspan="6" class="wp750-sep"></td><td colspan="6" class="wp750-sep"></td></tr></tfoot>
+            ${["excl", "vat", "incl"].map((key) => `<td class="num">${wpMoney(items.reduce((sum, item) => sum + wpNum(item.doc[key]), 0))}</td>`).join("")}<td class="num">${wpMoney(items.reduce((sum, item) => sum + docShare(item.doc), 0))}</td><td class="num">${wpMoney(items.reduce((sum, item) => sum + (item.difference || 0), 0))}</td><td colspan="6" class="wp750-sep"></td><td colspan="6" class="wp750-sep"></td></tr></tfoot>
         </table></div>
         <div class="occ-tests-head"><h3 class="card-title">What was tested on each item</h3><button type="button" class="btn btn-sm" data-occ-all>${openOccurrenceItems ? "Close all" : "Open all"}</button></div>
         ${itemBlocks}` : `<p class="wp750-empty">No items are chosen for this section yet. Choose a sample from the ledger under Data, and each entry is listed here beside its invoice. <button type="button" class="btn btn-sm" data-occ-sample>Go to samples</button></p>`}
@@ -8630,7 +8635,7 @@ let groupActorName = '';
           <div><span>Class balance as at ${esc(ye)}</span><strong>${esc(currencySymbolFor(eng))} ${wpMoney(t.cy)}</strong></div>
           <div><span>Table 1 &mdash; general ledger lines held</span><strong>${rows.length ? currencySymbolFor(eng) + " " + wpMoney(t.ledger) : "&ndash;"}</strong></div>
           <div><span>Difference, ledger against the class balance</span><strong class="${rows.length && Math.abs(t.ledger - t.cy) > 0.5 ? "wp750-differs" : ""}">${rows.length ? currencySymbolFor(eng) + " " + wpMoney(t.ledger - t.cy) : "ledger not loaded"}</strong></div>
-          <div><span>Difference, ledger against documents</span><strong>${rows.length ? currencySymbolFor(eng) + " " + wpMoney(t.ledger - rows.reduce((s, r) => s + (r.doc ? wpNum(r.doc.excl) : 0), 0)) : "&ndash;"}</strong></div>
+          <div><span>Difference, ledger against documents</span><strong>${rows.length ? currencySymbolFor(eng) + " " + wpMoney(t.ledger - rows.reduce((s, r) => s + docShare(r.doc), 0)) : "&ndash;"}</strong></div>
         </div>
 
         <div class="wp750-notes">
@@ -9600,7 +9605,7 @@ let groupActorName = '';
     const item = occurrenceItemsFor(eng, block).find((one) => one.row === row);
     if (!item) return;
     const entry = occurrenceEntry(block, row);
-    entry.doc = { ...entry.doc, amount: row.doc?.excl ?? entry.doc?.amount ?? "", evidenceRef: row.doc?.evidenceRef || entry.doc?.evidenceRef || "" };
+    entry.doc = { ...entry.doc, amount: wpTemplatesLib().documentShare(row.doc) ?? entry.doc?.amount ?? "", evidenceRef: row.doc?.evidenceRef || entry.doc?.evidenceRef || "" };
     entry.evidenceRef = row.doc?.evidenceRef || entry.evidenceRef || "";
     if (["", "Verified"].includes(entry.result || "")) entry.result = item.proven && entry.evidenceRef ? "Verified" : item.open || item.gap ? "" : entry.result || "";
   }
@@ -9648,11 +9653,21 @@ let groupActorName = '';
         const found = wpFindRow(block, input.getAttribute("data-wp-row"));
         if (!found) return;
         const field = input.getAttribute("data-wp-doc");
-        const value = input.value.trim();
+        let value = input.value.trim();
+        if (field === "date") {
+          const parts = /^(\d{4})[-/. ](\d{1,2})[-/. ](\d{1,2})$/.exec(value);
+          if (parts) value = `${parts[1]}-${parts[2].padStart(2, "0")}-${parts[3].padStart(2, "0")}`;
+          else if (/^\d{1,2}[-/. ]\d{1,2}[-/. ]\d{2,4}$/.test(value)) {  // 03/01/2025 is March to some and January to others.
+            input.value = found.row.doc?.date || "";
+            toast("Type the date with the year first, for example 2025-03-01.");
+            input.focus();
+            return;
+          }
+        }
         commit(() => {
           const row = found.row;
           if (!row.doc) row.doc = { date: "", invoiceNumber: "", supplier: "", description: "", excl: "", vat: "", incl: "" };
-          row.doc[field] = ["excl", "vat", "incl"].includes(field) ? (value === "" ? "" : wpNum(value)) : value;
+          row.doc[field] = ["excl", "vat", "incl", "portion"].includes(field) ? (value === "" ? "" : wpNum(value)) : value;
           if (["excl", "vat"].includes(field) && row.doc.excl !== "" && row.doc.vat !== "") {
             row.doc.incl = Math.round((wpNum(row.doc.excl) + wpNum(row.doc.vat)) * 100) / 100;
           }

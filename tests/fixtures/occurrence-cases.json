@@ -193,6 +193,32 @@
       "glRef": "REP-07",
       "description": "Not chosen",
       "excl": 3750
+     },
+     {
+      "id": "r9",
+      "sampleId": "S-9",
+      "origin": "sample",
+      "date": "2025-01-31",
+      "glRef": "INS-01",
+      "description": "January premium",
+      "excl": 3100,
+      "doc": {
+       "date": "2025-01-06",
+       "invoiceNumber": "HCI-1",
+       "supplier": "Halden",
+       "description": "Premium for the year",
+       "excl": 37200,
+       "vat": 5580,
+       "incl": 42780,
+       "portion": 3100
+      },
+      "work": {
+       "companyName": "Yes",
+       "received": "Policy",
+       "approvedBy": "L. Pillay",
+       "vatCorrect": "Tax shown",
+       "casts": "Totals agree"
+      }
      }
     ]
    },
@@ -216,14 +242,14 @@
     "approved": true,
     "tax": true
    },
-   "gap": 0,
+   "gap": 0.0,
    "open": true,
    "proven": false,
    "queries": [
     "Kopanong Park is also the supplier for Repairs. Check that it sells both.",
     "The same invoice supports another item."
    ],
-   "difference": 0,
+   "difference": 0.0,
    "result": "query",
    "tests": [
     [
@@ -242,7 +268,7 @@
      "VAT treated correctly",
      "The ledger line has no VAT",
      "1,710.00",
-     "Tax shown"
+     "Yes, the invoice shows VAT at 15%, and the expense was posted without it"
     ],
     [
      "Recalculate VAT",
@@ -299,7 +325,7 @@
     "approved": false,
     "tax": true
    },
-   "gap": 0,
+   "gap": 0.0,
    "open": true,
    "proven": false,
    "queries": [
@@ -310,7 +336,7 @@
     "Nothing shows that the goods or services were received.",
     "The client did not approve the invoice."
    ],
-   "difference": 0,
+   "difference": 0.0,
    "result": "query",
    "tests": [
     [
@@ -329,7 +355,7 @@
      "VAT treated correctly",
      "The ledger line has no VAT",
      "0.00",
-     "No tax shown"
+     "Not settled, the invoice shows no VAT and the reason is not recorded"
     ],
     [
      "Recalculate VAT",
@@ -386,7 +412,7 @@
     "approved": null,
     "tax": true
    },
-   "gap": 0,
+   "gap": 0.0,
    "open": true,
    "proven": false,
    "queries": [
@@ -396,7 +422,7 @@
     "This may be an asset, not an expense.",
     "Classification: Should be equipment."
    ],
-   "difference": 0,
+   "difference": 0.0,
    "result": "query",
    "tests": [
     [
@@ -415,7 +441,7 @@
      "VAT treated correctly",
      "The ledger line has no VAT",
      "500.00",
-     "Supplier not registered"
+     "No, the invoice shows VAT of 500.00 although the answer is supplier not registered"
     ],
     [
      "Recalculate VAT",
@@ -472,13 +498,13 @@
     "approved": null,
     "tax": null
    },
-   "gap": -300,
+   "gap": -300.0,
    "open": false,
    "proven": false,
    "queries": [
     "The invoice is 300.00 less than the ledger."
    ],
-   "difference": -300,
+   "difference": -300.0,
    "result": "amount",
    "tests": [
     [
@@ -560,7 +586,7 @@
    "queries": [
     "There is no invoice, so something else has to support the entry."
    ],
-   "difference": -1000,
+   "difference": -1000.0,
    "result": "none",
    "tests": [
     [
@@ -636,13 +662,13 @@
     "approved": null,
     "tax": true
    },
-   "gap": 0,
+   "gap": 0.0,
    "open": true,
    "proven": false,
    "queries": [
     "The invoice is dated 54 days from the ledger entry."
    ],
-   "difference": 0,
+   "difference": 0.0,
    "result": "query",
    "tests": [
     [
@@ -661,7 +687,7 @@
      "VAT treated correctly",
      "The ledger line has no VAT",
      "0.00",
-     "Supplier not registered"
+     "Yes, the supplier is not registered for VAT and charged none"
     ],
     [
      "Recalculate VAT",
@@ -718,13 +744,13 @@
     "approved": true,
     "tax": true
    },
-   "gap": 0,
+   "gap": 0.0,
    "open": false,
    "proven": false,
    "queries": [
     "The expense belongs to last year."
    ],
-   "difference": 0,
+   "difference": 0.0,
    "result": "period",
    "tests": [
     [
@@ -743,7 +769,7 @@
      "VAT treated correctly",
      "The ledger line has no VAT",
      "4,200.00",
-     "Tax shown"
+     "Yes, the invoice shows VAT at 15%, and the expense was posted without it"
     ],
     [
      "Recalculate VAT",
@@ -779,6 +805,86 @@
      "Goods or services received",
      "",
      "Timesheets",
+     "Yes"
+    ],
+    [
+     "Approved by the client",
+     "",
+     "L. Pillay",
+     "Yes"
+    ]
+   ]
+  },
+  {
+   "id": "r9",
+   "marks": {
+    "invoice": true,
+    "amount": true,
+    "year": true,
+    "company": true,
+    "received": true,
+    "approved": true,
+    "tax": true
+   },
+   "gap": 0.0,
+   "open": false,
+   "proven": true,
+   "queries": [],
+   "difference": 0.0,
+   "result": "ok",
+   "tests": [
+    [
+     "In this financial year",
+     "2025-01-31",
+     "2025-01-06",
+     "Yes"
+    ],
+    [
+     "Amount excluding VAT",
+     "3,100.00",
+     "3,100.00 of the 37,200.00 on the invoice",
+     "Agrees"
+    ],
+    [
+     "VAT treated correctly",
+     "The ledger line has no VAT",
+     "5,580.00",
+     "Yes, the invoice shows VAT at 15%, and the expense was posted without it"
+    ],
+    [
+     "Recalculate VAT",
+     "15% of 37,200.00 is 5,580.00",
+     "5,580.00",
+     "Agrees"
+    ],
+    [
+     "Invoice casts",
+     "37,200.00 plus 5,580.00 is 42,780.00",
+     "42,780.00",
+     "Totals agree"
+    ],
+    [
+     "Capital in nature",
+     "January premium",
+     "Premium for the year",
+     "Not tested yet"
+    ],
+    [
+     "In name of company",
+     "Synthetic Tools Ltd",
+     "",
+     "Yes, the invoice names the client"
+    ],
+    [
+     "Classification correct",
+     "Repairs",
+     "Premium for the year",
+     "Not tested yet"
+    ],
+    [
+     "Goods or services received",
+     "",
+     "Policy",
      "Yes"
     ],
     [
