@@ -2065,14 +2065,17 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
     }
 
     case "export_and_verify_workbook": {
-      const { meta } = safeEngagement(paths, args.engagementId);
+      const { model, meta } = safeEngagement(paths, args.engagementId);
       engagementId = meta.id;
       const kind = String(args.kind);
       let engArgs = [];
+      let input = null;
       if (kind === "wp-xlsx") {
         if (!args.section) throw new Error("section is required for wp-xlsx export.");
-        engArgs = ["export-wp", "--folder", meta.folderName, "--section", String(args.section)];
+        engArgs = ["export-wp", "--folder", meta.folderName, "--section", String(args.section), "--context", "-"];
         if (args.templateMode) engArgs.push("--template");
+        const bridge = await loadAreaBridge();
+        input = JSON.stringify(bridge.__error ? {} : bridge.buildExportContext(fullEngagement(model, meta.id), args.section));
       } else if (kind === "allocation-xlsx") {
         engArgs = ["export-allocation", "--folder", meta.folderName];
       } else if (kind === "closeout-pack") {
@@ -2086,7 +2089,7 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
       } else {
         throw new Error(`Unsupported export kind "${kind}".`);
       }
-      const res = await runEngine(paths, ["--error-format", "json", ...engArgs]);
+      const res = await runEngine(paths, ["--error-format", "json", ...engArgs], { input });
       if (res.code !== 0) throw new Error(String(res.stderr || res.stdout || `${kind} failed`).trim().split(/\r?\n/)[0]);
       if (kind !== "verify-archive") await syncAll(paths);
       payload = parseEngineJson(res.stdout) || {};

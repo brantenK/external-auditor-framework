@@ -219,6 +219,12 @@ async function loadAreaBridge() {
   }
 }
 
+/** Catalogue titles and calculator results for a working-paper export. Without the bridge the paper still exports. */
+async function exportContext(engagement, section) {
+  const bridge = await loadAreaBridge();
+  return bridge.__error ? {} : bridge.buildExportContext(engagement, section);
+}
+
 // ---------------------------------------------------------------- helpers
 
 function sendJson(res, status, payload, extraHeaders = {}) {
@@ -750,7 +756,12 @@ async function route(req, res) {
       }
     }
 
-    const input = inputObj ? JSON.stringify(inputObj) : null;
+    let input = inputObj ? JSON.stringify(inputObj) : null;
+    const sectionAt = args.indexOf("--section");
+    if (op === "export-wp" && meta && sectionAt >= 0) {
+      if (!args.includes("--context")) args.push("--context", "-");
+      input = JSON.stringify(await exportContext(fullEngagement(model, meta.id), args[sectionAt + 1]));
+    }
     const result = await runEngine(PATHS, ["--error-format", "json", op, ...args], { input });
     const parsed = parseEngineJson(result.stdout);
     if (result.code === 0) {
@@ -1236,10 +1247,10 @@ async function route(req, res) {
           if (locks.length) return fail(res, 423, "ELOCK", `Close the open workbook and retry. Locked: ${locks.join(", ")}`, { locks });
           if (meta.sealed) return fail(res, 423, "ELOCK", "The engagement is sealed. Record an unseal before changing it.");
         }
-        const args = ["export-wp", "--folder", meta.folderName, "--section", section];
+        const args = ["export-wp", "--folder", meta.folderName, "--section", section, "--context", "-"];
         if (body.out) args.push("--out", String(body.out));
         if (body.templateMode === true || body.template === true) args.push("--template");
-        const result = await runEngine(PATHS, args);
+        const result = await runEngine(PATHS, args, { input: JSON.stringify(await exportContext(fullEngagement(readLive(PATHS.liveFile), meta.id), section)) });
         if (result.code !== 0) return fail(res, 422, "EEXPORT", String(result.stderr || "Export failed.").trim());
         return sendJson(res, 200, { ok: true, kind, result: parseEngineJson(result.stdout) });
       }

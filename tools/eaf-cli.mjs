@@ -1923,7 +1923,7 @@ function verbFile(ctx) {
   throw new CliError(EXIT.usage, "Usage: eaf file put|get|list");
 }
 
-function verbExport(ctx) {
+async function verbExport(ctx) {
   const what = text(ctx.positional[1]);
   const allowedFlags = what === "wp-xlsx" ? ["section", "out", "template"] : (what === "client-request" ? ["out"] : []);
   assertKnownFlags(ctx.flags, allowedFlags, `export ${what}`);
@@ -1941,10 +1941,12 @@ function verbExport(ctx) {
     return { ok: true, ...result.data, lines: [`Wrote ${result.data.path}`] };
   }
   if (what === "wp-xlsx") {
-    const args = ["export-wp", "--folder", entry.folder, "--section", requiredFlag(ctx.flags, "section")];
+    const args = ["export-wp", "--folder", entry.folder, "--section", requiredFlag(ctx.flags, "section"), "--context", "-"];
     if (stringFlag(ctx.flags, "out")) args.push("--out", resolve(stringFlag(ctx.flags, "out")));
     if (boolFlag(ctx.flags, "template")) args.push("--template");
-    const result = runEngine(ctx.root, args);
+    const bridge = await loadAreaBridge();
+    const input = bridge.buildExportContext(readEngagement(ctx, entry), requiredFlag(ctx.flags, "section"));
+    const result = runEngine(ctx.root, args, { input });
     if (!result.ok) throw engineFailure(result);
     return { ok: true, ...result.data, lines: [`Wrote ${result.data.path}`] };
   }

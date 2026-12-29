@@ -401,6 +401,82 @@ export function evaluateAreaSchedule(planKeyOrRef, payloadOrSchedRef, contextOrP
   };
 }
 
+const hasContent = (value) => (value && typeof value === "object"
+  ? Object.values(value).some(hasContent)
+  : value !== null && value !== undefined && String(value).trim() !== "");
+
+/** The saved copy the exporter prints: the lead sheet's, unless the section's was saved later. */
+function savedSchedules(section) {
+  const chosen = {};
+  for (const holder of [section?.leadSheet, section]) {
+    for (const [ref, schedule] of Object.entries(holder?.schedules || {})) {
+      if (!schedule || typeof schedule !== "object") continue;
+      const current = chosen[ref];
+      if (!current || String(schedule.updatedAt || "") > String(current.updatedAt || "")) chosen[ref] = schedule;
+    }
+  }
+  return chosen;
+}
+
+/**
+ * What the working-paper exporter needs from the catalogue for one section: titles and references for
+ * its schedules, what each one asks for, and the calculator result worked out from the figures on file now.
+ */
+export function buildExportContext(engagement, sectionCode) {
+  const eng = engagement && typeof engagement === "object" ? engagement : {};
+  const wanted = norm(sectionCode);
+  const sections = Array.isArray(eng.sections) ? eng.sections : [];
+  const section = sections.find((s) => norm(s?.code) === wanted)
+    || sections.find((s) => [s?.areaId, s?.casewareRef, s?.internationalRef].some((v) => v && norm(v) === wanted))
+    || null;
+  const area = findCanonicalArea(section?.areaId) || findCanonicalArea(section?.code || sectionCode);
+  const lead = findLeadSheet(section?.code || sectionCode);
+  const source = lead || area;
+
+  const schedules = {};
+  for (const [key, schedule] of Object.entries(savedSchedules(section))) {
+    const schema = getScheduleSchema(key) || getScheduleSchema(schedule.planKey) || getScheduleSchema(schedule.ref);
+    if (!schema) continue;
+    let result = null;
+    if (hasContent(schedule.rows) || hasContent(schedule.fields) || hasContent(schedule.testingRows) || schedule.calculatorResult) {
+      try {
+        const fresh = evaluateAreaSchedule(schema.ref, schedule, {
+          engagement: eng, materiality: eng.materiality, currencySymbol: eng.currencySymbol || "$",
+        });
+        const { status, blockers, warnings, alerts, variances, metrics } = fresh;
+        result = { status, blockers, warnings, alerts, variances, metrics };
+      } catch (err) {
+        result = { status: "Not calculated", blockers: [String((err && err.message) || err)] };
+      }
+    }
+    schedules[key] = {
+      ref: schema.casewareRef, internationalRef: schema.internationalRef, title: schema.title, prompt: schema.prompt,
+      isaRefs: schema.isaRefs, requiredDocuments: schema.requiredDocuments, fields: schema.fields, result,
+    };
+  }
+
+  const assertionLabels = {};
+  for (const list of Object.values(catalog.ASSERTIONS_BY_TYPE || {})) {
+    for (const item of list) if (!assertionLabels[item.id]) assertionLabels[item.id] = item.label;
+  }
+  const vouching = catalog.SUBSTANTIVE_VOUCHING_SCHEDULE || {};
+  const ownRate = eng.indirectTaxRate === null || eng.indirectTaxRate === undefined || eng.indirectTaxRate === ""
+    ? NaN : Number(eng.indirectTaxRate);
+  return JSON.parse(JSON.stringify({
+    title: source?.title || source?.name || "",
+    internationalRef: source?.internationalRef || "",
+    isaRefs: source?.isaRefs || [],
+    aliases: [section?.code, section?.areaId, ...[area, lead].filter(Boolean)
+      .flatMap((item) => [item.areaId, item.key, item.casewareRef, item.internationalRef])].filter(Boolean),
+    schedules,
+    catalogueRefs: area && !lead ? (area.schedules || []).map((s) => s.casewareRef || s.ref) : [],
+    workingPapers: lead ? lead.workingPapers : [],
+    assertionLabels,
+    taxRate: Number.isFinite(ownRate) ? ownRate / 100 : vouching.taxRate,
+    verifiedTax: vouching.verifiedTax,
+  }));
+}
+
 export function getReferenceSchemes() {
   return JSON.parse(JSON.stringify(catalog.REFERENCE_SCHEMES));
 }

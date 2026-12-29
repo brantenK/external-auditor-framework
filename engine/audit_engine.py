@@ -390,7 +390,8 @@ def append_history(eng_dir: Path, entry: dict) -> dict:
         "notes": entry.get("notes", ""),
     }
     for key in ("review", "appUpdate", "importedHistory", "checkRef", "checkSha256", "commandHash", "opexPack",
-                "substantiveGeneration", "reviewGeneration", "selectionId", "sampleSaveResult", "requestSaveResult"):
+                "substantiveGeneration", "reviewGeneration", "selectionId", "sampleSaveResult", "requestSaveResult",
+                "wpExport"):
         if key in entry:
             record[key] = entry[key]
     record["prevHash"] = previous
@@ -477,11 +478,21 @@ def walk_files(root: Path):
             yield parent / name
 
 
-def scope_fingerprint(child: Path) -> dict:
-    # Check outputs can be added during review and are verified separately.
-    return {path.relative_to(child).as_posix(): file_hash(path)
-            for folder in SUBFOLDERS[:-1] for path in walk_files(child / folder)
-            if not path.name.startswith("~$")}
+def recorded_exports(journal: list[dict]) -> dict:
+    """Path to SHA-256 of every workbook the app exported, from the work history."""
+    return {event["wpExport"]["path"]: event["wpExport"]["sha256"]
+            for event in journal if isinstance(event.get("wpExport"), dict)}
+
+
+def scope_fingerprint(child: Path, exports: dict | None = None) -> dict:
+    # Check outputs can be added during review and are verified separately. An export
+    # only prints what is already on file, so it doesn't count as a change until
+    # somebody edits the workbook.
+    exports = exports or {}
+    hashes = {path.relative_to(child).as_posix(): file_hash(path)
+              for folder in SUBFOLDERS[:-1] for path in walk_files(child / folder)
+              if not path.name.startswith("~$")}
+    return {path: sha for path, sha in hashes.items() if exports.get(path) != sha}
 
 
 def read_opex_pack(child: Path, journal: list[dict], eng: dict) -> None:
@@ -618,7 +629,7 @@ def read_engagement(child: Path, identity=None) -> dict:
     # metadata for the app's draft merge; it must not enter the digest.
     eng["lastUpdate"] = next(
         (event["id"] for event in reversed(journal) if event.get("appUpdate")), "")
-    substantive["files"] = scope_fingerprint(child)
+    substantive["files"] = scope_fingerprint(child, recorded_exports(journal))
     substantive["generation"] = eng["archiveGeneration"]
     substantive["substantiveGeneration"] = substantive_gen
     substantive["checklist"] = cl_digest
@@ -7317,8 +7328,50 @@ def _scan_client_request_leaks(xlsx_path: Path, wp_export_mod) -> list[dict]:
     return leaks
 
 
-def export_wp(folder: str, section_code: str, out_path: str = "", template_mode: bool = False) -> dict:
-    """Export a working-paper workbook for one section and verify casts & stale terms."""
+def _record_export(child: Path, path: Path, what: str) -> None:
+    """Log an export kept in the engagement folder, so the file isn't taken for new audit work."""
+    resolved = path.resolve()
+    if not resolved.is_relative_to(child.resolve()):
+        return
+    relative = resolved.relative_to(child.resolve()).as_posix()
+    append_history(child, {
+        "phase": "09 - Close-out", "actor": "External Auditor Framework", "action": f"Exported {what}",
+        "summary": f"Wrote {relative}. No audit record was changed.", "output": relative,
+        "wpExport": {"path": relative, "sha256": file_hash(resolved)},
+    })
+
+
+def _export_figures(child: Path, eng: dict) -> dict:
+    """What the exported lead sheet is compared with: the imports and the trial balance after journals."""
+    figures: dict = {"sources": [], "trialBalance": {}, "priorTrialBalance": {}}
+    for kind, label in (("tb", "Trial balance"), ("py", "Prior-year trial balance"), ("gl", "General ledger"),
+                        ("subledger", "Sub-ledger")):
+        store = load_json(_batches_path(child, kind), {})
+        for batch in (store.get("batches") if isinstance(store, dict) else None) or []:
+            if not isinstance(batch, dict):
+                continue
+            figures["sources"].append({"kind": label, "file": str(batch.get("sourceName") or ""),
+                                       "period": str(batch.get("period") or ""), "rows": len(batch.get("rows") or [])})
+            if kind != "py":
+                continue
+            for row in batch.get("rows") or []:
+                code = str(row.get("accountCode") or row.get("code") or "").strip()
+                if code:
+                    prior = figures["priorTrialBalance"]
+                    prior[code] = _money(Decimal(str(prior.get(code, 0))) + _tb_row_balance(row, code))
+    adjusted = adjusted_trial_balance(eng, child)
+    for row in adjusted["rows"] if adjusted else []:
+        figures["trialBalance"][row["accountCode"]] = {"unadjusted": row["unadjustedBalance"], "adjusted": row["balance"]}
+    return figures
+
+
+def export_wp(folder: str, section_code: str, out_path: str = "", template_mode: bool = False,
+              context: dict | None = None) -> dict:
+    """Export a working-paper workbook for one section and verify casts & stale terms.
+
+    ``context`` carries what only the catalogue knows: schedule titles, references and
+    the calculator result for each schedule, worked out from the figures on file now.
+    """
     wp_export_mod = _load_wp_export()
     child = engagement_dir(folder)
     eng = read_engagement(child)
@@ -7350,6 +7403,8 @@ def export_wp(folder: str, section_code: str, out_path: str = "", template_mode:
         target,
         template_mode=bool(template_mode),
         firm_name=firm_name,
+        context=context,
+        figures=None if template_mode else _export_figures(child, eng),
     )
     casts = wp_export_mod.verify_workbook_casts(written_path)
     allowed_name = "" if template_mode else f"{eng.get('clientName') or ''} {eng.get('shortName') or ''}".strip()
@@ -7365,6 +7420,7 @@ def export_wp(folder: str, section_code: str, out_path: str = "", template_mode:
             pass
         terms = ", ".join(sorted({hit["term"] for hit in stale_scan.get("hits", [])}))
         raise EngineError(f"Working paper export rejected: stale terms detected ({terms}).")
+    _record_export(child, Path(written_path), f"working paper {code}{' (blank template)' if template_mode else ''}")
 
     return {
         "path": str(written_path),
@@ -7416,6 +7472,7 @@ def export_client_request(folder: str, out_path: str = "") -> dict:
             pass
         terms = ", ".join(sorted({hit["term"] for hit in stale_scan.get("hits", [])}))
         raise EngineError(f"Client request export rejected: stale terms detected ({terms}).")
+    _record_export(child, Path(written_path), "client request list")
 
     return {
         "path": str(written_path),
@@ -7832,6 +7889,8 @@ def main():
     p_exp_wp.add_argument("--section", required=True)
     p_exp_wp.add_argument("--out", default="")
     p_exp_wp.add_argument("--template", action="store_true")
+    p_exp_wp.add_argument("--context", default="", choices=["", "-"],
+                          help="Read schedule titles and calculator results as JSON from standard input")
     p_exp_cr = sub.add_parser("export-client-request", help="Export a client-safe Excel evidence request list")
     p_exp_cr.add_argument("--folder", required=True)
     p_exp_cr.add_argument("--out", default="")
@@ -8076,7 +8135,8 @@ def run(args):
         sync_all(DEFAULT_APP_DIR, DEFAULT_SYNC_DIR)
         print(json.dumps(res, indent=2, ensure_ascii=False))
     elif args.cmd == "export-wp":
-        res = export_wp(args.folder, args.section, out_path=args.out, template_mode=bool(args.template))
+        context = json.loads(sys.stdin.buffer.read().decode("utf-8-sig") or "{}") if args.context == "-" else None
+        res = export_wp(args.folder, args.section, out_path=args.out, template_mode=bool(args.template), context=context)
         sync_all(DEFAULT_APP_DIR, DEFAULT_SYNC_DIR)
         print(json.dumps(res, indent=2, ensure_ascii=False))
     elif args.cmd == "export-client-request":

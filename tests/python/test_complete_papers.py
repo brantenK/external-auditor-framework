@@ -1,0 +1,363 @@
+"""An exported working paper has to stand on its own: schedules, sign-offs, population, ticks and references."""
+from __future__ import annotations
+
+import copy
+import sys
+import tempfile
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from openpyxl import load_workbook
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+ENGINE_DIR = REPO_ROOT / "engine"
+if str(ENGINE_DIR) not in sys.path:
+    sys.path.insert(0, str(ENGINE_DIR))
+
+import audit_engine as ae  # noqa: E402
+import wp_export as wpe  # noqa: E402
+import wp_schedules as wps  # noqa: E402
+
+TB = """accountCode,accountName,debit,credit
+1100,Trade receivables,48210.55,
+2300,Accrued expenses,,9120.40
+7600,Audit fee,31750.25,
+7700,Repairs,12000.00,
+4000,Revenue,,82840.40
+"""
+
+SIGNED = {
+    "prepared": {"requestedBy": "Lindiwe Prep", "actor": "Preparer", "role": "preparer", "date": "2027-02-01 09:00", "revision": "rev-1"},
+    "reviewed": {"requestedBy": "Sipho Senior", "actor": "Senior reviewer", "role": "reviewer", "date": "2027-02-03 10:00", "revision": "rev-1"},
+    "final": {"principal": "partner-key", "requestedBy": "Pat Partner", "role": "partner", "date": "2027-02-05 11:00", "revision": "rev-1"},
+}
+
+
+def engagement(**extra) -> dict:
+    """A fictional file with work recorded in every shape the app uses."""
+    base = {
+        "clientName": "Synthetic Papers Ltd", "yearEnd": "2026-12-31", "framework": "IFRS for SMEs", "revision": "rev-1", "review": {}, "history": [],
+        "materiality": {"om": 33000, "pm": 24000, "ct": 1600},
+        "sections": [{
+            "code": "750", "name": "Other expenses", "assertions": ["occurrence", "cutoff"],
+            "procedures": [
+                {"ref": "O1", "text": "Vouch selected expenses to supplier invoices.", "assertionLabel": "Occurrence", "status": "Tested", "evidenceRef": "EV-1", "result": "All agreed"},
+                {"ref": "A1", "text": "Perform an analytical review of monthly movements.", "status": "Verified", "evidenceRef": "EV-1"},
+                {"ref": "G1", "text": "Consider whether going concern doubts affect this balance and document the assessment.", "status": "Tested", "evidenceRef": "EV-1"},
+                {"ref": "C1", "text": "Recalculate the accrual.", "status": "Planned"},
+            ],
+            "leadSheet": {
+                "accounts": [
+                    {"code": "7600", "name": "Audit fee", "unadjusted": 31750.25, "adjustments": 9200.0, "cy": 40950.25, "py": 30000.0, "adjustmentRefs": ["JNL-0001"]},
+                    {"code": "7700", "name": "Repairs", "unadjusted": 11000.0, "cy": 11000.0, "py": 9000.0},
+                ],
+                "conclusion": "Expenses are fairly stated.",
+                "schedules": {
+                    "750.AGE": {"title": "Supplier ageing", "status": "Complete", "rows": [{"supplier": "Acme Fasteners", "over90": 1234.5}, {"supplier": "Bolt & Co", "over90": 765.5}],
+                                "notes": "Two old balances", "conclusion": "Ageing agrees to the ledger.", "customField": "Kept for later"},
+                    "750.NEW": {"title": "Opened and left", "status": "Draft", "rows": []},
+                },
+                "classes": [{
+                    "ref": "750.40-A", "class": "Professional fees", "accountCodes": ["7600"], "conclusion": "Vouched without exception.",
+                    "rows": [
+                        {"id": "L1", "sampleId": "S-01", "origin": "sample", "date": "2026-03-04", "description": "Audit fee interim", "excl": 1000.0, "vat": 150.0,
+                         "doc": {"invoiceNumber": "INV-77", "supplier": "Northwind Assurance LLP", "date": "2026-03-04", "excl": 1000.0, "vat": 150.0, "incl": 1150.0},
+                         "work": {"vatCorrect": "Tax shown", "casts": "Yes", "capital": "No", "companyName": "Yes", "classification": "Yes"}},
+                        {"id": "L2", "sampleId": "S-02", "origin": "sample", "description": "Audit fee final", "excl": 2000.0,
+                         "doc": {"invoiceNumber": "INV-78", "supplier": "Northwind Assurance LLP", "excl": 1900.0}, "work": {"vatCorrect": "Tax shown"}},
+                        {"id": "L3", "description": "Not selected", "excl": 55.0},
+                    ]}],
+            },
+        }],
+        "samples": [{"sampleId": f"S-{n:02d}", "section": "750", "reference": f"GL-{n}", "amount": 100.0 * n, "description": f"Item {n}"} for n in range(1, 11)],
+        "sampleDesigns": [{"designId": "SD-1", "section": "750", "paper": "750.40", "approvedMethod": "systematic", "populationCount": 114, "eligibleTotal": 61000.0,
+                           "excludedCount": 4, "creditCount": 0, "keyItemCount": 3, "start": 5, "interval": 10, "effectiveSize": 10, "eligibleCoveragePct": 9.0}],
+        "exceptions": [
+            {"id": "EX-1", "section": "750 - Other expenses", "description": "Invoice INV-78 is 100.00 less than the ledger", "amount": 100.0, "status": "Open"},
+            {"id": "EX-2", "section": "750", "title": "Late accrual", "expected": 500.0, "actual": 740.0, "status": "Cleared", "clearedEvidence": "EV-1"},
+        ],
+        "journals": [{"id": "JNL-0001", "type": "AUD", "status": "Posted", "amount": 9200, "drAccount": "7600 - Audit fee", "crAccount": "2300", "basis": "Accrue audit fee"}],
+        "tbRecons": [{"accountCode": "7600", "accountName": "Audit fee", "section": "750", "tbBalance": 31750.25, "glClosing": 31750.25, "status": "Agreed"}],
+        "misstatementSummary": {"items": [{"id": "EX-1", "source": "exception", "amount": 100.0, "classification": "factual", "status": "Open"}], "uncorrected": 100.0, "corrected": 0},
+        "evidence": [{"ref": "EV-1", "title": "Supplier invoices", "file": "invoices.pdf", "sha256": "ab" * 32}],
+    }
+    base.update(extra)
+    return base
+
+
+FIGURES = {"sources": [{"kind": "Trial balance", "file": "tb.csv", "period": "FY2026", "rows": 5}],
+           "trialBalance": {"7600": {"unadjusted": 31750.25, "adjusted": 40950.25}, "7700": {"unadjusted": 12000.0, "adjusted": 12000.0}},
+           "priorTrialBalance": {"7600": 30000.0, "7700": 8000.0}}
+
+
+class CompletePaperTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory(prefix="eaf-papers-")
+        self.addCleanup(self.tmp.cleanup)
+
+    def export(self, eng: dict | None = None, code: str = "750", **options):
+        path = wpe.export_working_paper_xlsx(eng or engagement(), code, Path(self.tmp.name) / "paper.xlsx", figures=FIGURES, **options)
+        self.assertTrue(wpe.verify_workbook_casts(path)["ok"], wpe.verify_workbook_casts(path))
+        return load_workbook(path)
+
+    @staticmethod
+    def text(source) -> str:
+        sheets = source.worksheets if hasattr(source, "worksheets") else [source]
+        return "\n".join(str(cell.value) for ws in sheets for row in ws.iter_rows() for cell in row if cell.value is not None)
+
+    @staticmethod
+    def rows(ws) -> list[list]:
+        return [[cell.value for cell in row] for row in ws.iter_rows()]
+
+    def row(self, ws, first) -> list:
+        return next(row for row in self.rows(ws) if row[0] == first)
+
+    def beside(self, ws, label) -> str:
+        cell = next(cell for row in ws.iter_rows() for cell in row if cell.value == label)
+        merged = next((area for area in ws.merged_cells.ranges if cell.coordinate in area), None)
+        return str(ws.cell(cell.row, (merged.max_col if merged else cell.column) + 1).value or "")
+
+    # --- schedules ---
+
+    def test_every_recorded_value_on_a_schedule_is_exported(self) -> None:
+        book = self.export()
+        self.assertIn("750.AGE", book.sheetnames)
+        text = self.text(book["750.AGE"])
+        for value in ("Acme Fasteners", "1234.5", "Bolt & Co", "765.5", "Two old balances", "Ageing agrees to the ledger.", "Kept for later"):
+            self.assertIn(value, text)
+        vouching = self.text(book["750.40-A"])
+        for value in ("INV-77", "Northwind Assurance LLP", "INV-78", "Vouched without exception.", "1 of 2 items agree"):
+            self.assertIn(value, vouching)
+        self.assertNotIn("Not selected", vouching)
+
+    def test_a_blank_draft_is_listed_and_not_exported(self) -> None:
+        book = self.export()
+        self.assertNotIn("750.NEW", book.sheetnames)
+        self.assertIn("nothing recorded on them: 750.NEW", self.text(book.worksheets[0]))
+
+    def test_the_newer_of_two_saved_copies_is_exported(self) -> None:
+        eng = engagement()
+        section = eng["sections"][0]
+        section["leadSheet"]["schedules"]["750.AGE"]["updatedAt"] = "2027-01-01T08:00:00Z"
+        section["schedules"] = {"750.AGE": {**section["leadSheet"]["schedules"]["750.AGE"], "conclusion": "Changed by the agent.", "updatedAt": "2027-01-02T08:00:00Z"}}
+        self.assertIn("Changed by the agent.", self.text(self.export(eng)["750.AGE"]))
+
+    def test_the_catalogue_supplies_titles_and_the_fresh_result(self) -> None:
+        context = {"schedules": {"750.AGE": {"ref": "750.AGE", "internationalRef": "IS-70.9", "title": "Creditors ageing", "prompt": "Agree the ageing to the control account.",
+                                             "result": {"status": "Exception", "blockers": ["Ageing differs from the ledger by 12.00"]}}}, "internationalRef": "IS-70"}
+        text = self.text(self.export(context=context))
+        for value in ("Creditors ageing", "Agree the ageing to the control account.", "Ageing differs from the ledger by 12.00", "750 / IS-70"):
+            self.assertIn(value, text)
+
+    def test_a_total_row_typed_by_the_preparer_is_not_added_again(self) -> None:
+        eng = engagement()
+        eng["sections"][0]["leadSheet"]["schedules"]["750.AGE"]["rows"].append({"supplier": "Total", "over90": 2000.0})
+        rows = [row for row in self.rows(self.export(eng)["750.AGE"]) if row[0] == "Total"]
+        self.assertEqual(len(rows), 1)
+        self.assertIn(2000.0, rows[0])
+
+    def test_columns_are_wide_enough_for_their_figures(self) -> None:
+        eng = engagement()
+        section = eng["sections"][0]
+        section["code"] = section["leadSheet"]["ref"] = "700"
+        section["leadSheet"]["fields"] = {"gp.March.turnover": 1270000.0, "gp.March.cost": 762000.0, "sa.March.cy": 1270000.0, "sa.March.py": 1180000.0}
+        section["leadSheet"]["totalCy"] = -1300000.0
+        book = self.export(eng, "700")
+        ws = book["700 Gross profit analysis"]
+        header = next(row for row in ws.iter_rows() if row[0].value == "Month")
+        for cell in header:
+            if cell.value in ("Turnover", "Cost of sales", "Gross profit"):
+                self.assertGreaterEqual(ws.column_dimensions[cell.column_letter].width, 14)
+        self.assertEqual(self.beside(book["700 Sales analysis"], "Difference"), "30000")
+
+    # --- sign-offs ---
+
+    def test_sign_offs_are_blank_until_recorded(self) -> None:
+        main = self.export().worksheets[0]
+        for label in ("Prepared by", "First review", "Final review"):
+            self.assertEqual(self.beside(main, label), "")
+
+    def test_recorded_sign_offs_print_on_every_paper(self) -> None:
+        book = self.export(engagement(review={"revision": "rev-1", **SIGNED}))
+        for name in (book.sheetnames[0], "750.AGE", "750.40-A", "Ledger tie-out", "Misstatements"):
+            self.assertIn("Lindiwe Prep", self.beside(book[name], "Prepared by"))
+            self.assertRegex(self.beside(book[name], "First review"), r"Sipho Senior, .*2027")
+            self.assertIn("Pat Partner", self.beside(book[name], "Final review"))
+
+    def test_a_sign_off_on_an_earlier_version_does_not_look_current(self) -> None:
+        old = {"revision": "rev-1", **SIGNED}
+        for changes in ({"reviewStale": True, "review": old}, {"revision": "rev-2", "review": old}, {"revision": "rev-2", "review": {"revision": "rev-2"}}):
+            book = self.export(engagement(history=[{"review": old}], **changes))
+            for name in (book.sheetnames[0], "750.AGE"):
+                self.assertEqual(self.beside(book[name], "First review"), "")
+                self.assertEqual(self.beside(book[name], "Final review"), "")
+                self.assertIn("First review recorded by Sipho Senior", self.text(book[name]))
+                self.assertIn("no longer stands", self.text(book[name]))
+
+    def test_initials_typed_on_a_schedule_are_not_a_sign_off(self) -> None:
+        eng = engagement()
+        eng["sections"][0]["leadSheet"]["schedules"]["750.AGE"]["firstReviewBy"] = "Typed Initials"
+        self.assertNotIn("Typed Initials", self.text(self.export(eng)))
+
+    # --- sample, ticks, references ---
+
+    def test_the_sample_grid_shows_the_population_and_not_the_sample_size(self) -> None:
+        row = self.row(self.export().worksheets[0], "750.40")
+        self.assertEqual((row[2], row[3], row[4], row[6], row[10]), (114, 61000.0, 4, 3, 10))
+        eng = engagement(sampleDesigns=[])
+        text = self.text(self.export(eng).worksheets[0])
+        self.assertIn("the population can't be shown", text)
+
+    def test_procedure_ticks_match_the_work(self) -> None:
+        main = self.export().worksheets[0]
+        ticks = {ref: str(self.row(main, ref)[12] or "") for ref in ("O1", "A1", "G1", "C1")}
+        self.assertEqual(ticks, {"O1": "VCINV", "A1": "AREV", "G1": "PDONE", "C1": ""})  # The part after ^ is printed small and raised.
+
+    def test_a_document_is_ticked_only_with_evidence_that_covers_the_amount(self) -> None:
+        def tick(row: dict, *others) -> list[str]:
+            table = wps._testing_table([{"ledgerAmount": 100.0, "result": "Agreed", **row}, *others])
+            return [cell.tick if isinstance(cell, wpe.Tick) else "" for line in table.rows for cell in [line[13]]][:max(1, len(row.get("documents") or []))]
+
+        invoice = {"docType": "Tax invoice", "docNumber": "INV-1", "excl": 100.0, "incl": 115.0}
+        held = {**invoice, "evidenceRef": "EV-1"}
+        half = {**held, "excl": 50.0, "incl": 57.5}
+        self.assertEqual(tick({"doc": held}), ["V^CINV"])
+        self.assertEqual(tick({"doc": invoice, "evidenceRef": "EV-1"}), ["V^CINV"])
+        self.assertEqual(tick({"ledgerAmount": -115.0, "doc": held}), ["V^CINV"])
+        self.assertEqual(tick({"documents": [half, half]}), ["V^CINV", "V^CINV"])
+        for untraced in ({"doc": invoice}, {"doc": {**held, "excl": 90.0, "incl": 90.0}}, {"doc": held, "exceptionRef": "EX-1"},
+                         {"doc": held, "ticks": {"6a": "N"}}, {"doc": {**held, "docType": "Proforma"}}, {"doc": held, "result": "Open"},
+                         {"doc": {**held, "splitSourceRef": "INV-9", "splitSourceTotal": 80.0, "splitAllocated": 100.0}}):
+            self.assertEqual(tick(untraced), [""], untraced)
+        for untraced in ([half, {**half, "evidenceRef": ""}], [half, {**half, "excl": 10.0, "incl": 11.5}]):
+            self.assertEqual(tick({"documents": untraced}), ["", ""], untraced)
+
+    def test_a_sample_document_is_ticked_only_with_an_evidence_reference(self) -> None:
+        eng = engagement()
+        document = {"docType": "Supplier invoice", "docNumber": "INV-3", "date": "2026-05-01", "excl": 300.0}
+        eng["samples"][2]["doc"] = document
+        self.assertIsNone(self.row(self.export(eng).worksheets[0], "S-03")[10])
+        document["evidenceRef"] = "EV-1"
+        self.assertEqual(str(self.row(self.export(eng).worksheets[0], "S-03")[10]), "VCINV")
+
+    def test_every_tick_used_is_in_the_legend(self) -> None:
+        book = self.export(context={"taxRate": 0.15})
+        legend = {row[1] for row in self.rows(book["Legends"]) if row[4] == "Yes"}
+        self.assertTrue({"V^CINV", "A^REV", "P^DONE", "B^TB", "B^PYTB", "®", "^"} <= legend, legend)
+
+    def test_a_balance_is_ticked_only_when_it_agrees(self) -> None:
+        main = self.export().worksheets[0]
+        fee, repairs = self.row(main, "7600"), self.row(main, "7700")
+        self.assertEqual((str(fee[5]), str(fee[7])), ("BTB", "BPYTB"))
+        self.assertIsNone(repairs[5])
+        self.assertIsNone(repairs[7])
+        self.assertIn("Trial balance shows 12,000.00", repairs[11])
+        self.assertIn("Not agreed to the trial balance: 7700", self.text(main))
+
+    def test_the_lead_sheet_links_to_its_support(self) -> None:
+        book = self.export()
+        targets = {cell.hyperlink.location for row in book.worksheets[0].iter_rows() for cell in row if cell.hyperlink}
+        self.assertEqual(targets, {f"'{name}'!A1" for name in ("750.AGE", "750.40-A", "Ledger tie-out", "Misstatements")})
+        for name in ("750.AGE", "750.40-A", "Ledger tie-out", "Misstatements"):
+            back = {cell.hyperlink.location for row in book[name].iter_rows() for cell in row if cell.hyperlink}
+            self.assertIn(f"'{book.sheetnames[0]}'!A1", back)
+        journal = self.row(book.worksheets[0], "JNL-0001")
+        self.assertIn(9200, journal)
+        self.assertIn("Adjusted by JNL-0001", self.row(book.worksheets[0], "7600")[11])
+
+    # --- exceptions ---
+
+    def test_exceptions_show_what_was_found_and_the_amount(self) -> None:
+        main = self.export().worksheets[0]
+        first, second = self.row(main, "EX-1"), self.row(main, "EX-2")
+        self.assertIn("Invoice INV-78 is 100.00 less than the ledger", first)
+        self.assertIn(100.0, first)
+        self.assertIn(240.0, second)
+        self.assertTrue(any("Late accrual" in str(value) for value in second))
+
+    def test_a_schedule_names_the_exceptions_on_its_items(self) -> None:
+        eng = engagement()
+        eng["exceptions"][0]["sourceRef"] = "S-02"
+        self.assertIn("EX-1", self.text(self.export(eng)["750.40-A"]))
+
+    # --- print ---
+
+    def test_long_text_is_not_cut_off(self) -> None:
+        eng = engagement()
+        words = "Inspect the agreement and agree its terms to the amounts recorded in the ledger. " * 12
+        eng["sections"][0]["procedures"][0]["text"] = words
+        ws = self.export(eng).worksheets[0]
+        row = next(row for row in ws.iter_rows() if row[0].value == "O1")
+        wide = sum(ws.column_dimensions[letter].width for letter in "BCDEFG")
+        self.assertGreaterEqual(ws.row_dimensions[row[0].row].height, len(words) / wide * 12)
+
+    def test_client_text_never_becomes_a_formula(self) -> None:
+        eng = engagement()
+        eng["exceptions"][0]["description"] = "=HYPERLINK(\"http://example.invalid\")"
+        eng["sections"][0]["leadSheet"]["schedules"]["750.AGE"]["rows"][0]["supplier"] = "=1+1"
+        for ws in self.export(eng).worksheets:
+            for row in ws.iter_rows():
+                for cell in row:
+                    if cell.data_type == "f":
+                        self.assertNotRegex(str(cell.value), r"HYPERLINK|=1\+1")
+
+    def test_a_blank_template_holds_no_client_data(self) -> None:
+        text = self.text(self.export(template_mode=True))
+        for value in ("Synthetic Papers", "Acme", "INV-77", "EX-1"):
+            self.assertNotIn(value, text)
+
+
+class ExportKeepsReviewTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory(prefix="eaf-export-")
+        self.addCleanup(self.tmp.cleanup)
+        ae.use_root(Path(self.tmp.name))
+        created = ae.init_engagement(types.SimpleNamespace(
+            client_name="Synthetic Export Ltd", short_name="Export", fy="2026", year_end="2026-12-31", framework="IFRS for SMEs",
+            reference_scheme="caseware", jurisdiction_profile="", currency="ZAR", reviewer="", caseware_path="", om="33000", pm="24000", ct="1600", py_notes=""))
+        self.folder = created["folderName"]
+        self.child = Path(self.tmp.name) / self.folder
+        source = Path(self.tmp.name) / "tb.csv"
+        source.write_text(TB, encoding="utf-8")
+        ae.commit_import(self.folder, str(source), "tb", "FY2026")
+        ae.apply_app_update(self.child, self.read(), {"id": "CMD-export-0001", "changes": {
+            "sections": copy.deepcopy(engagement()["sections"])}})
+
+    def read(self) -> dict:
+        return ae.read_engagement(self.child)
+
+    def sign(self) -> None:
+        with mock.patch.object(ae, "require_clear"), mock.patch.object(ae, "confirmed_materiality", return_value=True):
+            for number, (action, role, name) in enumerate((("prepared", "preparer", "Lindiwe Prep"), ("reviewed", "reviewer", "Sipho Senior"))):
+                ae.apply_review(self.child, self.read(), {"id": f"CMD-sign-{number:04d}", "action": action, "actor": name, "reference": "Reviewed file"}, role, "Meeting note")
+
+    def test_exporting_keeps_the_senior_review(self) -> None:
+        self.sign()
+        before = self.read()
+        first = ae.export_wp(self.folder, "750")
+        ae.export_client_request(self.folder)
+        after = self.read()
+        self.assertEqual(after["revision"], before["revision"])
+        self.assertFalse(after["reviewStale"])
+        self.assertEqual(after["review"]["reviewed"]["requestedBy"], "Sipho Senior")
+        ws = load_workbook(first["path"]).worksheets[0]
+        self.assertIn("Sipho Senior", CompletePaperTests.text(ws))
+
+    def test_an_export_edited_by_hand_still_cancels_it(self) -> None:
+        self.sign()
+        before = self.read()["revision"]
+        path = Path(ae.export_wp(self.folder, "750")["path"])
+        path.write_bytes(path.read_bytes() + b"edited")
+        self.assertNotEqual(self.read()["revision"], before)
+
+    def test_the_lead_sheet_is_compared_with_the_import(self) -> None:
+        ws = load_workbook(ae.export_wp(self.folder, "750")["path"]).worksheets[0]
+        rows = {row[0].value: [cell.value for cell in row] for row in ws.iter_rows()}
+        self.assertEqual(str(rows["7600"][5]), "BTB")
+        self.assertIsNone(rows["7700"][5])
+
+
+if __name__ == "__main__":
+    unittest.main()

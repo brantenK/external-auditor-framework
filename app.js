@@ -6584,6 +6584,15 @@ let groupActorName = '';
     });
   }
 
+  // Name and date of a recorded sign-off that still stands on this version of the file, or nothing.
+  function wpSignoffText(eng, stage) {
+    const record = eng && eng.review && !eng.reviewStale ? eng.review[stage] : null;
+    if (!record || (record.revision && eng.revision && record.revision !== eng.revision)) return "";
+    const named = record.requestedBy || "";
+    const name = record.principal ? record.principal + (named && named !== record.principal ? ` (${named})` : "") : (named || record.actor || "");
+    return [name, String(record.date || "").slice(0, 10)].filter(Boolean).join(", ");
+  }
+
   function wpHeader(eng, block, def, cls) {
     const engMat = eng.materiality || {};
     const blockMat = block.materiality || {};
@@ -6598,15 +6607,15 @@ let groupActorName = '';
     const rawRef = cls ? cls.ref : activeLeadSheetSheet === "lead" ? activeLeadSheet : ((def && def.workingPapers) || []).find((w) => w.key === activeLeadSheetSheet)?.ref;
     const ref = formatWpRefForScheme(rawRef || activeLeadSheet, refAreaDef);
     const leadLabel = schemeRefForArea(areaDef || activeLeadSheet);
-    const prepBy = block.preparedBy || effectiveInitials("AUD");
-    const prepAt = String(block.preparedAt || "").trim();
+    const prepared = [block.preparedBy, String(block.preparedAt || "").trim()].filter(Boolean).join(", ") || wpSignoffText(eng, "prepared");
+    const signCell = (stage) => esc(wpSignoffText(eng, stage)) || "____ &middot; ____ / ____ / ____";
     return `
       <div class="wp750-head">
         <table class="wp750-headtable">
           <tbody>
             <tr><th>Company name</th><td colspan="3">${esc(eng.clientName)}</td><th>Year end</th><td colspan="3">${esc(block.yearEnd || eng.yearEnd || "To confirm")}</td></tr>
             <tr><th>Lead sheet</th><td colspan="3">${esc(leadLabel)} &middot; ${esc((def || {}).name || "")}${cls ? ` &middot; ${esc(cls.class)}` : ""}${def && def.isaRefs && def.isaRefs.length ? ` &middot; ${esc(def.isaRefs.join(", "))}` : ""}</td><th>Reference</th><td colspan="3" class="wp750-mono">${esc(ref || "")}</td></tr>
-            <tr><th>Prepared by</th><td>${esc(prepBy)}${prepAt ? ` &middot; ${esc(prepAt)}` : ""}</td><th>Reviewed by</th><td class="wp750-blank">____ &middot; ____ / ____ / ____</td><th>Final review</th><td colspan="3" class="wp750-blank">____ &middot; ____ / ____ / ____</td></tr>
+            <tr><th>Prepared by</th><td class="wp750-blank">${esc(prepared) || signCell("prepared")}</td><th>Reviewed by</th><td class="wp750-blank">${signCell("reviewed")}</td><th>Final review</th><td colspan="3" class="wp750-blank">${signCell("final")}</td></tr>
           </tbody>
         </table>
         <div class="wp750-mat">
