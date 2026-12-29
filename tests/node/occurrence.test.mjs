@@ -31,3 +31,11 @@ test("an answer or an exception settles a query, and a clean item is shown to ha
   assert.equal(item.open, false);
   assert.equal(item.proven, true);
 });
+
+// test_complete_papers.py reads the same dates.
+test("the year starts on the right day, also for a February year-end", () => {
+  const lib = library();
+  for (const [end, start] of Object.entries(JSON.parse(read("tests/fixtures/year-starts.json")))) {
+    assert.deepEqual([...lib.occurrenceYear(end)], [start, end]);
+  }
+});

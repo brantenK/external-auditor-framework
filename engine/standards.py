@@ -24,6 +24,13 @@ def parse_day(value: Any) -> date | None:
         return None
 
 
+def year_start(end: date) -> date:
+    """The first day of the twelve months that end on this day."""
+    if end.day == monthrange(end.year, end.month)[1]:  # A month-end stays a month-end, so 28 February gives 1 March.
+        return date(end.year - 1 + end.month // 12, end.month % 12 + 1, 1)
+    return date(end.year - 1, end.month, end.day) + timedelta(days=1)
+
+
 def period_start(eng: dict) -> date | None:
     """The first day of the period: the one recorded in planning, or twelve months back from year-end."""
     planning = eng.get("planning") if isinstance(eng.get("planning"), dict) else {}
@@ -31,11 +38,7 @@ def period_start(eng: dict) -> date | None:
     if recorded:
         return recorded
     end = parse_day(eng.get("yearEnd"))
-    if end is None:
-        return None
-    if end.day == monthrange(end.year, end.month)[1]:  # A month-end stays a month-end, so 28 February gives 1 March.
-        return date(end.year - 1 + end.month // 12, end.month % 12 + 1, 1)
-    return date(end.year - 1, end.month, end.day) + timedelta(days=1)
+    return year_start(end) if end else None
 
 
 def revised_standards_apply(eng: dict) -> bool:
