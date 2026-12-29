@@ -1478,7 +1478,8 @@ let groupActorName = '';
       submitServerCommand(eng, "sync", command, {
         quiet,
         onRefused: (status, payload) => {
-          if (status === 409 && !again) {
+          // Another change got in first. Take it in and save again, more than once only while this page is still writing itself.
+          if (status === 409 && (!again || ownWrites)) {
             refreshDisk(true).then(() => sendPendingChanges(eng, { quiet, again: true }));
             return;
           }
@@ -3500,36 +3501,36 @@ let groupActorName = '';
       const files = Array.from(fileList || []);
       if (!files.length) return;
       const section = document.getElementById("evUploadSection")?.value || dataSection || "";
-      let uploaded = 0;
+      const address = `/api/engagements/${encodeURIComponent(eng.id)}/files`;
+      const by = effectiveActor("App user");
+      const kind = (file) => (file.type && file.type.includes("pdf") ? "PDF" : "Document");
+      const stored = [], failed = [];
+      if (files.length > 1) toast(`Adding ${files.length} documents. You can carry on working.`);
       for (const file of files) {
         try {
-          const qs = new URLSearchParams({
-            ref: file.name,
-            by: effectiveActor("App user"),
-            section,
-            type: file.type && file.type.includes("pdf") ? "PDF" : "Document",
-          });
-          const { res, payload } = await apiFetch(
-            "/api/engagements/" + encodeURIComponent(eng.id) + "/files?" + qs.toString(),
-            {
-              method: "POST",
-              headers: { "Content-Type": file.type || "application/octet-stream" },
-              body: file,
-            }
-          );
-          if (!res.ok || payload?.ok === false) {
-            toastProblem(`${file.name} was not added. ${payload?.error?.message || "Try again."}`);
-          } else {
-            uploaded += 1;
-          }
+          const { res, payload } = await apiFetch(`${address}?${new URLSearchParams({ ref: file.name, by, index: "later" })}`,
+            { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file });
+          if (res.ok && payload?.ref) stored.push({ file: payload.ref, section, type: kind(file) });
+          else failed.push(`${file.name} was not added. ${payload?.error?.message || "Try again."}`);
         } catch (err) {
-          toastProblem(`${file.name} was not added because the app did not answer. Try again.`);
+          failed.push(`${file.name} was not added because the app did not answer. Try again.`);
         }
       }
-      if (uploaded) {
-        toast(`${uploaded} document${uploaded === 1 ? "" : "s"} added.`);
+      // Stored one by one, then listed together: a change to the file for each would hold up everything else.
+      let added = 0;
+      if (stored.length) {
+        try {
+          const { res, payload } = await apiFetch(`${address}/index`, { method: "POST", body: JSON.stringify({ by, documents: stored }) });
+          if (!res.ok) throw new Error(payload?.error?.message);
+          added = payload.indexed;
+          payload.refused.forEach((row) => failed.push(`${row.file} is stored but not on the list. ${row.reason}`));
+        } catch (err) {
+          failed.push(`The documents are stored but not on the list. ${err.message || ""} Choose "Check the folder" to list them.`);
+        }
         await refreshDisk(true);
       }
+      if (added) toast(`${added} document${added === 1 ? "" : "s"} added.`);
+      if (failed.length) toastProblem(failed.length === 1 ? failed[0] : `${failed.length} documents were not added. ${failed[0]}`);
     };
     const fileInput = document.getElementById("evidenceFileInput");
     document.getElementById("btnPickEvidence")?.addEventListener("click", () => fileInput?.click());
@@ -8170,11 +8171,11 @@ let groupActorName = '';
       const { res, payload } = await apiFetch(`/api/engagements/${encodeURIComponent(eng.id)}/files?${q}`,
         { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file });
       if (!res.ok || payload?.ok === false || payload?.indexed === false) {
-        toastProblem(`${file.name} was not added. ${payload?.error?.message || "It could not be recorded as evidence."}`);
+        toastProblem(`${file.name} was not added. ${payload?.error?.message || payload?.refused?.[0]?.reason || "It could not be recorded as evidence."}`);
         return "";
       }
       await refreshDisk(true);
-      return String(payload.ref || "").split("/").pop().replace(/\.[^.]+$/, "");
+      return payload.evidenceRef || String(payload.ref || "").split("/").pop().replace(/\.[^.]+$/, "");
     } catch (_) {
       toastProblem(`${file.name} was not added because the app did not answer. Try again.`);
       return "";

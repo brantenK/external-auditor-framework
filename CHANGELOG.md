@@ -33,6 +33,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Amounts such as 1.234,56:** a cell in a paper refused them, though the forms took them.
 - **A paper opened during a save:** it could show schedules from before the save beside figures from after it. It is now made again from one version.
 
+### Fixed (adding documents)
+- **Many documents at once:** each one used to be listed by itself, so 20 documents could take a minute on a slow computer, and a save made meanwhile could be refused. They are now stored and listed together, and a save that meets another change of your own waits and tries again.
+- **Documents that never reached the list:** a name with brackets, a % or an accent was stored but not listed, and nothing said so. It is now listed in letters a reference can hold, and two documents with one name and different kinds are both listed.
+
 ### Fixed (saving while papers open)
 - **A save that waited for papers:** after opening many papers one after another, the next save waited until every one of them was made, which took up to a minute on a slow computer. A save no longer waits for a paper, and a paper that isn't wanted any more is given up.
 
