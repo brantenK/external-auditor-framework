@@ -121,6 +121,7 @@ export default async function revenue() {
     await step("plan the audit", async () => {
       await plan("Client documents", 2025);
       await page.locator('[data-risk="0"][data-risk-field="description"]').fill(RISK.description);
+      await page.locator('[data-risk="0"][data-risk-field="rating"]').selectOption("Significant");
       await page.locator('[data-risk="0"][data-risk-field="response"]').fill(RISK.response);
       await saved();
     });
@@ -159,7 +160,7 @@ export default async function revenue() {
       const count = await testItems("invoice", saleFor);
       if (count !== SALES) throw new Error(`${count} sales are listed, not ${SALES}.`);
       const large = LARGE;
-      for (const [name, value] of Object.entries({ first: "2201", last: "2239", count: "37", material: String(large), basis: String(37 - large), sample: String(SALES - large), nth: "Chosen by value, not every nth" })) await field(`tst.invoice_testing.${name}`, value);
+      for (const [name, value] of Object.entries({ first: "2201", last: "2239", count: "37, without the cancelled number and one sale of scrap", material: String(large), basis: String(37 - large), sample: String(SALES - large), nth: "Chosen by value, not every nth" })) await field(`tst.invoice_testing.${name}`, value);
       await saved();
       const heads = await page.$$eval(".wp750-testing-wrap thead tr:last-child th", (els) => els.map((el) => el.textContent.trim()));
       if (heads.some((name) => /^[0-9a-z]{1,2}$/.test(name))) throw new Error(`A test has only a code: ${heads.join(", ")}`);
@@ -232,7 +233,7 @@ export default async function revenue() {
     });
     await step("finish the other papers", async () => {
       await nav("workpapers");
-      const proof = { 720: "Purchase invoices and stock count 2025", 750: "Expense invoices 2025", 420: "Bank statements 2025", 400: "Bank statements 2025" };
+      const proof = { 430: "Receivables ledger 2025", 720: "Purchase invoices and stock count 2025", 750: "Expense invoices 2025", 420: "Bank statements 2025", 400: "Bank statements 2025" };
       for (const code of await page.$$eval(".wp-index-section", (els) => els.map((el) => el.dataset.wpSelect))) {
         if (code === "700") continue;
         await page.click(`[data-wp-select="${code}"]`);

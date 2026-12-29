@@ -366,6 +366,9 @@ class CompletePaperTests(unittest.TestCase):
         self.assertIn("Credit authorised", credit)
         self.assertIn("Not tested", credit)
         self.assertNotIn("Audit programme", credit)
+        lead = book.worksheets[0]
+        self.assertIn(-40, self.row(lead, "S2"), "a credit note is a deduction beside the sales tested")
+        self.assertIn(500, self.row(lead, "S1"))
 
     def test_a_correction_and_the_returns_agree_to_revenue(self) -> None:
         book = self.revenue(turnoverReconItems=[{"item": "Shipped in January", "amount": 100.0, "treatment": "Timing difference", "taxReconRef": "EV-1"}],

@@ -4,7 +4,7 @@ import { books, cellsOf } from "./expenses-work.mjs";
 
 // Revenue and cost of sales keep their own accounts. The rest is grouped, so the file has few other sections to finish.
 export const { TB, PRIOR_TB, GL } = books((code) => (/^[45]/.test(code) ? null : /^6/.test(code) ? ["6100", "Operating Expenses"]
-  : code === "3000" ? ["3000", "Share Capital"] : /^3/.test(code) ? ["3100", "Retained Earnings"] : ["1000", "Cash at Bank - Current Account"]));
+  : code === "1100" ? null : code === "3000" ? ["3000", "Share Capital"] : /^3/.test(code) ? ["3100", "Retained Earnings"] : ["1000", "Cash at Bank - Current Account"]));
 
 const lines = GL.trim().split("\n").slice(1).map(cellsOf).map(([date, reference, account, , details, debit, credit]) => ({ date, reference, account, details, amount: Number(credit) - Number(debit) }));
 // Interest and dividends have a section of their own.
@@ -79,7 +79,7 @@ export function cutoffBefore(reference) {
   if (/^INV-(DOM|EXP|SVC)/.test(reference)) {
     const { doc } = saleFor(reference), late = doc.deliveryDate > "2025-12-31";
     return { docDate: doc.date, deliveryDate: doc.deliveryDate, correctPeriod: late ? "N" : "Y", evidenceRef: "Delivery notes and bills of lading 2025",
-      comments: late ? `Invoice ${doc.docNumber}. Shipped on 4 January 2026, so it is a 2026 sale. See EXC-0001 and journal AUD01.` : `Invoice ${doc.docNumber}. ${doc.deliveryNo} is signed in December.` };
+      comments: late ? `Invoice ${doc.docNumber}. Shipped on 4 January 2026, so it is a 2026 sale. See EXC-0002 and journal AUD01.` : `Invoice ${doc.docNumber}. ${doc.deliveryNo} is signed in December.` };
   }
   if (!reference.startsWith("FV-IP")) throw new Error(`Nothing is written for the entry ${reference}.`);
   const [date, evidenceRef, comments] = ["2025-12-31", "Property valuation 31 December 2025", "The valuer's report is at 31 December 2025."];
@@ -119,8 +119,8 @@ export const MARGIN = {
   December: "Includes the property's rise in value of 35,000.00 and the year-end stock increase of 47,500.00. Without them the margin is 41.2%.",
 };
 /** The one correction the client made, outside the ledger that was brought in. */
-export const JOURNAL = { amount: 53760, debit: "4020 Revenue - Export Widget Sales", credit: "1000 Cash at Bank - Current Account", evidence: "Adjusted trial balance 2025",
-  why: "Export of 25 December shipped on 4 January 2026, EXC-0001", margin: "AUD01, the export shipped in January 2026. Its goods, at a cost of 31,200.00, are in the year-end stock, so cost of sales needs no correction." };
+export const JOURNAL = { amount: 53760, debit: "4020 Revenue - Export Widget Sales", credit: "1100 Trade Receivables Control", evidence: "Adjusted trial balance 2025",
+  why: "Export of 25 December shipped on 4 January 2026, EXC-0002", margin: "AUD01, the export shipped in January 2026. Its goods, at a cost of 31,200.00, are in the year-end stock, so cost of sales needs no correction." };
 export const USUAL_MARGIN = "In line with the year. Nothing further was needed.";
 export const TOTAL = total(revenue);
 
@@ -153,14 +153,14 @@ export function procedures(sales, credits) {
     L2: ["Compared the five accounts and all twelve months with last year. After the correction revenue rose 10.3%. The reasons are on the Sales analysis sheet and each was agreed to a document.", "Monthly sales report 2024"],
     L3: ["Added the lead sheet, the monthly totals and the ledger listing down and across. All come to 3,388,870.00, and to 3,335,110.00 after journal AUD01.", "Client documents"],
     O1: [`Chose ${sales.length} sales worth ${value(sales)} from 37 entries on the three sales accounts: every one of 51,000 or more, and others by value. Agreed each to its invoice, a signed delivery note, bill of lading or job card, and the order or contract.`, "Delivery notes and bills of lading 2025"],
-    O2: ["Agreed quantities, prices and discounts to the order and the 2025 price list, added each invoice, recalculated VAT and traced it to the receivables ledger. One invoice has a discount of 1,200.00 that the ledger leaves out (EXC-0002).", "Customer orders and price list 2025"],
+    O2: ["Agreed quantities, prices and discounts to the order and the 2025 price list, added each invoice, recalculated VAT and traced it to the receivables ledger. One invoice has a discount of 1,200.00 that the ledger leaves out (EXC-0001).", "Customer orders and price list 2025"],
     O3: ["Every sale chosen has signed proof of delivery or service. None is recorded as unsupported.", "Delivery notes and bills of lading 2025"],
     C4: [`Followed invoices 2201 to ${LAST} and credit notes CN-301 to CN-312 from last year's last numbers. One invoice, ${VOID}, was cancelled and the copy is on file. None is missing or used twice.`, "Sales invoices 2025"],
     C5: ["Agreed the six VAT returns to revenue. They declare 47,860.00 more, made up of five items that are each explained. Nothing is left unexplained.", "VAT returns 2025"],
     A6: ["Added the sales and gross profit sheets by month and agreed both to the ledger. Every month's movement is explained on the sheet.", "Monthly sales report 2024"],
     A7: ["Recalculated the margin by month. June, November and December are unusual, and each is explained by a purchase, an order or a year-end entry that was agreed to its document.", "Purchase invoices and stock count 2025"],
-    CO8: ["Agreed all four income entries of December and the first three invoices of January to delivery. One export of 53,760.00 left on 4 January 2026 and is a 2026 sale (EXC-0001). The client corrected it. No other error was found.", "Delivery notes and bills of lading 2025"],
-    CO9: [`Agreed ${credits.length} credit notes of the year, and both credit notes of January 2026 to the invoice each one credits. One of 2,150.00 credits a December sale. It is below clearly trivial.`, JANUARY],
+    CO8: ["Agreed all four income entries of December and the first three invoices of January to delivery. One export of 53,760.00 left on 4 January 2026 and is a 2026 sale (EXC-0002). The client corrected it. No other error was found.", "Delivery notes and bills of lading 2025"],
+    CO9: [`Agreed the December credit note and both credit notes of January 2026 to the invoice each one credits. ${credits.length} more from the rest of the year are on the credit note sheet. One of 2,150.00 credits a December sale. It is below clearly trivial.`, JANUARY],
     CL10: ["Read what each sale was for. Goods, service and export sales are in their own accounts, and returns are shown as a deduction from revenue.", "Sales invoices 2025"],
     CL11: ["Scrap, the lathe and the property's rise in value are in other income and not in sales. Interest and dividends have their own section, IS-60. The client sells nothing as an agent.", "Bank statements 2025"],
     "P&D12": ["Agreed the lead sheet total and each kind of revenue to the statement of comprehensive income and note 12.", "Draft financial statements 2025"],
@@ -175,7 +175,7 @@ export const SHEET_CONCLUSIONS = {
   invoice_cutoff: "One December export of 53,760.00 belongs to 2026. The client corrected it with journal AUD01. All other entries tested are in the right year.",
   credit_sequence: "Every credit note number is accounted for.",
   credit_cutoff: "One January credit note of 2,150.00 belongs to a December sale. It is below clearly trivial.",
-  invoice_testing: "The sales tested happened, are at the right price and went to the customers named. One discount of 1,200.00 was left out of the ledger (EXC-0002).",
+  invoice_testing: "The sales tested happened, are at the right price and went to the customers named. One discount of 1,200.00 was left out of the ledger (EXC-0001).",
   credit_testing: "The credit notes tested were approved, had a good reason and credit a real invoice of the same year.",
   turnover_recon: "Revenue agrees to the VAT returns after five items, all explained. The client will correct the export in its next return.",
 };
