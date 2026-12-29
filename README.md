@@ -142,7 +142,19 @@ Run `npm run demo` before `npm run doctor` on a brand-new install: the demo crea
 - **Windows:** double-click `Start-External-Auditor-Framework.cmd`, or run `npm start`
 - **macOS / Linux:** run `chmod +x start.sh eaf && ./start.sh`, or run `npm start`
 
+If something is missing, the window says what it is and how to get it. Keep the window open while you work; closing it stops the app.
+
 The app opens at **`http://127.0.0.1:4175`**. All data stays on your machine inside `<dataRoot>` (default `./data` in the extracted folder). The server binds to `127.0.0.1` only and includes no telemetry or cloud sync.
+
+### Update to a newer version
+
+1. Close the app's window.
+2. Download the new ZIP and extract it to a new folder.
+3. Start the app from the new folder.
+
+The new copy finds the client files the earlier one used and keeps using them **where they are**. The window shows that folder when it starts, so don't delete it. To move your clients into the new copy instead, close the app, copy the old `data` folder into the new folder and start again.
+
+If the earlier copy is version 1.2.0 or older, or kept its files in a folder you chose yourself, the new copy can't find them by itself. Copy the `data` folder across, or start with `npm start -- --data "<your data folder>"`.
 
 ---
 

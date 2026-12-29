@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- **Starting the app explains itself:** a missing or old Node.js or Python, a missing Excel package, a port in use and a ZIP that wasn't extracted each get a plain message with the steps to fix it. On Windows the Microsoft Store's Python shortcut is no longer mistaken for Python, and the `py` launcher is used when Python isn't on PATH. The Excel package can be installed from the start-up window, after asking.
+- **A newer copy finds your clients:** a new version extracted to a new folder uses the client files of the copy used before, where they are. The README explains how to update.
 - **Home shows where the file stands:** five stages from client records to sign-off, what each still needs, and one next step that opens the right place. What an AI assistant is doing is below it, and moves to the top when it needs a decision.
 - **Open what the app writes:** after a letter or a working paper is saved, a link opens a copy. The message used to show only a path.
 - **Long pages list their parts:** planning and completion have a line of links at the top, with how much is left in each part.

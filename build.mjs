@@ -93,6 +93,7 @@ const REQUIRED = [
   ["eaf-logo.png", "the brand mark"],
   ["server.mjs", "the local API server"],
   ["tools/startup.mjs", "the start-up helper"],
+  ["tools/find-python.mjs", "the search for Python"],
   ["tools/agent-hub.mjs", "the live agent hub"],
   ["tools/mcp-server.mjs", "the MCP server"],
   ["tools/area-bridge.mjs", "the Node area bridge"],

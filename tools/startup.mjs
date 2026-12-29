@@ -10,14 +10,16 @@
  *   node tools/startup.mjs [--data <dir>] [--port <n>] [--check] [--no-open]
  *                          [--install <dir>] [--json]
  */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import net from "node:net";
-import { dirname, join, resolve } from "node:path";
+import os from "node:os";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import readline from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 
-import { DEFAULT_PORT, formatStamp, resolveWorkspace } from "./cli-workspace.mjs";
-import { resolvePython } from "./cli-engine.mjs";
+import { DEFAULT_PORT, formatStamp, resolveWorkspace, scanEngagements } from "./cli-workspace.mjs";
+import { choosePython } from "./find-python.mjs";
 
 const HEALTH_TIMEOUT_MS = 25000;
 
@@ -81,33 +83,9 @@ function pidAlive(pid) {
   }
 }
 function pythonProbe() {
-  const pythonExe = resolvePython();
-  return new Promise((done) => {
-    let out = "";
-    let err = "";
-    let child;
-    try {
-      child = spawn(pythonExe, ["-c", "import sys,openpyxl;print(sys.version.split()[0]);print(openpyxl.__version__)"], {
-        windowsHide: true,
-        stdio: ["ignore", "pipe", "pipe"],
-      });
-    } catch {
-      return done({ ok: false, executable: pythonExe, version: "", openpyxl: "", error: `${pythonExe} not found on PATH` });
-    }
-    child.stdout.on("data", (d) => { out += d; });
-    child.stderr.on("data", (d) => { err += d; });
-    child.on("error", () => done({ ok: false, executable: pythonExe, version: "", openpyxl: "", error: `${pythonExe} not found on PATH` }));
-    child.on("close", (code) => {
-      const lines = out.trim().split(/\r?\n/);
-      done({
-        ok: code === 0 && Boolean(lines[0]) && Boolean(lines[1]),
-        executable: pythonExe,
-        version: lines[0] || "",
-        openpyxl: lines[1] || "",
-        error: code === 0 ? "" : (err.trim().split(/\r?\n/).pop() || "python check failed"),
-      });
-    });
-  });
+  const found = choosePython();
+  return { ...found, ok: Boolean(found.version && !found.tooOld && found.openpyxl), missing: !found.version,
+    error: !found.version ? "Python not found" : found.tooOld ? `Python ${found.version} is too old` : found.openpyxl ? "" : "openpyxl is missing" };
 }
 function probePort(port) {
   return new Promise((done) => {
@@ -144,9 +122,24 @@ function openBrowser(url) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Where this person's client files were last used. A newer copy of the app, in a new folder, finds them here.
+const stateDir = process.env.EAF_STATE_DIR || (process.platform === "win32"
+  ? join(process.env.LOCALAPPDATA || join(os.homedir(), "AppData", "Local"), "External Auditor Framework")
+  : join(process.env.XDG_CONFIG_HOME || join(os.homedir(), ".config"), "external-auditor-framework"));
+const lastUsedFile = join(stateDir, "last-used.json");
+
 const workspace = resolveWorkspace({ root: opt.data || undefined, installDir });
-const dataRoot = workspace.dataRoot;
-const dataSource = workspace.source;
+let dataRoot = workspace.dataRoot;
+let dataSource = workspace.source;
+const ownsNothing = !scanEngagements(dataRoot).length;
+if (ownsNothing && (dataSource === "default" || (dataSource === "workspace.json" && dataRoot === join(installDir, "data")))) {
+  const last = readJson(lastUsedFile);
+  const found = last && typeof last.dataRoot === "string" ? resolve(last.dataRoot) : "";
+  if (found && found !== dataRoot && scanEngagements(found).length) {
+    dataRoot = found;
+    dataSource = "your previous copy";
+  }
+}
 const configPath = join(installDir, "workspace.json");
 const port = opt.port || workspace.port || DEFAULT_PORT;
 const serverFile = join(installDir, "server.mjs");
@@ -154,7 +147,7 @@ const engineFile = join(installDir, "engine", "audit_engine.py");
 const runtimeFile = join(dataRoot, "runtime.json");
 const url = `http://127.0.0.1:${port}/`;
 
-const py = await pythonProbe();
+let py = pythonProbe();
 const serverPresent = existsSync(serverFile);
 const enginePresent = existsSync(engineFile);
 const dataPresent = existsSync(dataRoot);
@@ -184,11 +177,52 @@ log(`  Install folder : ${installDir}`);
 log(`  Data root      : ${dataRoot} (${dataSource})`);
 log(`  Port           : ${port}`);
 log(`  Node           : ${process.version}`);
-log(`  Python         : ${py.ok ? `${py.version} (${py.executable})` : `NOT READY — ${py.error}`}`);
-log(`  openpyxl       : ${py.ok ? py.openpyxl : "MISSING"}`);
+log(`  Python         : ${py.version ? `${py.version} (${py.executable})` : "not found"}`);
+log(`  Excel support  : ${py.openpyxl ? `openpyxl ${py.openpyxl}` : "not installed"}`);
 log("");
 
-if (!py.ok) fail(4, "Python 3.11+ with openpyxl is required. Run: python -m pip install openpyxl");
+if (dataSource === "your previous copy") {
+  log("  Found the client files from the copy you used before:");
+  log(`    ${dataRoot}`);
+  log("  This copy will use them where they are. Do not delete that folder.");
+  log("");
+}
+
+if (py.missing) {
+  fail(3, `Python is not installed, or this computer can't find it.
+
+  1. Download Python from https://www.python.org/downloads/
+  2. Run it, and on the first page tick "Add python.exe to PATH".
+  3. Start the app again.`);
+}
+if (py.tooOld) {
+  fail(3, `Python ${py.version} is too old. The app needs Python 3.11 or newer.
+
+  Download it from https://www.python.org/downloads/ and start the app again.
+  The older version can stay installed.`);
+}
+if (!py.openpyxl) {
+  const command = `"${py.executable}" -m pip install -r "${join(installDir, "requirements.txt")}"`;
+  let agreed = false;
+  if (process.stdin.isTTY && process.stdout.isTTY && !opt.json && !opt.check) {
+    const ask = readline.createInterface({ input: process.stdin, output: process.stdout });
+    const answer = await ask.question("  The app needs a free Python package, openpyxl, to read and write Excel files.\n  Download and install it now? (y/n) ");
+    ask.close();
+    agreed = /^y(es)?$/i.test(answer.trim());
+  }
+  if (agreed) {
+    log("");
+    spawnSync(py.executable, ["-m", "pip", "install", "-r", join(installDir, "requirements.txt")], { stdio: "inherit" });
+    py = pythonProbe();
+  }
+  if (!py.openpyxl) {
+    fail(4, `The Python package openpyxl is ${agreed ? "still missing. Check the internet connection, or ask whoever looks after this computer" : "missing. The app uses it to read and write Excel files"}.
+
+  To install it, run:
+    ${command}
+  Then start the app again.`);
+  }
+}
 if (!serverPresent) fail(2, `server.mjs not found: ${serverFile}`);
 if (!enginePresent) fail(2, `engine/audit_engine.py not found: ${engineFile}`);
 
@@ -216,14 +250,19 @@ if (await probePort(port)) {
     if (opt.open) openBrowser(url);
     process.exit(0);
   }
-  fail(6, `Port ${port} is in use. Start with --port <other-port>.`);
+  fail(6, `Another program is using port ${port}. Close it, or start the app on another one:
+
+    npm start -- --port ${port + 1}`);
 }
 
 if (!dataPresent) mkdirSync(dataRoot, { recursive: true });
+if (configPresent && dataSource === "your previous copy") {
+  // The command line and connected agents read the folder from here, so they must find the same clients.
+  writeJson(configPath, { ...(readJson(configPath) || { schema: 1, app: "external-auditor-framework", port }), dataRoot });
+}
 if (!configPresent) {
-  const relativeRoot = dataRoot.toLowerCase().startsWith(installDir.toLowerCase())
-    ? dataRoot.slice(installDir.length).replace(/^[\\/]/, "") || "."
-    : dataRoot;
+  const inside = relative(installDir, dataRoot);
+  const relativeRoot = inside.startsWith("..") || isAbsolute(inside) ? dataRoot : inside || ".";
   writeJson(configPath, {
     schema: 1,
     app: "external-auditor-framework",
@@ -249,6 +288,7 @@ const child = spawn(process.execPath, [serverFile], {
     EAF_ROOT: dataRoot,
     EAF_DATA: dataRoot,
     EAF_PORT: String(port),
+    EAF_PYTHON: py.executable,
     EAF_ENGINE_DIR: join(installDir, "engine"),
   },
 });
@@ -271,6 +311,10 @@ const waitHealthy = async () => {
     if (child.exitCode !== null) return;
     if (await health(port)) {
       log(`  Ready: ${url}`);
+      log("  Keep this window open while you work. Close it to stop the app.");
+      if (["default", "workspace.json", "your previous copy"].includes(dataSource)) {
+        try { writeJson(lastUsedFile, { dataRoot, install: installDir, usedAt: formatStamp() }); } catch { /* only a convenience */ }
+      }
       if (opt.open) openBrowser(url);
       return;
     }
