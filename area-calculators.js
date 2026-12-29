@@ -2994,7 +2994,15 @@
         reportedTotal = round2(ledgers.reduce((t, v) => t + v, 0));
       }
       const diff = round2(computedTotal - (reportedTotal != null ? reportedTotal : computedTotal));
-      if (Math.abs(diff) > EPS) variances.push({ label: "Tax expense bridge vs reported", amount: diff });
+      // With a ledger amount on every row, opposite differences must not cancel out in the total.
+      const perComponent = ledgers.length > 1 && ledgers.length === evalRows.length && !totalRepeated;
+      if (perComponent) {
+        evalRows.forEach((row) => {
+          const gap = round2(row.currentYear - row.ledger);
+          if (Math.abs(gap) > EPS) variances.push({ label: `${row.component} vs ledger`, amount: gap });
+        });
+      }
+      if (Math.abs(diff) > EPS && !variances.length) variances.push({ label: "Tax expense bridge vs reported", amount: diff });
       return buildResult(meta, {
         status: variances.length > 0 ? "Exception" : "Agreed",
         alerts,

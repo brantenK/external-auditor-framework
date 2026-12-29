@@ -79,6 +79,9 @@ test("795.20 compares every component with its own ledger amount", () => {
   const deferred = { Component: "Deferred tax", "Current year": 20, Ledger: 20 };
   assert.equal(evaluate("795.20", current, deferred).status, "Agreed");
   assert.deepEqual(amounts(evaluate("795.20", current, { ...deferred, Ledger: 25 })), [-5]);
+  const offsetting = evaluate("795.20", { ...current, Ledger: 90 }, { ...deferred, Ledger: 35 });
+  assert.equal(offsetting.status, "Exception");
+  assert.deepEqual(amounts(offsetting), [15, -15]);
   assert.deepEqual(amounts(evaluate("795.20", { ...current, Ledger: 125 }, { ...deferred, Ledger: "" })), []);
 });
 
