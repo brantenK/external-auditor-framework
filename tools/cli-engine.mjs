@@ -14,6 +14,7 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
+import { engineInput } from "./command.mjs";
 import { ENGINE_ENTRY, INSTALL_DIR } from "./cli-workspace.mjs";
 
 export const EXIT = {
@@ -103,17 +104,22 @@ export function engineEnv(root, extra = {}) {
 export function runEngine(root, argv, options = {}) {
   const pythonExe = options.python || resolvePython();
   const args = ["-B", ENGINE_ENTRY, "--root", root, "--error-format", "json", ...argv];
-  const result = spawnSync(pythonExe, args, {
-    cwd: options.cwd || INSTALL_DIR,
-    encoding: "utf8",
-    timeout: options.timeoutMs ?? 240_000,
-    maxBuffer: 64 * 1024 * 1024,
-    windowsHide: true,
-    input: options.input === undefined
-      ? undefined
-      : typeof options.input === "string" ? options.input : JSON.stringify(options.input),
-    env: engineEnv(root, options.env || {}),
-  });
+  const source = options.input === undefined ? null
+    : engineInput(root, typeof options.input === "string" ? options.input : JSON.stringify(options.input));
+  let result;
+  try {
+    result = spawnSync(pythonExe, args, {
+      stdio: [source ? source.fd : "ignore", "pipe", "pipe"],
+      cwd: options.cwd || INSTALL_DIR,
+      encoding: "utf8",
+      timeout: options.timeoutMs ?? 240_000,
+      maxBuffer: 64 * 1024 * 1024,
+      windowsHide: true,
+      env: engineEnv(root, options.env || {}),
+    });
+  } finally {
+    source?.close();
+  }
 
   const stdout = result.stdout || "";
   const stderr = result.stderr || "";

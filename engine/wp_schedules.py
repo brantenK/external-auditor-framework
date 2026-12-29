@@ -914,9 +914,11 @@ def _months_table(accounts: list[dict], eng: dict) -> Table | None:
         return None
     keys = [divmod(end.year * 12 + end.month - 1 - back, 12) for back in range(11, -1, -1)]
     keys = [f"{year}-{month + 1:02d}" for year, month in keys]
-    held: dict[str, dict[str, float]] = {}
+    held: dict[str, dict[str, float]] = {str(row.get("code") or row.get("accountCode") or "").strip(): {} for row in accounts}
     for line in lines:
-        months = held.setdefault(str(line.get("accountCode") or "").strip(), {})
+        months = held.get(str(line.get("accountCode") or "").strip())
+        if months is None:
+            continue
         key = str(line.get("date") or "")[:7]
         months[key] = months.get(key, 0.0) + (to_float(line.get("debit"), 0.0) or 0.0) - (to_float(line.get("credit"), 0.0) or 0.0)
     names = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")

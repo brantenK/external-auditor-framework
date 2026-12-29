@@ -25,7 +25,8 @@
     if (!raw) return "";
     const negative = /^\(.*\)$/.test(raw) || /^[-\u2212]/.test(raw) || /-$/.test(raw);
     raw = raw.replace(/^\(|\)$/g, "").replace(/^[-\u2212+]|-$/g, "").replace(/^(?:R|ZAR|USD|EUR|GBP|[$\u20ac\u00a3])/i, "").replace(/^[-\u2212]/, "");
-    if (/^\d+,\d{2}$/.test(raw)) raw = raw.replace(",", ".");
+    if (/^\d{1,3}(\.\d{3})+,\d+$/.test(raw)) raw = raw.replace(/\./g, ""); // 1.234,56
+    if (/^\d+,\d{1,2}$/.test(raw)) raw = raw.replace(",", ".");
     if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(raw)) raw = raw.replace(/,/g, "");
     if (!/^(\d+(\.\d*)?|\.\d+)$/.test(raw)) return null;
     return negative ? -Number(raw) : Number(raw);

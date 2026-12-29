@@ -14,6 +14,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Checks in words:** every paper says "Agrees to the trial balance" or "Agrees to the invoice" where it used to show a symbol that needed the legend.
 - **Sheet names:** the tabs of an exported paper carry the name of the paper beside its reference. The first column stays in view on wide sheets.
 
+### Faster saving
+- **Large ledgers:** a save with 50,000 ledger lines takes about a third of the time it did, and a paper opens sooner. The app reads the ledger again only when it changed.
+- **Long engagements:** the history used to keep a full copy of every working paper with each save, so each save took longer than the last. It now records the papers that changed. Files saved by earlier versions open as before and carry on.
+- **Before you go back to an older version:** once this version has saved a change to an engagement, versions up to 1.2.0 can't open it. They list it as unavailable and say "The engagement records could not be read or verified." Nothing is lost: open it with this version again. Update every computer that shares a client folder at the same time. From this version on, the app says in plain words when a file was saved by a newer one.
+
+### Fixed (typing and opening)
+- **Amounts such as 1.234,56:** a cell in a paper refused them, though the forms took them.
+- **A paper opened during a save:** it could show schedules from before the save beside figures from after it. It is now made again from one version.
+
+### Fixed (Mac)
+- **A save that could hang:** now and then, filling the lead sheets or saving a large file on a Mac waited for minutes and then failed. The app now hands large work to the engine in a way that macOS can't stall.
+
 ### Fixed (working papers)
 - **A February year-end:** the paper for expenses could not be exported for a year ending on 28 February in a leap year, and a few checks started the year on 29 February or 2 March. The year now starts on 1 March, and the next year of a February year-end ends on the last day of February.
 - **An invoice that differs from the ledger:** section 5 of the Excel paper could show its amount with VAT beside a ledger amount without. It now shows the amount before VAT, so the variance is the real one. The class schedules also show the invoice's description, the ledger amount including tax and the tax recalculation, as on screen.

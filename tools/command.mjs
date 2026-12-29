@@ -12,6 +12,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 export const DEFAULT_PORT = 4175;
@@ -245,7 +246,31 @@ export function resolveWorkspace(releaseDir, env = process.env) {
 }
 
 /** Read the engine-published live model (atomic file, one JSON row per line). */
+const liveReads = new Map();
+
+/**
+ * The published workspace. Reading it is quick to repeat: the file is replaced as a whole on every save, so
+ * until then the last reading stands. What it returns is shared, so callers read it and never change it.
+ */
 export function readLive(file) {
+  let info;
+  try {
+    info = fs.statSync(file, { bigint: true });
+  } catch {
+    return parseLive(file, new Map());
+  }
+  const stamp = `${info.ino}:${info.mtimeNs}:${info.size}`;
+  const held = liveReads.get(file);
+  if (held?.stamp === stamp) return held.model;
+  const ledgers = new Map();
+  const model = parseLive(file, ledgers, held?.ledgers);
+  liveReads.set(file, { stamp, model, ledgers });
+  return model;
+}
+
+const LEDGER_LINE = /^\{"kind": "ledger", "engagement_id": "([^"\\]+)", "ledgerKey": "([0-9a-f]{64})"/;
+
+function parseLive(file, ledgers, heldLedgers) {
   const model = {
     preferences: {},
     engagements: new Map(),
@@ -264,6 +289,13 @@ export function readLive(file) {
   model.syncedAt = formatStamp(fs.statSync(file).mtimeMs);
   for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
     if (!line.trim()) continue;
+    const ledger = LEDGER_LINE.exec(line.slice(0, 400));
+    if (ledger && heldLedgers?.has(ledger[2])) {
+      ledgers.set(ledger[2], heldLedgers.get(ledger[2]));
+      const eng = model.engagements.get(ledger[1]);
+      if (eng) eng.glLines = heldLedgers.get(ledger[2]);
+      continue;
+    }
     let record;
     try {
       record = JSON.parse(line);
@@ -278,7 +310,11 @@ export function readLive(file) {
     }
     if (record.kind === "preferences") model.preferences = payload;
     else if (record.kind === "engagement") model.engagements.set(record.engagement_id, payload);
-    else if (record.kind === "history" || record.kind === "tbRecons" || record.kind === "samples") {
+    else if (record.kind === "ledger") {
+      ledgers.set(record.ledgerKey, payload);
+      const eng = model.engagements.get(record.engagement_id);
+      if (eng) eng.glLines = payload;
+    } else if (record.kind === "history" || record.kind === "tbRecons" || record.kind === "samples") {
       if (!model.rows.has(record.engagement_id)) {
         model.rows.set(record.engagement_id, { history: [], tbRecons: [], samples: [] });
       }
@@ -339,10 +375,22 @@ export function summaries(model) {
 export function withoutLedger(engagement, heldKey = null) {
   const lines = engagement?.glLines;
   if (!Array.isArray(lines) || !lines.length) return engagement;
-  const ledgerKey = createHash("sha256").update(JSON.stringify(lines)).digest("hex").slice(0, 24);
+  const ledgerKey = engagement.ledgerKey || createHash("sha256").update(JSON.stringify(lines)).digest("hex").slice(0, 24);
   if (heldKey !== null && heldKey !== ledgerKey) return { ...engagement, ledgerKey };
   const { glLines: _held, ...rest } = engagement;
   return { ...rest, ledgerKey, ledgerHeld: true };
+}
+
+/**
+ * A paper is made of schedules worked out from the published file and of what the engine reads itself. A save in
+ * between would mix two versions on one paper, so it is made again until both are of the same one.
+ */
+export async function sameVersion(read, build, tries = 4) {
+  for (let attempt = 1; ; attempt += 1) {
+    const engagement = read();
+    const built = await build(engagement);
+    if (!built.revision || built.revision === engagement.revision || attempt >= tries) return built;
+  }
 }
 
 /** Shapes every read payload must carry. */
@@ -363,6 +411,55 @@ function engineEnv(paths) {
   };
 }
 
+/** Removes what an interrupted run left behind. No run lasts an hour. */
+function clearOldInputs(engineFolder) {
+  for (const name of fs.readdirSync(engineFolder)) {
+    if (!/^input-[A-Za-z0-9]{6}$/.test(name)) continue;
+    const left = path.join(engineFolder, name);
+    try {
+      if (Date.now() - fs.statSync(left).mtimeMs > 3_600_000) fs.rmSync(left, { recursive: true, force: true });
+    } catch {
+      /* another run is removing it */
+    }
+  }
+}
+
+/**
+ * What the engine reads, as an open file. macOS can lose the signal that a pipe has room again, and a large save
+ * through a pipe then waits until it times out. The file stays in the workspace, only this user can read it, and
+ * close() removes it.
+ */
+export function engineInput(root, input) {
+  const engineFolder = path.join(root, "_engine");
+  let dir;
+  try {
+    if (!fs.existsSync(engineFolder)) throw new Error("not there yet");
+    clearOldInputs(engineFolder);
+    dir = fs.mkdtempSync(path.join(engineFolder, "input-"));
+  } catch {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "eaf-input-"));
+  }
+  const file = path.join(dir, "input.json");
+  let fd;
+  const close = () => {
+    if (fd !== undefined) fs.closeSync(fd);
+    fd = undefined;
+    try {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
+    } catch {
+      /* a virus scanner may still hold it: clearOldInputs removes it later */
+    }
+  };
+  try {
+    fs.writeFileSync(file, input, { encoding: "utf8", mode: 0o600 });
+    fd = fs.openSync(file, "r");
+  } catch (error) {
+    close();
+    throw error;
+  }
+  return { fd, close };
+}
+
 export function runEngine(paths, args, { input = null, timeoutMs = 120000 } = {}) {
   const script = path.join(paths.engineDir, "audit_engine.py");
   const pythonExe = resolvePython();
@@ -372,14 +469,18 @@ export function runEngine(paths, args, { input = null, timeoutMs = 120000 } = {}
     let settled = false;
     let timer = null;
     let child;
+    let source = null;
     const finish = (result) => {
       if (settled) return;
       settled = true;
+      source?.close();
       if (timer) clearTimeout(timer);
       resolve(result);
     };
     try {
+      if (input != null) source = engineInput(paths.dataRoot, input);
       child = spawn(pythonExe, ["-B", script, ...args], {
+        stdio: [source ? source.fd : "ignore", "pipe", "pipe"],
         cwd: paths.engineDir,
         env: engineEnv(paths),
         windowsHide: true,
@@ -396,6 +497,9 @@ export function runEngine(paths, args, { input = null, timeoutMs = 120000 } = {}
       }
       finish({ code: -2, stdout, stderr: `The engine did not finish within ${Math.round(timeoutMs / 1000)}s.` });
     }, timeoutMs);
+    // A letter such as é can arrive split over two chunks.
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
     child.stdout.on("data", (chunk) => {
       stdout += chunk;
     });
@@ -404,11 +508,6 @@ export function runEngine(paths, args, { input = null, timeoutMs = 120000 } = {}
     });
     child.on("error", (error) => finish({ code: -1, stdout, stderr: String(error && error.message), error }));
     child.on("close", (code) => finish({ code, stdout, stderr }));
-    if (input != null) {
-      child.stdin.end(input, "utf8");
-    } else {
-      child.stdin.end();
-    }
   });
 }
 
