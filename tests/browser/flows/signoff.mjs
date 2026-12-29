@@ -5,7 +5,7 @@ import { GL, PDF, TB, file, screens } from "../small-client.mjs";
 export default async function signoff() {
   const app = await startApp();
   const ui = await openBrowser("signoff");
-  const { page, step, shot, time } = ui;
+  const { page, step, shot, time, expect } = ui;
   const { nav, hub, text, toast, quiet, saved, role, start, bringIn } = screens(ui, app);
   // Fields can be redrawn while the form is filled in, so find each one again.
   const each = async (sel, fn) => { for (let i = 0, n = await page.locator(sel).count(); i < n; i += 1) await fn(page.locator(sel).nth(i)); };
@@ -162,6 +162,7 @@ export default async function signoff() {
         .catch(async () => { throw new Error(await text("#modalCard")); });
     };
     await step("an approval dated in the future is refused", async () => {
+      const allowed = expect(/422.*\/command/);
       await page.click('[data-review-action="prepared"]');
       await page.fill("#reviewReference", "Read the whole file");
       await page.fill("#reviewApprovalSource", `Signed memo of 2 March ${new Date().getFullYear() + 1}`);
@@ -171,6 +172,7 @@ export default async function signoff() {
       if (await page.evaluate(() => document.getElementById("modalBackdrop").classList.contains("hidden"))) throw new Error("The form closed, so what was typed is gone");
       await page.click("#mCancel");
       await page.waitForFunction(() => document.getElementById("modalBackdrop").classList.contains("hidden"), null, { timeout: 5000 });
+      allowed();
     });
     await step("submit for review", () => sign("prepared"));
     await step("record every review check", async () => {
