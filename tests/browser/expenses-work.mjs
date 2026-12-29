@@ -132,6 +132,56 @@ export const CUTOFF = {
   6180: "January's hosting invoice is for January and is not in 2025.", 6500: "Interest runs to 31 December.", 6510: "Revalued at the 31 December rate.",
 };
 
+/** Each December entry by its ledger reference: document number, its date, when it was received or used, the evidence, and what was found. */
+export const BEFORE_YEAR_END = {
+  "PAY-2025-12-02": ["Run 12", "2025-12-23", "Work done 1 to 31 December", "Payroll summary 2025", "The run holds the same ten people as November. All of it is December work."],
+  "PAY-2025-12-03": ["Run 12", "2025-12-23", "Work done 1 to 31 December", "Payroll summary 2025", "Hours agreed to December clock cards."],
+  "PAY-2025-12-04": ["Run 12", "2025-12-23", "Work done 1 to 31 December", "Payroll summary 2025", "Payroll tax recalculated on the December run."],
+  "JNL-MAN-2025-01-01": ["Minute 14", "2025-12-12", "Service during 2025", "Client documents", "The board approved the bonus on 12 December for 2025. It was paid in January 2026."],
+  "ACC-YE-2025-01-01": ["Leave list", "2025-12-31", "Days owed at 31 December", "Payroll summary 2025", "Days owed times daily pay recalculated for all staff: 6,400.00."],
+  "RNT-2025-12-01": ["KIP-2512", "2025-12-01", "December 2025", "Rent and utility invoices 2025", "Agreed to the lease and the December meter reading."],
+  "ACC-YE-2025-02-02": ["KIP-2601-E", "2026-01-09", "Electricity used 1 to 31 December", "Invoices received January 2026", "Invoiced in January for December, so the accrual is right."],
+  "INS-2025-12-01": ["HCI-2218", "2025-01-06", "Cover 1 January to 31 December", "Insurance policy and premium invoice", "The last twelfth of the premium. Cover ends on 31 December, so nothing is prepaid."],
+  "JNL-MAN-2025-03-01": ["No invoice", "2026-01-14", "Claim from a contract that ended in 2025", "Attorney letter 14 January 2026", "The event was in 2025 and a payout is probable, so the provision belongs to 2025."],
+  "ACC-YE-2025-02-01": ["NGA-0912", "2025-12-30", "Interim visit, 6 October to 12 December", "Audit and legal invoices 2025", "Agreed to the timesheets of the interim visit."],
+  "MKT-2025-12-01": ["BFM-127", "2025-12-23", "Trade show on 11 December", "Marketing invoices and reports 2025", "Agreed to the dated photos of the stand."],
+  "MKT-2025-12-02": ["118", "2025-12-22", "Repair finished on 22 December", "Repair invoices and job cards 2025", "The foreman signed the job card on 22 December."],
+  "DEP-2025-12-01": ["Register", "2025-12-31", "December 2025", "Fixed asset register 2025", "One twelfth of the yearly charge of 97,200.00."],
+  "AMR-2025-12-01": ["Register", "2025-12-31", "December 2025", "Fixed asset register 2025", "One twelfth of the yearly charge of 23,400.00."],
+  "IT-2025-12-02": ["Statement 12", "2025-12-31", "December 2025", "Bank statements 2025", "Agreed to the charges on the December statement."],
+  "JNL-MAN-2025-02-01": ["Ageing", "2025-12-31", "Customers owing at 31 December", "Client documents", "Recalculated from the customer ageing at 31 December."],
+  "IT-2025-12-01": ["CCH-1225", "2025-12-14", "December 2025", "IT hosting invoices 2025", "Agreed to the December hosting report."],
+  "PET-2025-12-01": ["Slips 88 to 93", "2025-12-30", "2 to 30 December", "Client documents", "Six slips, all dated December."],
+  "LON-PMT-2025-Q4-02": ["Schedule, line 12", "2025-12-31", "1 October to 31 December", "Loan and lease schedules", "Interest for the quarter recalculated."],
+  "LSE-2025-12-02": ["Schedule, line 24", "2025-12-31", "December 2025", "Loan and lease schedules", "Interest for the month recalculated."],
+  "FX-2025-Q4-01": ["Rates", "2025-12-31", "Balances at 31 December", "Bank statements 2025", "Recalculated at the central bank's closing rate for 31 December."],
+};
+
+/** The invoices received in January: account, details, ledger date, amount, number, its date, what it covers, and what was found. */
+export const AFTER_YEAR_END = [
+  ["6100", "Kopanong Industrial Park, rent", "2026-01-08", 12200, "KIP-2601", "2026-01-01", "January 2026", "January rent. Not a 2025 cost."],
+  ["6100", "Kopanong Industrial Park, electricity", "2026-01-12", 4200, "KIP-2601-E", "2026-01-09", "Used 1 to 31 December 2025", "A 2025 cost. It is accrued in 2025, see ACC-YE-2025-02-02."],
+  ["6180", "Cedar Cloud Hosting", "2026-01-15", 4150, "CCH-0126", "2026-01-14", "January 2026", "The report covers January. Not a 2025 cost."],
+  ["6130", "Brightline Field Marketing", "2026-01-26", 4200, "BFM-017", "2026-01-23", "Show on 20 January 2026", "The stand was used in January."],
+  ["6140", "Vukani Plant Services", "2026-01-26", 3750, "VPS-0126", "2026-01-24", "Service on 22 January 2026", "The job card is dated 22 January."],
+  ["6110", "Halden Commercial Insurers", "2026-01-07", 39600, "HCI-2397", "2026-01-06", "Cover January to December 2026", "The new policy starts on 1 January 2026."],
+  ["6120", "Mabena Steyn Attorneys", "2026-01-30", 6500, "MSA-1201", "2026-01-28", "Advice given 19 to 27 January 2026", "All time on the bill is in January."],
+  ["6120", "Northgate Auditors, first bill for the year-end visit", "2026-01-30", 15000, "NGA-0940", "2026-01-29", "Visit from 19 January 2026", "The timesheets start on 19 January."],
+  ["6180", "Lowveld Office Supplies", "2026-01-19", 1180, "LOS-4471", "2026-01-16", "Delivered 16 January 2026", "The delivery note is dated 16 January."],
+  ["6140", "J. Moyo Welding", "2026-01-22", 2900, "121", "2026-01-20", "Repair on 19 January 2026", "The job card is dated 19 January."],
+  ["6130", "Veld Travel", "2026-01-28", 3350, "VT-7702", "2026-01-27", "Flights on 20 and 21 January 2026", "The travel was in January."],
+];
+
+/** What the work on each sheet shows. */
+export const SHEET_CONCLUSIONS = {
+  disclosure: "Each class of expense agrees to its note in the draft financial statements. Audit fees are shown separately.",
+  analytical: "One movement is above performance materiality, audit and legal fees, and it is explained by EXC-0001 and the new provision. The other thirteen are smaller, and each reason was agreed to a document.",
+  completeness: "The ledger agrees to the trial balance on all 14 accounts. No monthly charge is missing or doubled.",
+  cutoff: "All 21 December entries belong to 2025. Of the eleven January invoices one is for 2025, and it is accrued. The only cut-off error on this section is last year's audit fee, EXC-0001.",
+  journals: "All six year-end journals agree to support. No related party was found among the suppliers.",
+  presentation: "None of the items tested is in the wrong class of expense.",
+};
+
 export const PROCEDURES = {
   L1: ["Agreed all 14 accounts to the trial balance and the ledger, one at a time. No differences. Last year's column agreed to the signed 2024 financial statements.", "Prior year signed financial statements 2024"],
   L2: ["Compared all 14 accounts with last year. Only audit, legal and professional moved by more than performance materiality of 33,750: up 34,000. Of this 28,000 is last year's audit fee (EXC-0001) and 10,000 is a new legal provision. Each reason is on the Analytical sheet and was agreed to a document.", "Meeting with the finance manager 12 February 2026"],
@@ -143,7 +193,7 @@ export const PROCEDURES = {
   C5: ["Read the eleven invoices received and the payments made in January 2026. One belongs to 2025, December electricity of 4,200.00, and it is accrued. Read the asset additions for repairs treated as assets: none.", "Invoices received January 2026"],
   A6: ["Added the ledger amounts and the invoice amounts separately: 154,700.00 and 144,400.00. The difference is the 10,000.00 provision, which has no invoice, and the 300.00 in EXC-0002.", "Repair invoices and job cards 2025"],
   A7: ["Recalculated VAT at 15% on the 12 invoices that show it: all agree. One supplier is not registered and charged none. All 13 invoices add up.", "Repair invoices and job cards 2025"],
-  CO8: ["Read the last entry of the year on every account and the January 2026 invoices. Electricity and the interim audit fee are in the right year. Last year's audit fee is not, and is recorded as EXC-0001.", "Invoices received January 2026"],
+  CO8: ["Agreed all 21 entries posted in December and the eleven invoices received in January 2026, each to its document. All are in the right year. Last year's audit fee, found in the sample, is not, and is recorded as EXC-0001.", "Invoices received January 2026"],
   CL9: ["Read what each of the 14 items was for. The press guard was repaired and not improved, so it is an expense. No item is payroll, an asset or another company's cost.", "Repair invoices and job cards 2025"],
   "P&D10": ["Agreed depreciation, amortisation, audit fees, lease interest and employee costs in notes 4, 9 and 14 to this lead sheet. The audit fee note shows 57,500.00 and says that 28,000.00 is for 2024.", "Draft financial statements 2025"],
   "P&D11": ["Read the VAT number and the words 'Tax invoice' on the 12 invoices with VAT. All are valid. No VAT was claimed on the welder's invoice or on the provision.", "Repair invoices and job cards 2025"],

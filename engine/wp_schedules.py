@@ -65,10 +65,19 @@ class Paper:
     sheet_title: str = ""
     key: str = ""  # The name the app's screens know it by.
     blank: bool = False  # Nothing is recorded on it, so only the screen shows it.
+    shape: list = field(default_factory=list)  # Columns the sheet is always laid out for, also before anything is typed under them.
     typed: dict = field(default_factory=dict)  # Where the purpose, evidence, notes and conclusion are kept.
 
 
 # --- What belongs to a section ----------------------------------------------
+
+def assertion_name(proc: dict, labels: dict) -> str:
+    """What a procedure tests, in words."""
+    if proc.get("assertionId") == "_lead":
+        return "All"
+    said = proc.get("assertionLabel") or labels.get(proc.get("assertionId")) or proc.get("assertionId") or proc.get("assertion")
+    return "All" if str(said or "") == "_lead" else humanize(said) if said and str(said).islower() else said
+
 
 def section_aliases(section: dict, context: dict) -> set[str]:
     values = [section.get(key) for key in ("code", "areaId", "casewareRef", "internationalRef", "leadRef")]
@@ -418,6 +427,31 @@ def _cutoff_tables(holder: dict, kinds=("invoice", "credit"), path: list | None 
                     Column("Number"), Column("Details", width=28), Column("Document date", width=13), Column("Amount excl. tax", "money", total=True),
                     Column(other[0], width=13), Column("Ledger date", width=13), Column("Correct period", width=13), Column("Comments", width=30),
                 ], rows, total="Total" if filled else "", spare=not filled))
+    return tables
+
+
+def _cutoff_entry_columns() -> list[Column]:
+    return [Column("Account", width=10), Column("Ledger reference", width=21), Column("Ledger date", width=12), Column("What it is for", width=34),
+            Column("Amount excl. tax", "money", total=True, width=14), Column("Document number", width=15), Column("Document date", width=12),
+            Column("When received or used", width=24), Column("Evidence", width=24), Column("Correct period", width=11), Column("What was checked and found", width=44)]
+
+
+def _cutoff_entries(holder: dict, live: bool = False) -> list[Table]:
+    """The ledger entries and invoices looked at on each side of the year end, one line each."""
+    saved = (holder.get("cutoffRows") or {}).get("entries") if isinstance(holder.get("cutoffRows"), dict) else None
+    sides = saved if isinstance(saved, dict) else {}
+    words = {"Y": "Yes", "N": "NO", "": "Not concluded"}
+    tables = []
+    for side in ("before", "after"):
+        rows, filled = _typed_rows(sides.get(side) or [], ["lead", "cutoffRows", "entries", side],
+                                   ("account", "glRef", "glDate", "details", "amount", "docNo", "docDate", "servicePeriod", "evidenceRef", "correctPeriod", "comments"),
+                                   ("text", "text", "date", "text", "money", "text", "date", "text", "evidence", "yn", "text"), live)
+        for row in rows:
+            if not isinstance(row, EntryRow):
+                said = str(bare(row[9]) or "")
+                row[9] = Edit(words.get(said, said), row[9].path, "choice", options="yn", raw=said)
+        if rows:
+            tables.append(Table(f"ENTRIES TESTED {side.upper()} YEAR END", _cutoff_entry_columns(), rows, total="Total" if filled else "", spare=not filled))
     return tables
 
 
@@ -951,7 +985,10 @@ def _ledger_totals(eng: dict) -> dict[str, tuple[float, int]]:
     return {code: (round(total, 2), count) for code, (total, count) in held.items()}
 
 
-def fixed_papers(code: str, lead: dict, eng: dict, context: dict) -> list[Paper]:
+PLANNED_WORK = "WHERE EACH PROCEDURE IS DONE"
+
+
+def fixed_papers(code: str, lead: dict, eng: dict, context: dict, section: dict | None = None) -> list[Paper]:
     """Work kept directly on the 700, 720 and 750 lead sheets rather than in a schedule."""
     listed = {str(item.get("key")): item for item in context.get("workingPapers") or [] if isinstance(item, dict)}
     live = bool(context.get("live"))
@@ -964,14 +1001,17 @@ def fixed_papers(code: str, lead: dict, eng: dict, context: dict) -> list[Paper]
         """A paper with nothing recorded is made for the screen alone, and only where the section has such a paper."""
         tables = [table for table in tables if table and (live or not table.spare)]
         details = [pair for pair in details or [] if live or recorded(pair[1])]
-        filled = any(not table.spare for table in tables) or any(recorded(pair[1]) for pair in details)
         key = next((key for key in ([keys] if isinstance(keys, str) else keys) if key in listed), "")
+        spot = f"concl.{key or keys}"
+        concluded = fields.get(spot)
+        filled = any(not table.spare for table in tables) or any(recorded(pair[1]) for pair in details) or bool(concluded)
         if not filled and not (key and (tables or details)):
             return
         info = listed.get(key, {})
         papers.append(Paper(ref=str(info.get("ref") or f"{code} {fallback}"), other_ref=str(info.get("internationalRef") or ""),
                             name=str(info.get("name") or fallback), purpose=purpose, tables=tables, details=details,
-                            needs_conclusion=False, key=key, blank=not filled, **extra))
+                            needs_conclusion=False, key=key, blank=not filled, conclusion=plain(concluded),
+                            typed={"conclusion": Edit(concluded, [*_FIELD, spot], raw=concluded)} if key else {}, **extra))
 
     def number_of(row: dict) -> str:
         return str(row.get("code") or row.get("accountCode") or "").strip()
@@ -980,7 +1020,21 @@ def fixed_papers(code: str, lead: dict, eng: dict, context: dict) -> list[Paper]
         return Edit(fields.get(key), [*_FIELD, key], kind)
 
     procedures = [row for row in lead.get("procedures") or [] if isinstance(row, dict)]
+    labels = context.get("assertionLabels") if isinstance(context.get("assertionLabels"), dict) else {}
+    section = section or {}
+    planned = [] if procedures or "procedures" not in listed else [row for row in section.get("procedures") or [] if isinstance(row, dict)]
+    aliases = section_aliases(section, context) if section else set()
+    risks = [row for row in (eng.get("planning") or {}).get("risks") or []
+             if isinstance(row, dict) and "procedures" in listed and belongs(row.get("section"), aliases) and recorded(row.get("description"))]
     paper("procedures", "Procedures and risk", "Plan the work on this section and record where each procedure was done.", [
+        Table("RISKS THIS WORK ANSWERS", [Column("Rating", width=9), Column("Risk", width=39, span=2), Column("Response", width=61, span=3), Column("Assertion", width=35, span=2)],
+              [[plain(row.get("rating")), plain(row.get("description")), plain(row.get("response")) or "None recorded",
+                labels.get(row.get("assertion")) or humanize(row.get("assertion"))] for row in risks]) if risks else None,
+        # The paper each one points to becomes a link once every sheet has its name.
+        Table(PLANNED_WORK, [Column("Ref", width=9), Column("Procedure", width=78), Column("Assertion", width=22), Column("Working paper", width=22), Column("Status", width=13)],
+              [[row.get("ref") or row.get("id"), plain(row.get("description") or row.get("title") or row.get("text")), assertion_name(row, labels),
+                plain(row.get("schedule")), plain(row.get("status")) or "Planned"] for row in planned],
+              note="What was done and found on each one is in section 4 of the lead sheet.") if planned else None,
         Table("PROCEDURES", [Column("Ref", width=9), Column("Working paper", width=20), Column("Procedure", width=70), Column("Status", width=13),
                              Column("Evidence", width=16)],
               [[row.get("ref"), row.get("sheet"), row.get("text") or row.get("description"),
@@ -1056,9 +1110,11 @@ def fixed_papers(code: str, lead: dict, eng: dict, context: dict) -> list[Paper]
     if "cutoff" in listed:
         paper("completeness", "Completeness", "Show that the expenses are complete: each account agrees to the ledger, and a cost that comes every month is there every month.",
               [ledger_table, months_table], noted)
-        paper("cutoff", "Cut-off", "Test that entries around the year end are in the right period.", [cutoff_table])
+        paper("cutoff", "Cut-off", "Test that entries around the year end are in the right period: the last entries of the year, and the first invoices after it.",
+              [cutoff_table, *_cutoff_entries(lead, live)], shape=_cutoff_entry_columns() if accounts else [])
     else:
-        paper("completeness", "Completeness and cut-off", purpose, [ledger_table, months_table, cutoff_table], noted)
+        paper("completeness", "Completeness and cut-off", purpose, [ledger_table, months_table, cutoff_table, *(_cutoff_entries(lead, live) if accounts else [])], noted,
+              shape=_cutoff_entry_columns() if accounts else [])
 
     matters = [row for row in lead.get("matters") or [] if isinstance(row, dict)]
     matter_rows, filled = _typed_rows(lead.get("matters") or [], ["lead", "matters"], ("matter", "amount", "why", "to", "status"), ("text", "money", "text", "text", "matterStatus"), live, ("status",))
@@ -1086,7 +1142,8 @@ def fixed_papers(code: str, lead: dict, eng: dict, context: dict) -> list[Paper]
     paper("presentation", "Presentation and disclosure", "Follow up classification findings from the vouching schedules.", [
         Table("CLASSIFICATION FINDINGS", [Column("Schedule", width=14), Column("Date", width=12), Column("Description", width=30),
                                           Column("Amount", "money", total=True), Column("Finding", width=24), Column("Cleared", width=20)],
-              findings, total="Total") if findings else Table("CLASSIFICATION FINDINGS", [Column("Result")], [["No classification finding is recorded on the items tested."]], spare=True)])
+              findings, total="Total") if findings else Table("CLASSIFICATION FINDINGS", [Column("Result")], [["No classification finding is recorded on the items tested."]],
+                                                  spare="presentation" not in listed or not any(isinstance(row, dict) and recorded((row.get("work") or {}).get("classification")) for cls in classes for row in cls.get("rows") or []))])
 
     revenue = to_float(lead.get("totalCy"), None)
     if revenue is None:
@@ -1201,7 +1258,7 @@ def section_papers(eng: dict, section: dict, context: dict) -> tuple[list[Paper]
         papers.append(catalogue_paper(key, schedule, info, live))
         papers[-1].blank = is_empty(schedule)
     code = str(section.get("code") or "").strip()
-    papers += fixed_papers(code, lead, eng, context)
+    papers += fixed_papers(code, lead, eng, context, section)
     papers += occurrence_papers(lead, eng, context, section)
     papers += vouching_papers(lead, eng, context)
     papers.sort(key=lambda paper: [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", paper.ref)])
@@ -1242,7 +1299,7 @@ def render(wb, paper: Paper, header: list[tuple[str, Any]], title: str, main_she
         return Edit(words, spot.path, spot.kind, raw=plain(spot.raw)) if spot else words
     # An empty table never sets the layout, or the sheet would be laid out differently in Excel.
     shaping = [table for table in paper.tables if not table.spare] or paper.tables[:1]
-    widest = max((table.columns for table in shaping), key=len, default=[])
+    widest = max([*(table.columns for table in shaping), paper.shape], key=len)
     paper.tables = [table for table in paper.tables if not table.spare or len(table.columns) <= max(8, len(widest))]
     widths = [column.width / column.span for column in _fit(widest, 8) for _ in range(column.span)] or [16.0] * 8
     widths[0] = max(widths[0], 16)
@@ -1314,3 +1371,4 @@ def render(wb, paper: Paper, header: list[tuple[str, Any]], title: str, main_she
         sheet.pairs([("Conclusion", typed("conclusion", paper.conclusion or "No conclusion recorded on this paper."))])
     else:
         sheet.pairs([("Conclusion", Link("Concluded on the lead sheet", main_sheet))])
+        listed([("On this sheet", typed("conclusion", ""))] if "conclusion" in paper.typed else [])
