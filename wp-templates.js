@@ -1189,8 +1189,8 @@ const eafWpTemplates = (function () {
                     </td>
                     <td><input class="wp750-input wp750-mono" data-wp-seq-field="docNo" data-wp-seq-kind="${esc(k)}" data-wp-seq-idx="${idx}" value="${esc(r.docNo || "")}" placeholder="No." aria-label="${esc(label)} number row ${idx + 1}" /></td>
                     <td><input class="wp750-input wp750-mono" type="date" data-wp-seq-field="date" data-wp-seq-kind="${esc(k)}" data-wp-seq-idx="${idx}" value="${esc(r.date || "")}" aria-label="Date row ${idx + 1}" /></td>
-                    <td><input class="wp750-input" data-wp-seq-field="details" data-wp-seq-kind="${esc(k)}" data-wp-seq-idx="${idx}" value="${esc(r.details || "")}" placeholder="Sequence gap / void / duplicate detail" aria-label="Details row ${idx + 1}" /></td>
-                    <td><input class="wp750-input" data-wp-seq-field="explanation" data-wp-seq-kind="${esc(k)}" data-wp-seq-idx="${idx}" value="${esc(r.explanation || "")}" placeholder="Management explanation / evidence" aria-label="Explanation row ${idx + 1}" /></td>
+                    <td><textarea class="wp750-input wp-grow" rows="1" data-wp-seq-field="details" data-wp-seq-kind="${esc(k)}" data-wp-seq-idx="${idx}" placeholder="Sequence gap / void / duplicate detail" aria-label="Details row ${idx + 1}">${esc(r.details || "")}</textarea></td>
+                    <td><textarea class="wp750-input wp-grow" rows="1" data-wp-seq-field="explanation" data-wp-seq-kind="${esc(k)}" data-wp-seq-idx="${idx}" placeholder="Management explanation / evidence" aria-label="Explanation row ${idx + 1}">${esc(r.explanation || "")}</textarea></td>
                     <td><button type="button" class="btn btn-sm" data-wp-seq-del="${idx}" data-wp-seq-kind="${esc(k)}">Remove</button></td>
                   </tr>`).join("")
                 : `<tr><td colspan="6" class="wp750-empty">No sequence gaps, voids or duplicates recorded yet. Click "+ Add sequence finding" when the sequence test identifies an item.</td></tr>`}
@@ -1278,6 +1278,7 @@ const eafWpTemplates = (function () {
                 <th style="width:115px">GL date</th>
                 <th style="width:165px">Period check</th>
                 <th style="width:95px">Correct period</th>
+                <th style="width:140px">Evidence</th>
                 <th style="width:160px">Comments</th>
                 <th style="width:76px">Action</th>
               </tr>
@@ -1289,7 +1290,7 @@ const eafWpTemplates = (function () {
                   return `
                     <tr class="${ev.mismatch ? "wp750-attention" : ""}">
                       <td><input class="wp750-input wp750-mono" data-wp-cutoff-field="docNo" data-wp-cutoff-kind="${esc(k)}" data-wp-cutoff-side="${esc(s)}" data-wp-cutoff-idx="${idx}" value="${esc(r.docNo || "")}" placeholder="No." aria-label="${esc(docLabel)} ${idx + 1}" /></td>
-                      <td><input class="wp750-input" data-wp-cutoff-field="details" data-wp-cutoff-kind="${esc(k)}" data-wp-cutoff-side="${esc(s)}" data-wp-cutoff-idx="${idx}" value="${esc(r.details || "")}" placeholder="Customer / description" aria-label="Details ${idx + 1}" /></td>
+                      <td><textarea class="wp750-input wp-grow" rows="1" data-wp-cutoff-field="details" data-wp-cutoff-kind="${esc(k)}" data-wp-cutoff-side="${esc(s)}" data-wp-cutoff-idx="${idx}" placeholder="Customer / description" aria-label="Details ${idx + 1}">${esc(r.details || "")}</textarea></td>
                       <td><input class="wp750-input wp750-mono" type="date" data-wp-cutoff-field="docDate" data-wp-cutoff-kind="${esc(k)}" data-wp-cutoff-side="${esc(s)}" data-wp-cutoff-idx="${idx}" value="${esc(r.docDate || "")}" aria-label="Document date ${idx + 1}" /></td>
                       <td><input class="wp750-input num" inputmode="decimal" data-wp-cutoff-field="amount" data-wp-cutoff-kind="${esc(k)}" data-wp-cutoff-side="${esc(s)}" data-wp-cutoff-idx="${idx}" value="${r.amount === "" || r.amount == null ? "" : esc(r.amount)}" placeholder="0.00" aria-label="Amount ${idx + 1}" /></td>
                       <td><input class="wp750-input wp750-mono" type="date" data-wp-cutoff-field="${credit ? "origInvoiceDate" : "deliveryDate"}" data-wp-cutoff-kind="${esc(k)}" data-wp-cutoff-side="${esc(s)}" data-wp-cutoff-idx="${idx}" value="${esc(credit ? (r.origInvoiceDate || "") : (r.deliveryDate || ""))}" aria-label="${esc(dateColLabel)} ${idx + 1}" /></td>
@@ -1302,11 +1303,12 @@ const eafWpTemplates = (function () {
                           <option value="N" ${r.correctPeriod === "N" ? "selected" : ""}>N</option>
                         </select>
                       </td>
-                      <td><input class="wp750-input" data-wp-cutoff-field="comments" data-wp-cutoff-kind="${esc(k)}" data-wp-cutoff-side="${esc(s)}" data-wp-cutoff-idx="${idx}" value="${esc(r.comments || "")}" placeholder="Cut-off comment" aria-label="Comments ${idx + 1}" /></td>
+                      <td><input class="wp750-input" data-wp-cutoff-field="evidenceRef" data-wp-cutoff-kind="${esc(k)}" data-wp-cutoff-side="${esc(s)}" data-wp-cutoff-idx="${idx}" value="${esc(r.evidenceRef || "")}" placeholder="Document" aria-label="Evidence ${idx + 1}" /></td>
+                      <td><textarea class="wp750-input wp-grow" rows="1" data-wp-cutoff-field="comments" data-wp-cutoff-kind="${esc(k)}" data-wp-cutoff-side="${esc(s)}" data-wp-cutoff-idx="${idx}" placeholder="Cut-off comment" aria-label="Comments ${idx + 1}">${esc(r.comments || "")}</textarea></td>
                       <td><button type="button" class="btn btn-sm" data-wp-cutoff-del="${idx}" data-wp-cutoff-kind="${esc(k)}" data-wp-cutoff-side="${esc(s)}">Remove</button></td>
                     </tr>`;
                 }).join("")
-                : `<tr><td colspan="10" class="wp750-empty">No ${esc(s)}-year-end items captured yet.</td></tr>`}
+                : `<tr><td colspan="11" class="wp750-empty">No ${esc(s)}-year-end items captured yet.</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -1558,7 +1560,7 @@ const eafWpTemplates = (function () {
               ${items.length
                 ? items.map((item, idx) => `
                   <tr class="${!String(item.it14sdRef || item.evidenceRef || "").trim() ? "wp750-attention" : ""}">
-                    <td><input class="wp750-input" data-wp-recon-field="item" data-wp-recon-idx="${idx}" value="${esc(item.item || "")}" placeholder="Reconciling item" aria-label="Reconciling item ${idx + 1}" /></td>
+                    <td><textarea class="wp750-input wp-grow" rows="1" data-wp-recon-field="item" data-wp-recon-idx="${idx}" placeholder="Reconciling item" aria-label="Reconciling item ${idx + 1}">${esc(item.item || "")}</textarea></td>
                     <td><input class="wp750-input num" inputmode="decimal" data-wp-recon-field="amount" data-wp-recon-idx="${idx}" value="${item.amount === "" || item.amount == null ? "" : esc(item.amount)}" placeholder="0.00" aria-label="Reconciling amount ${idx + 1}" /></td>
                     <td>
                       <select class="wp750-input" data-wp-recon-field="treatment" data-wp-recon-idx="${idx}" aria-label="Treatment ${idx + 1}">

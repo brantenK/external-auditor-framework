@@ -273,6 +273,8 @@ def _resolve_testing_rows(eng: dict, aliases: set[str], section: dict) -> list[d
         agrees = doc_amount is not None and ledger_amount is not None and abs(doc_amount - ledger_amount) <= 0.005
         kind = doc.get("docType") or sample.get("docType") or ("invoice" if doc.get("invoiceNumber") else "")
         doc_tick = (capture.get("docTick") if captured else work.get("tick")) or (document_tick(kind) if agrees and recorded(evidence_ref) and not exception_ref else "")
+        # A credit note takes away from revenue, so it is shown as a deduction beside the sales tested.
+        sign = -1 if str(section.get("code")) == "700" and plain(sample.get("paper")) == "700.75" else 1
         source_row = str(sample.get("sourceRow") or "")
         in_ledger = source_row in ledger and ledger_amount is not None and abs(abs(ledger[source_row]) - abs(ledger_amount)) <= 0.005
         rows.append({
@@ -280,11 +282,11 @@ def _resolve_testing_rows(eng: dict, aliases: set[str], section: dict) -> list[d
             "accountRef": sample.get("reference") or sample.get("sourceRow") or "",
             "date": sample.get("date") or "",
             "description": sample.get("description") or "",
-            "ledgerAmount": ledger_amount,
+            "ledgerAmount": ledger_amount and sign * ledger_amount,
             "ledgerTick": work.get("ledgerTick") or ("B^GL" if in_ledger else ""),
             "docRef": " / ".join(dict.fromkeys(str(ref) for ref in refs if ref)),
             "docDate": doc.get("date") or doc.get("docDate") or "",
-            "docAmount": doc_amount,
+            "docAmount": doc_amount and sign * doc_amount,
             "docTick": doc_tick if doc_amount is not None and (doc.get("date") or doc.get("docDate")) else "",
             "workDone": " — ".join(str(part) for part in (result or sample.get("stage") or ("" if number or notes else "Not yet tested"), notes) if part),
             "exceptionRef": exception_ref,
@@ -595,7 +597,7 @@ def build_working_paper(
                 number, acct.get("name") or acct.get("accountName"), unadjusted, adjustments if adjustments is not None or template_mode else 0,
                 Formula("={Per trial balance}+{Journals}") if unadjusted is not None or template_mode else final,
                 tick("B^TB") if _agrees(unadjusted, tb_value) else "", py, tick("B^PYTB") if number in prior and _agrees(py, prior[number]) else "",
-                Formula("={Final CY}-{Prior year}"), Formula('=IF(N({Prior year})=0,"n/a",({Final CY}-{Prior year})/ABS({Prior year}))'),
+                Formula("={Final CY}-{Prior year}"), Formula('=IF(N({Prior year})=0,"n/a",({Final CY}-{Prior year})/{Prior year})'),
                 Link("Ledger tie-out", "Ledger tie-out") if has_ledger else "", "; ".join(filter(None, notes)),
             ])
         used.add("^")
@@ -605,7 +607,7 @@ def build_working_paper(
             Column("Movement", "money", total=True), Column("Movement %", "percent"), Column("Ref"), Column("Notes", span=2),
         ], body, total="Total lead sheet", totals={
             "CY tick": Tick("^"), "PY tick": Tick("^"),
-            "Movement %": Formula('=IF(N({Prior year})=0,"n/a",({Final CY}-{Prior year})/ABS({Prior year}))')})
+            "Movement %": Formula('=IF(N({Prior year})=0,"n/a",({Final CY}-{Prior year})/{Prior year})')})
         lead_total = placed["total"]
         if untied:
             sheet.note(f"Not agreed to the trial balance: {', '.join(untied)}. Resolve before relying on this lead sheet.", warn=True)
@@ -720,7 +722,7 @@ def build_working_paper(
     sheet.banner("6. SCHEDULES SUPPORTING THIS PAPER")
     if papers:
         sheet.table([Column("Ref"), Column("Schedule"), Column("Status"), Column("Result", span=2), Column("Exceptions", span=2), Column("Conclusion", span=6)],
-                    [[Link(paper.ref, paper.sheet), paper.name, paper.status or "-", paper.result or "-", ", ".join(plain(row.get("id")) for row in paper.exceptions) or "-",
+                    [[Link(paper.ref, paper.sheet), paper.name, paper.status or "-", paper.result or "-", ", ".join(sorted(plain(row.get("id")) for row in paper.exceptions)) or "-",
                       paper.conclusion or ("Not recorded" if paper.needs_conclusion else "See section 9")] for paper in papers])
     elif not template_mode:
         sheet.note("No schedules are recorded for this section.")

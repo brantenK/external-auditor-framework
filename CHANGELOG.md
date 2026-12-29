@@ -10,9 +10,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **A working paper opens as a workbook:** the paper on screen is the workbook it is saved as, with column letters, row numbers, sheet tabs with the same names and order, a formula bar and the paper's own heading on every sheet. Type in a cell, move with the arrow keys, Tab and Enter, copy and paste to and from Excel, fill down, undo, and widen a column. A total shows its formula, and a reference to another sheet opens it. A cell with a pale blue edge can be typed in. Any other cell says where its figure comes from. Lines marked + are for new entries, and the Excel file leaves them out while they are empty.
 - **The forms are still there:** choose Form beside Workbook at the top of a paper. The choice is remembered.
 
-- **Cut-off shows every entry tested:** the cut-off sheet for expenses lists each ledger entry and invoice on both sides of the year end, with its dates, document, evidence and result, under the table by account. "Bring in year-end entries" lists them from the ledger.
+- **Cut-off shows every entry tested:** the cut-off sheet for expenses lists each ledger entry and invoice on both sides of the year end, with its dates, document, evidence and result, under the table by account. "Bring in year-end entries" lists them from the ledger. A line you corrected is not listed a second time.
 - **A conclusion on every sheet:** the sheets for expenses, revenue and cost of sales can each hold their own conclusion, and the lead sheet shows it.
 - **The Procedures & risk sheet is filled:** it shows the risks the section answers and links each procedure to the sheet where it was done.
+
+- **Every test on a sale has its name:** the sales invoice and credit note sheets of revenue showed the tests as 6a to 8i and a to e. They now say what is tested, such as "Delivery note or proof of service signed", with columns for the delivery note, the order, the invoice credited, the reason and the difference. An answer kept under an old number still shows, as "Audit programme 6a".
+- **Months from the ledger:** "Bring in the months from the ledger" fills the sales analysis and the gross profit analysis. A month you typed stays as it is.
+- **Revenue cut-off:** "Bring in year-end entries" lists the invoices and credit notes around year end, and each line has room for its evidence.
+- **Corrections on the margin sheet:** the gross profit analysis has a line for journals, as the sales analysis does, and shows whether it agrees to the lead sheet. The turnover reconciliation shows what is left to explain.
+- **An exception from a sale:** "Log exception" opens the usual form with the amounts filled in, so you can say what was wrong before it is kept.
 
 ### Changed (working papers)
 - **Checks in words:** every paper says "Agrees to the trial balance" or "Agrees to the invoice" where it used to show a symbol that needed the legend.
@@ -34,6 +40,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **A save that could hang:** now and then, filling the lead sheets or saving a large file on a Mac waited for minutes and then failed. The app now hands large work to the engine in a way that macOS can't stall.
 
 ### Fixed (working papers)
+- **A question about two versions that nobody made:** when the app read the file at the moment it saved, and you typed in the same cell again, it could say the file was changed in two places. It now waits for its own save before it compares.
+- **The direction of income:** the movement % on lead sheets showed more income as a fall, because income is held as a credit. More income now shows as a rise. The sales analysis also shows the movement % of the whole year.
+- **Words that were cut off:** the forms for sales tests, cut-off, number sequence and tax reconciliation show the whole text, and the sales tests keep the item in view while you scroll sideways.
+- **Tax periods in order:** the turnover reconciliation lists the two-month periods from the first month of the client's year.
 - **A February year-end:** the paper for expenses could not be exported for a year ending on 28 February in a leap year, and a few checks started the year on 29 February or 2 March. The year now starts on 1 March, and the next year of a February year-end ends on the last day of February.
 - **An invoice that differs from the ledger:** section 5 of the Excel paper could show its amount with VAT beside a ledger amount without. It now shows the amount before VAT, so the variance is the real one. The class schedules also show the invoice's description, the ledger amount including tax and the tax recalculation, as on screen.
 

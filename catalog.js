@@ -295,6 +295,19 @@
   ];
 
   // Lead-sheet index supporting both CaseWare and International references.
+  // What is tested on each sale and each credit note, in the words of the section's own procedures.
+  const SALES_TESTS = {
+    invoice: [
+      ["delivery", "Delivery note or proof of service signed"], ["order", "Agreed to the order or contract"], ["quantities", "Quantities agree"],
+      ["prices", "Prices agree to the price list"], ["discount", "Discount authorised"], ["casts", "Invoice casts"], ["tax", "Recalculate {tax}"],
+      ["receivables", "Traced to the receivables ledger"], ["period", "In the correct period"], ["stream", "Correct revenue stream and account"],
+    ],
+    credit: [
+      ["original", "Agreed to the invoice it credits"], ["authorised", "Credit authorised"], ["reason", "Reason for the credit supported"], ["casts", "Credit note casts"],
+      ["tax", "Recalculate {tax}"], ["receivables", "Traced to the receivables ledger"], ["period", "In the correct period"], ["stream", "Shown as a deduction from revenue"],
+    ],
+  };
+
   const LEAD_SHEETS = {
     "700": {
       name: "Revenue & other income",
@@ -1838,6 +1851,7 @@
     PHASES,
     ASSERTIONS_BY_TYPE,
     SECTIONS,
+    SALES_TESTS,
     LEAD_SHEETS,
     SUBSTANTIVE_VOUCHING_SCHEDULE,
     EXPENSE_VOUCHING_SHEETS: LEAD_SHEETS["750"].workingPapers,
