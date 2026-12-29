@@ -984,6 +984,7 @@ let groupActorName = '';
         leaving = false;
         return;
       }
+      keepForReload(eng);
       event.preventDefault();
     });
     const main = document.getElementById("mainContent");
@@ -1027,6 +1028,32 @@ let groupActorName = '';
         if (eng[key] !== undefined && (!initial || !same(eng[key], initial[key]))) draft.changes[key] = clone(eng[key]);
       });
     });
+  }
+
+  // A reload in the middle of a save: this tab keeps what was not sent yet and picks it up again.
+  const RELOAD_KEY = "eaf_unsaved";
+
+  function keepForReload(eng) {
+    const { changes, base, history, sent } = eng.draft;
+    const sentIds = new Set((sent?.history || []).map((row) => row.id));
+    try {
+      sessionStorage.setItem(RELOAD_KEY, JSON.stringify({ id: eng.id, changes, base, history: history.filter((row) => !sentIds.has(row.id)) }));
+    } catch (_) { /* too large to keep: the browser's own warning still shows */ }
+  }
+
+  function pickUpAfterReload(eng) {
+    let kept = null;
+    try { kept = JSON.parse(sessionStorage.getItem(RELOAD_KEY) || "null"); } catch (_) { /* unreadable, so there is nothing to pick up */ }
+    if (!kept || kept.id !== eng.id) return;
+    sessionStorage.removeItem(RELOAD_KEY);
+    if (eng.sealed) return;
+    const draft = ensureDraft(eng);
+    Object.assign(draft.changes, kept.changes);
+    Object.assign(draft.base, kept.base);
+    draft.history.push(...kept.history);
+    Object.assign(eng, clone(kept.changes));
+    foldInSaved(eng, disk.get(eng.id));
+    scheduleAutosave(300);
   }
 
   function markPending(eng, ...keys) {
@@ -1249,6 +1276,7 @@ let groupActorName = '';
           }
           mergeDisk(active, meta, { history: history || [], tbRecons: tbRecons || [], samples: samples || [] }, false);
           disk.set(active.id, meta);
+          pickUpAfterReload(active);
           updated = true;
         }
       }
