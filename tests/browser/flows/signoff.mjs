@@ -154,11 +154,11 @@ export default async function signoff() {
       await nav("review"); await hub("completion");
       await each("[data-rep-status]", (el) => el.selectOption("Obtained"));
       await each("[data-rep-ref]", (el) => el.fill("Representation letter, 1 March 2027"));
-      await page.fill("#afsAdjustedTbTotal", "0"); await page.fill("#afsStatementTotal", "0"); await page.fill("#afsNotesTotal", "0");
+      await page.fill("#afsAdjustedTbTotal", "110000"); await page.fill("#afsStatementTotal", "110000"); await page.fill("#afsNotesTotal", "110000");
       await page.check("#afsComparativesAgreed"); await page.check("#afsCashFlowAgreed");
       await page.selectOption("#faConclusion", "Consistent with audit evidence");
       await page.selectOption("#gcConclusion", "No material uncertainty");
-      await page.fill("#gcPeriod", "Twelve months from signing"); await page.fill("#gcEvidence", "Client documents");
+      await page.fill("#gcPeriod", "2028-03-31"); await page.fill("#gcEvidence", "Client documents");
       await page.selectOption("#repOpinion", "Unmodified");
       await page.fill("#repOpinionBasis", "Sufficient evidence, no material misstatement");
       await page.fill("#repOpinionBy", "Thandi Partner"); await page.fill("#repOpinionDate", "2027-03-05");
