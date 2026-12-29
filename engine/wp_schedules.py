@@ -129,14 +129,14 @@ def is_empty(schedule: dict) -> bool:
 # --- Generic tables -----------------------------------------------------------
 
 _AMOUNT_LABEL = re.compile(
-    r"amount|total|opening|closing|balance|debit|credit|difference|residual|variance|profit|dividend|transfer|cost"
+    r"amount|total|within (?:a |one )?year|long[- ]?term|opening|closing|balance|debit|credit|difference|residual|variance|profit|dividend|transfer|cost"
     r"|depreciation|impairment|value|\btb\b|\bgl\b|pay|bonus|overtime|\buif\b|\bsdl\b|salary|benefit|allowance|proceeds"
     r"|rate|days|hours|limit|drawn|unit|price|tax|vat|fee|interest|headroom|statement|confirmation|movement|sales"
     r"|receipts|charge|addition|disposal|recalculated|carrying|income|book", re.I)
-_NOT_AN_AMOUNT = re.compile(r"(?<!control )account|code|\bref\b|number|\bid\b|date|\byear\b", re.I)
+_NOT_AN_AMOUNT = re.compile(r"(?<!control )account|code|\bref\b|number|\bid\b|date|(?<!within )(?<!current )(?<!prior )\byear\b", re.I)
 _COUNTED = re.compile(r"(?<!\d )days|\b(head)?count\b|units|shares|votes|voting|%", re.I)
 _TYPED_TOTAL = re.compile(r"\s*(grand |sub-?)?total", re.I)
-_NOT_ADDED = re.compile(r"rate|days|hours|price|unit|percent|%|ratio|margin|date|year|number|count|per ", re.I)
+_NOT_ADDED = re.compile(r"rate|days|hours|price|unit|percent|%|ratio|margin|date|(?<!within )(?<!current )(?<!prior )year|number|count|per ", re.I)
 
 
 def _slug(text: Any) -> str:

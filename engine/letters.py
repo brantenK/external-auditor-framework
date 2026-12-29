@@ -484,7 +484,9 @@ def _governance_letter(facts: _Facts) -> Document:
     _before_sending(doc, facts, [
         "Send it in time for the financial statements to be changed before they are approved.",
         "Where the same people manage and govern the entity, decide whether telling them once is enough.",
-        "Fraud involving management, and breaches of law, may need to be raised sooner and with the right people. Take legal advice if in doubt.", *_undecided(facts)])
+        "Fraud involving management, and breaches of law, may need to be raised sooner and with the right people. Take legal advice if in doubt.",
+        *(["A reportable irregularity is recorded. It has its own notice to the management board under section 45, with its own deadline. Make sure this letter agrees with it."]
+          if facts.za and any(value(row.get("decision")) == "Reportable" for row in ri_records(facts.eng)[1]) else []), *_undecided(facts)])
     _addressed(doc, facts, f"The {facts.directors} of {facts.client}", facts.detail("address", "address of the entity"))
     doc.text("The auditing standards ask us to tell you about certain matters from the audit. This letter is for you, to help you oversee financial reporting.")
 

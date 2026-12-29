@@ -179,6 +179,39 @@ class CompletePaperTests(unittest.TestCase):
         self.assertEqual(wps._months_for("")[0], "March")
         self.assertEqual(set(wps._months_for("2026-06-30")), set(wps._MONTHS))
 
+    def test_a_done_procedure_with_a_blank_schedule_says_so(self) -> None:
+        eng = engagement()
+        eng["sections"][0]["procedures"] += [
+            {"ref": "S1", "text": "Agree the note.", "status": "Tested", "evidenceRef": "EV-1", "schedule": "750.NEW"},
+            {"ref": "S2", "text": "Agree the ageing.", "status": "Tested", "evidenceRef": "EV-1", "schedule": "750.AGE"},
+        ]
+        main = self.export(eng).worksheets[0]
+        self.assertIn("Nothing is recorded on 750.NEW", self.row(main, "S1"))
+        self.assertNotIn("Nothing is recorded", " ".join(map(str, self.row(main, "S2"))))
+
+    def test_a_procedure_points_to_where_its_work_is_when_that_is_not_a_schedule(self) -> None:
+        eng = engagement()
+        section = eng["sections"][0]
+        section["procedures"] += [{"ref": f"W{n}", "text": "Work.", "status": "Tested", "evidenceRef": "EV-1", "schedule": ref}
+                                  for n, ref in enumerate(("750.40", "750.45", "750.60", "750.90"), 1)]
+        eng["samples"][0]["paper"] = "750.45"
+        papers = [{"ref": ref, "key": key} for ref, key in (("750.40", "schedules"), ("750.45", "other"), ("750.60", "cutoff"), ("750.90", "conclusion"))]
+        main = self.export(eng, context={"workingPapers": papers}).worksheets[0]
+        said = [" ".join(map(str, self.row(main, f"W{n}"))) for n in range(1, 5)]
+        self.assertNotIn("Nothing is recorded", said[0])
+        self.assertIn("section 5 of this sheet", said[1])
+        self.assertIn("Nothing is recorded on 750.60", said[2])
+        self.assertIn("conclusion on this sheet", said[3])
+
+    def test_a_split_due_within_a_year_is_an_amount_and_its_total_heading_is_not_a_total_row(self) -> None:
+        eng = engagement()
+        eng["sections"][0]["leadSheet"]["schedules"]["750.AGE"]["rows"] = [
+            {"Facility": "Term loan", "Due within year": "132000", "Long-term": "416000", "Total": "548000"}]
+        book = self.export(eng)
+        row = self.row(book["750.AGE"], "Term loan")
+        self.assertIn(132000, row)
+        self.assertIn(416000, row)
+
     def test_a_corrected_year_end_reaches_the_paper(self) -> None:
         eng = engagement()
         eng["yearEnd"] = "2027-02-28"

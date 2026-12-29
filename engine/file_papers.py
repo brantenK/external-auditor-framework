@@ -13,11 +13,11 @@ from openpyxl import Workbook
 try:
     from .standards import RI_OUTCOMES, is_south_africa, period_start, revised_standards_apply, ri_deadlines, ri_records
     from .wp_export import _dated_before, _misstatement_sheet, _signoffs
-    from .wp_layout import Column, Link, PaperSheet, humanize, plain, to_float
+    from .wp_layout import Column, Link, PaperSheet, format_money_text, humanize, plain, to_float
 except ImportError:  # pragma: no cover - direct engine-dir import
     from standards import RI_OUTCOMES, is_south_africa, period_start, revised_standards_apply, ri_deadlines, ri_records
     from wp_export import _dated_before, _misstatement_sheet, _signoffs
-    from wp_layout import Column, Link, PaperSheet, humanize, plain, to_float
+    from wp_layout import Column, Link, PaperSheet, format_money_text, humanize, plain, to_float
 
 NOT_RECORDED = "Not recorded"
 _LIMBS = {"loss": "Material financial loss", "fraud": "Fraud or theft", "duty": "Material breach of fiduciary duty"}
@@ -131,7 +131,7 @@ def _materiality(book: _Book) -> None:
     mat, bench = _part(book.eng, "materiality"), _part(book.planning, "benchmark")
     confirmed = plain(book.eng.get("materialityConfirmedBy"))
     sheet = book.sheet("P20", "Materiality", [30, 22, 22, 22, 40], "Record the amounts used to plan the audit and to weigh misstatements, and why they fit this entity.",
-                       f"Overall {plain(mat.get('om')) or 'not set'}, confirmed by {confirmed or 'nobody yet'}")
+                       f"Overall {format_money_text(mat.get('om')) or 'not set'}, confirmed by {confirmed or 'nobody yet'}")
     _block(sheet, "Amounts")
     sheet.table([Column("Level", span=2), Column("Amount", "money"), Column("What it is used for", span=2)], [
         ["Overall materiality", to_float(mat.get("om"), None), "The financial statements as a whole"],

@@ -24,12 +24,12 @@ Follow the deterministic workflow state machine reported by `get_workflow_status
 | `00_setup` | Engagement Setup & Profile | `create_engagement`, `get_engagement` | Reference scheme (`caseware` / `international`), currency, `continuanceOrAcceptance` |
 | `01_imports` | Source Data Imports | `import_dataset`, `upload_and_index_evidence`, `list_evidence` | Validated TB, GL, PY CSV/XLSX (no formula cells, clean dates). Set `fillLeadSheets: true` on the TB import to put accounts on lead sheets by name, then place every account returned as `unplaced` and have the auditor check the rest |
 | `02_planning_materiality` | Planning & Materiality | `update_planning`, `propose_materiality` | **HITL:** `materiality_proposal` |
-| `03_risk_walkthroughs` | Risk & Control Walkthroughs | `update_planning` | `designImplemented`, `relianceDecision` recorded |
+| `03_risk_walkthroughs` | Risk & Control Walkthroughs | `update_planning` | `designImplemented`, `relianceDecision` recorded. A control you rely on needs a recorded test, and a service organisation needs its report or your own work |
 | `04_tb_gl_recon` | TB ↔ GL Reconciliation | `reconcile_tb_gl`, `manage_allocation` | Zero unexplained/offsetting variances |
 | `05_sampling` | Audit Sampling (`ISA 530`) | `select_sample` | **HITL:** `sampling_plan` |
 | `06_substantive_testing` | Substantive Fieldwork | `list_audit_areas`, `get_schedule_schema`, `update_schedule`, `evaluate_area_calculator`, `reperform_sample` | **HITL:** `working_paper_review` (per material area); no unresolved `blocked` calculator states |
 | `07_exceptions_journals` | Exceptions & Adjusting Journals | `manage_exception`, `propose_journal` | **HITL:** `exception_disposition`, `journal_proposal` |
-| `08_completion` | Completion & Analytics | `update_completion`, `get_closeout_readiness` | `finalAnalytics` & `estimates` `.conclusion` resolved; `SR-01`–`SR-14` ready |
+| `08_completion` | Completion & Analytics | `update_completion`, `get_closeout_readiness` | `finalAnalytics` & `estimates` `.conclusion` resolved; `SR-01`–`SR-14` ready. Record the facts for control weaknesses, other information and (South Africa) reportable irregularities. The opinion, whether a weakness is significant and whether an irregularity is reportable are the auditor's to record, and the tool refuses them |
 | `09_review_seal` | Review, Sign-Off & Seal | `request_human_approval`, `export_and_verify_workbook` | **HITL:** `senior_review_submission` (human Reviewer/Partner signs & seals) |
 
 ---
@@ -40,7 +40,7 @@ Follow the deterministic workflow state machine reported by `get_workflow_status
 2. **Read state:** Call `get_workflow_status` and `get_next_actions`. Follow prioritized actions in order; do not skip blocked phases.
 3. **Execute & log:** For each step, run deterministic tools (`import_dataset`, `reconcile_tb_gl`, `select_sample`, `evaluate_area_calculator`, etc.) and emit concise progress notes with `log_agent_step` (citing evidence refs).
 4. **Pause for humans:** When proposing materiality, sampling plans, material working papers, exception dispositions, adjusting journals, or senior review submission, call `request_human_approval` (or `propose_materiality`) and pause until `get_checkpoint_status` reports `approved` or `approved_with_edits` (or remediate if `rejected`).
-5. **Check readiness & verify export:** Before completion handoff, run `get_closeout_readiness` and `export_and_verify_workbook` (which checks workbook casts and stale terms).
+5. **Check readiness & verify export:** Before completion handoff, run `get_closeout_readiness` and `export_and_verify_workbook` (which checks workbook casts and stale terms). The same tool exports the planning and completion papers and draft letters. Letters stay drafts: never fill in a signature, name, date or opinion.
 6. **Complete run:** Call `complete_agent_run` with a crisp summary of completed items, open human checkpoints, and any unresolved exceptions.
 
 ---

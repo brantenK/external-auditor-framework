@@ -1252,7 +1252,7 @@
   const PROCEDURE_PAPERS = {
     "700": { occurrence: ["700.70", "700.70", "700.70"], completeness: ["700.50", "700.80"], accuracy: ["700.40", "700.45"], cutoff: ["700.55", "700.65"], classification: ["700.40", "700.40"], presentation: ["700.90", "700.90"] },
     "720": { occurrence: ["720.40", "720.50", "720.40"], accuracy: ["720.50", "720.40", "720.40"], completeness: ["720.60", "720.60", "720.60"], cutoff: ["720.60", "720.60"], classification: ["720.40", "720.40", "720.70"], presentation: ["720.70", "720.50"] },
-    "750": { occurrence: ["750.40", "750.40", "750.40"], completeness: ["750.50", "750.50"], accuracy: ["750.40", "750.40"], cutoff: ["750.60"], classification: ["750.40"], presentation: ["750.80", "750.40"] },
+    "750": { occurrence: ["750.40", "750.40", "750.40"], completeness: ["750.50", "750.50"], accuracy: ["750.40", "750.40"], cutoff: ["750.60"], classification: ["750.40"], presentation: ["750.70", "750.40"] },
     "305": { existence: ["305.40", "305.70"], rights: ["305.50", "305.50"], completeness: ["305.10", "305.30", "305.40"], valuation: ["305.20", "305.60", "305.60"], classification: ["305.10"], presentation: ["305.80"] },
     "430": { existence: ["430.10", "430.30"], rights: ["430.70"], completeness: ["430.10", "430.60"], valuation: ["430.40", "430.80"], classification: ["430.50"], presentation: ["430.90"] },
     "630": { existence: ["630.10"], rights: ["630.70"], completeness: ["630.20", "630.50", "630.70"], valuation: ["630.70"], classification: ["630.80"], presentation: ["630.80"] },
