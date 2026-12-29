@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>External Auditor Framework — External Audit Workspace &amp; AI Work History</title>
+  <title>External Auditor Framework</title>
   <link rel="icon" type="image/png" href="eaf-logo.png">
   <link rel="apple-touch-icon" href="eaf-logo.png">
   <link rel="stylesheet" href="styles.css" />
@@ -26,13 +26,13 @@
       </div>
 
       <div class="sidebar-engagement">
-        <label class="sidebar-field" title="Active engagement focus — all work is isolated to this folder">
-          <span class="sidebar-field-label">Engagement</span>
+        <label class="sidebar-field" title="Everything you see belongs to this client and year">
+          <span class="sidebar-field-label">Client and year</span>
           <select id="engagementSwitcher" class="select-input switcher-select" aria-label="Active engagement"></select>
         </label>
         <button type="button" id="btnNewCompany" class="btn btn-primary btn-sm sidebar-new-btn">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-          New Engagement
+          New client
         </button>
       </div>
 
@@ -78,6 +78,12 @@
       </nav>
 
       <div class="sidebar-footer">
+        <div class="sidebar-scheme"><span class="sidebar-field-label">Paper numbers</span>
+          <div class="scheme-toggle" role="group" aria-label="Reference numbering scheme" title="How working papers are numbered">
+            <button type="button" class="scheme-btn" data-scheme="caseware" aria-pressed="false">CaseWare</button>
+            <button type="button" class="scheme-btn active" data-scheme="international" aria-pressed="true">International</button>
+          </div>
+        </div>
         <button type="button" class="nav-tab nav-footer-link" data-tab="standards" title="Standards library">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M8 7h8M8 11h6"/></svg>
           <span class="nav-tab-label">Standards library</span>
@@ -88,28 +94,24 @@
     <div class="workspace">
       <header class="topbar">
         <div class="workspace-status">
+          <section class="context-strip" id="contextStrip" aria-label="Client"></section>
           <span class="badge badge-draft" id="engStatusBadge">DRAFT</span>
           <span class="sync-pill sync-warn" id="syncPill" title="Live connection to engagement workspace">
             <span class="sync-dot"></span><span id="syncText">Connecting…</span>
           </span>
-          <button type="button" class="agent-pill" id="agentPill" title="View live AI agent telemetry &amp; activity stream">
+          <button type="button" class="agent-pill" id="agentPill" title="See what the AI assistant is doing">
             <span class="agent-dot" id="agentDot"></span>
             <span id="agentPillText">No active agent</span>
           </button>
           <button type="button" class="btn btn-sm" id="btnAgentPauseResume" hidden>Pause Agent</button>
-          <button type="button" class="inbox-badge-btn" id="btnInboxBadge" title="Open HITL Approval Inbox">
-            <span>Inbox</span>
+          <button type="button" class="inbox-badge-btn" id="btnInboxBadge" title="Open what waits for your decision">
+            <span>Waiting for you</span>
             <span class="inbox-count" id="inboxBadgeCount">0</span>
           </button>
         </div>
         <div class="topbar-right">
-          <div class="scheme-toggle" role="group" aria-label="Reference numbering scheme" title="Switch displayed lead-sheet and working-paper reference scheme">
-            <button type="button" class="scheme-btn" data-scheme="caseware" aria-pressed="false">CaseWare</button>
-            <button type="button" class="scheme-btn active" data-scheme="international" aria-pressed="true">International</button>
-          </div>
-          <button type="button" class="btn btn-sm role-pill role-preparer" id="btnRoleSwitcher" title="Switch active audit role for review, sign-off and checkpoint decisions">
-            <span class="role-label-prefix">Role:</span>
-            <strong id="roleSwitcherText">Preparer</strong>
+          <button type="button" class="btn btn-sm role-pill role-preparer" id="btnRoleSwitcher" title="Change who is working">
+                        <strong id="roleSwitcherText">Preparer</strong>
           </button>
           <button type="button" id="btnSendChanges" class="btn btn-sm" hidden>Save changes</button>
           <button type="button" id="btnRefreshSync" class="btn btn-sm" title="Refresh engagement data">
@@ -118,7 +120,6 @@
           </button>
         </div>
       </header>
-      <section class="context-strip" id="contextStrip" aria-label="Engagement details"></section>
       <div class="mode-banner-wrap" id="modeBannerWrap" hidden>
         <div class="banner banner-warn" id="modeBanner" role="status"></div>
       </div>

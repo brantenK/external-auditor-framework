@@ -512,6 +512,7 @@ let groupActorName = '';
 
   function updateTelemetryBar() {
     const pill = document.getElementById("agentPill");
+    if (pill) pill.hidden = !currentActiveRun();
     const pillText = document.getElementById("agentPillText");
     const pauseBtn = document.getElementById("btnAgentPauseResume");
     const run = currentActiveRun();
@@ -553,7 +554,10 @@ let groupActorName = '';
     const inboxBtn = document.getElementById("btnInboxBadge");
     if (inboxCount) inboxCount.textContent = String(pendingCount);
     setSidebarCount("countInbox", pendingCount);
-    if (inboxBtn) inboxBtn.classList.toggle("has-pending", pendingCount > 0);
+    if (inboxBtn) {
+      inboxBtn.classList.toggle("has-pending", pendingCount > 0);
+      inboxBtn.hidden = !pendingCount;
+    }
 
     document.querySelectorAll(".scheme-btn").forEach((btn) => {
       const isActive = btn.dataset.scheme === activeScheme;
@@ -1471,6 +1475,12 @@ let groupActorName = '';
     renderMainContent();
   }
 
+  function longDate(value) {
+    const found = /^(\d{4})[-/](\d{2})[-/](\d{2})/.exec(String(value || ""));
+    if (!found) return "";
+    return new Date(Date.UTC(+found[1], +found[2] - 1, +found[3])).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  }
+
   function renderTopChrome() {
     const eng = getActiveEngagement();
     document.getElementById("sidebarEngagement").textContent = eng ? `${eng.shortName} · FY${eng.fy}` : "";
@@ -1489,7 +1499,8 @@ let groupActorName = '';
 
     const badge = document.getElementById("engStatusBadge");
     if (badge && eng) {
-      badge.textContent = activeTab === 'groups' ? 'GROUP DRAFT' : syncIssue(eng) ? "UNAVAILABLE" : eng.status || "DRAFT";
+      const words = eng.sealed ? "Sealed" : String(eng.status || "Draft").toLowerCase().replace(/^./, (c) => c.toUpperCase());
+      badge.textContent = activeTab === 'groups' ? 'Group draft' : syncIssue(eng) ? "Unavailable" : words;
       badge.className =
         "badge " +
         (activeTab === 'groups' || syncIssue(eng) ? "badge-draft" : eng.status === "SIGNED OFF"
@@ -1507,25 +1518,11 @@ let groupActorName = '';
       const matProblem = materialityProblem(m);
       const matMissing = !!matProblem || !materialityReady(eng);
       strip.innerHTML = `
-        <div class="ctx-group">
-          ${activeTab === "overview" ? "" : `<span class="ctx-item"><span class="ctx-key">Entity:</span> <span class="ctx-val">${esc(eng.clientName)}</span></span>`}
-          <span class="ctx-item"><span class="ctx-key">YE:</span> <span class="ctx-val">${esc(eng.yearEnd || "To confirm")}</span></span>
-          <span class="ctx-item"><span class="ctx-key">Framework:</span> <span class="ctx-val">${esc(eng.framework)}</span></span>
-          <span class="ctx-item">
-            <span class="ctx-key">Materiality:</span>
-            ${
-              !matMissing
-                ? `<span class="ctx-val">OM ${esc(formatMoney(m.om, eng))} · PM ${esc(formatMoney(m.pm, eng))} · CT ${esc(formatMoney(m.ct, eng))}</span>`
-                : (!matProblem && (m.om || m.pm || m.ct))
-                  ? `<span class="ctx-val">Draft OM ${esc(formatMoney(m.om, eng))} · PM ${esc(formatMoney(m.pm, eng))} · CT ${esc(formatMoney(m.ct, eng))}</span> <button type="button" class="badge badge-draft" style="border:none;cursor:pointer" id="btnQuickMat">Awaiting confirmation</button>`
-                  : `<button type="button" class="badge badge-draft" style="border:none;cursor:pointer" id="btnQuickMat">Confirm OM / PM / CT</button>`
-            }
-          </span>
-        </div>
-        <div class="ctx-group">
-          <span class="ctx-item"><span class="ctx-key">Isolated Folder:</span> <span class="ctx-mono">${esc(eng.folderName)}/</span></span>
-        </div>
-      `;
+        <strong class="ctx-client">${esc(eng.clientName)}</strong>
+        <span class="ctx-item">Year end ${esc(longDate(eng.yearEnd) || "to confirm")}</span>
+        <span class="ctx-item">${!matMissing
+          ? `Materiality ${esc(formatMoney(m.om, eng))}`
+          : `<button type="button" class="link-button" id="btnQuickMat">${m.om && !matProblem ? "Materiality is waiting for approval" : "Set materiality"}</button>`}</span>`;
       const qm = document.getElementById("btnQuickMat");
       if (qm) {
         qm.addEventListener("click", () => {
@@ -1713,8 +1710,60 @@ let groupActorName = '';
     else if (activeTab === "review") renderReviewTab(main);
     else if (activeTab === "exceptions") renderExceptionsTab(main);
     else if (activeTab === "setup") renderSetupTab(main);
+    if (activeTab === "completion" || activeTab === "planning" || (activeTab === "workpapers" && wpSelectedKey === "planning")) addPageIndex(main);
     if (eng.sealed && ["workpapers", "planning", "leadsheets", "exceptions", "setup"].includes(activeTab)) lockForReading(main);
   }
+
+  // Long pages get a list of their parts, with what each part still needs before sign-off.
+  function addPageIndex(main) {
+    const heading = main.querySelector(".page-heading");
+    const cards = [...main.querySelectorAll(".card")].filter((card) => card.querySelector(".card-title"));
+    if (!heading || cards.length < 5) return;
+    const eng = getActiveEngagement();
+    const here = wpSelectedKey === "planning" && activeTab === "workpapers" ? "planning" : activeTab;
+    const open = new Map();
+    signoffGaps(eng).flatMap((gap) => gap.items).forEach(({ to }) => {
+      const field = to[0] === here && to[1] && main.querySelector(to[1]);
+      const card = field && field.closest(".card");
+      if (card) open.set(card, (open.get(card) || 0) + 1);
+    });
+    const nav = document.createElement("nav");
+    nav.className = "page-index";
+    nav.setAttribute("aria-label", "Parts of this page");
+    cards.forEach((card) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.go = "";
+      button.textContent = card.dataset.short || card.querySelector(".card-title").textContent;
+      const left = open.get(card);
+      if (left) {
+        const count = document.createElement("span");
+        count.className = "page-index-count";
+        count.textContent = String(left);
+        count.title = `${left} left to finish`;
+        button.append(" ", count);
+      }
+      button.addEventListener("click", () => {
+        card.scrollIntoView({ block: "start" });
+        card.querySelector("input, select, textarea, button")?.focus({ preventScroll: true });
+      });
+      nav.append(button);
+    });
+    heading.after(nav);
+  }
+
+  // Records with many fields: one heading each, opened to fill in and closed once complete.
+  const recordOpen = new Map();
+  function recordCard({ id, title, note = "", badge = "", open = false, body, remove = "", attrs = "" }) {
+    const isOpen = recordOpen.has(id) ? recordOpen.get(id) : open;
+    return `<details class="record-box record-fold" data-record-fold="${esc(id)}" ${isOpen ? "open" : ""} ${attrs}>
+      <summary><span class="record-title">${esc(title)}</span>${note ? `<span class="card-sub">${esc(note)}</span>` : ""}${badge}</summary>
+      ${body}${remove ? `<div class="record-foot">${remove}</div>` : ""}</details>`;
+  }
+  document.addEventListener("toggle", (event) => {
+    const id = event.target.dataset?.recordFold;
+    if (id) recordOpen.set(id, event.target.open);
+  }, true);
 
   // A sealed file opens as it was signed: everything can be read, and nothing can be typed.
   const READING_CONTROLS = "[data-wp-select], [data-wp-sheet], [data-wp-class], [data-lead], [data-go], [data-closeout-tab], #wpIndexSearch, #wpDetailExport, #btnExportWpXlsx, #btnRollForward, [data-review-action], summary";
@@ -1731,21 +1780,18 @@ let groupActorName = '';
 
   function renderWelcome(container) {
     container.innerHTML = `
-      <div class="page-heading">
-        <div><h1>External Auditor Framework</h1>
-          <p>One isolated folder per client and financial year, with an append-only AI work history.</p></div>
-        <button type="button" class="btn btn-primary" id="btnWelcomeNew">+ New Company</button>
-      </div>
       ${syncIssueBanner()}
-      <div class="card">
-        <h2 class="card-title">No engagement yet</h2>
-        <p class="card-sub">Create the company to open its workspace. Materiality stays blank until you confirm it; the app does not invent a threshold.</p>
-        <ol style="margin:10px 0 0 18px;line-height:1.9">
-          <li><strong>Create the company</strong> — name, year end, framework and CaseWare folder.</li>
-          <li><strong>Confirm materiality</strong> — OM, PM and CT for this engagement, with the confirmed-by recorded.</li>
-          <li><strong>Plan and scope</strong> — acceptance and independence, risks by assertion, then the sections to test.</li>
+      <section class="welcome">
+        <h1>Start your first audit file</h1>
+        <p>Everything stays on this computer. Each client and year has its own folder.</p>
+        <button type="button" class="btn btn-primary btn-large" id="btnWelcomeNew">New client</button>
+        <ol class="welcome-steps">
+          <li><strong>Bring in the figures</strong><span>The trial balance and the ledger, as Excel or CSV files.</span></li>
+          <li><strong>Plan</strong><span>Acceptance, independence, materiality and the risks.</span></li>
+          <li><strong>Do the work</strong><span>Working papers are filled from the trial balance, with procedures ready to complete.</span></li>
+          <li><strong>Review and seal</strong><span>The app lists what is left, then locks the signed file.</span></li>
         </ol>
-      </div>`;
+      </section>`;
     document.getElementById("btnWelcomeNew").addEventListener("click", openNewCompanyModal);
   }
 
@@ -3704,7 +3750,7 @@ let groupActorName = '';
             <textarea class="textarea" id="reviewReference" rows="3" maxlength="1000" placeholder="What you looked at, or why">${esc(ran?.ok ? runWords(checkpoint.requiresCheck, ran).replace(/^Checked just now: /, "Checked by the app: ").replace(" Record the result to keep it.", "") : "")}</textarea></div>
           <div class="inline-form-grid" style="margin-top:8px">
             <div class="field"><label for="reviewActor">Your name</label>
-              <input class="input" id="reviewActor" value="${esc(effectiveActor(""))}" placeholder="Full name or initials" required /></div>
+              <input class="input" id="reviewActor" value="${esc(effectiveActor(""))}" placeholder="Full name" required /></div>
             <div class="field"><label for="reviewApprovalSource">Where the approval is recorded${["reviewed","final","reopen","seal","unseal","recover-archive"].includes(action) ? "" : " (optional)"}</label>
               <input class="input" id="reviewApprovalSource" value="${esc(adapter.approvalSource || "")}" placeholder="e.g. Review memo of 5 March" ${["reviewed","final","reopen","seal","unseal","recover-archive"].includes(action) ? "required" : ""} /></div>
           </div>
@@ -4716,14 +4762,13 @@ let groupActorName = '';
     const allActiveProcs = activeProceduresForEngagement(eng);
     container.innerHTML = `
       <div class="page-heading">
-        <div><h1>Planning &amp; Risk</h1><p>Acceptance, independence, materiality basis and the risks that drive the work</p></div>
+        <div><h1>Planning</h1><p>Whether to take the client on, materiality, and the risks that decide what to test.</p></div>
         <button type="button" class="btn btn-primary" id="btnSavePlanning">Save planning</button>
       </div>
-      <div class="banner banner-info"><div><strong>Planning is not a formality.</strong> Fieldwork should not start until acceptance and independence are recorded, materiality is confirmed for this engagement, and the significant risks are written down against assertions.</div></div>
 
       <div class="card">
-        <div class="card-header"><div><h2 class="card-title">Acceptance &amp; continuance</h2>
-          <div class="card-sub">${acceptanceDone} of ${CAT.ACCEPTANCE_ITEMS.length} complete · engagement letter, integrity and resourcing</div></div></div>
+        <div class="card-header"><div><h2 class="card-title">Taking on the client</h2>
+          <div class="card-sub">${acceptanceDone} of ${CAT.ACCEPTANCE_ITEMS.length} done</div></div></div>
         <div class="table-scroll"><table class="review-table"><thead><tr><th>Item</th><th>Status</th><th>Note / reference</th></tr></thead><tbody>
           ${CAT.ACCEPTANCE_ITEMS.map((item) => {
             const row = p.acceptance[item.id] || {};
@@ -4731,14 +4776,14 @@ let groupActorName = '';
               <td><select class="select-input" data-ac-status="${item.id}">
                 ${["Pending", "Done", "N/A"].map((v) => `<option ${row.status === v ? "selected" : ""}>${v}</option>`).join("")}
               </select></td>
-              <td><input class="input" data-ac-note="${item.id}" placeholder="Reference (signed letter, minute, corporate registry search)" value="${esc(row.note || "")}" /></td></tr>`;
+              <td><input class="input" data-ac-note="${item.id}" placeholder="Where the evidence is" value="${esc(row.note || "")}" /></td></tr>`;
           }).join("")}
         </tbody></table></div>
       </div>
 
       <div class="card" id="engagementProfileCard">
-        <div class="card-header"><div><h2 class="card-title">Engagement profile &amp; resourcing</h2>
-          <div class="card-sub">Engagement scope, mandate, team responsibilities, timetable, and acceptance approval evidence</div></div></div>
+        <div class="card-header"><div><h2 class="card-title">The engagement</h2>
+          <div class="card-sub">What was agreed, who does what and by when</div></div></div>
         <div class="inline-form-grid">
           <div class="field"><label for="profEngagementType">Engagement type</label>
             <input class="input" id="profEngagementType" list="profTypeList" data-profile-field="engagementType" value="${esc(prof.engagementType || "")}" placeholder="e.g. Statutory audit" />
@@ -4750,21 +4795,21 @@ let groupActorName = '';
               <option value="Agreed-upon procedures"></option>
             </datalist>
           </div>
-          <div class="field"><label for="profContinuance">Continuance or acceptance</label>
+          <div class="field"><label for="profContinuance">New or returning client</label>
             <select class="select-input" id="profContinuance" data-profile-field="continuanceOrAcceptance" style="width:100%">
               ${["", "New acceptance", "Continuance"].map((v) => `<option value="${esc(v)}" ${prof.continuanceOrAcceptance === v ? "selected" : ""}>${v || "Select…"}</option>`).join("")}
             </select>
           </div>
-          <div class="field"><label for="profMandate">Mandate / statutory basis</label>
-            <input class="input" id="profMandate" data-profile-field="mandate" value="${esc(prof.mandate || "")}" placeholder="e.g. Statutory audit mandate" />
+          <div class="field"><label for="profMandate">Why there is an audit</label>
+            <input class="input" id="profMandate" data-profile-field="mandate" value="${esc(prof.mandate || "")}" placeholder="e.g. Companies Act" />
           </div>
-          <div class="field"><label for="profTimetable">Timetable / milestones</label>
+          <div class="field"><label for="profTimetable">Timetable</label>
             <input class="input" id="profTimetable" data-profile-field="timetable" value="${esc(prof.timetable || "")}" placeholder="Fieldwork, review &amp; reporting dates" />
           </div>
-          <div class="field"><label for="profApproval">Approval evidence</label>
+          <div class="field"><label for="profApproval">Evidence of approval</label>
             <input class="input" id="profApproval" data-profile-field="approvalEvidence" value="${esc(prof.approvalEvidence || "")}" placeholder="Signed engagement letter / acceptance minute ref" />
           </div>
-          <div class="field" style="grid-column:1/-1"><label for="profTeam">Team responsibilities &amp; resourcing</label>
+          <div class="field" style="grid-column:1/-1"><label for="profTeam">Team, and who does what</label>
             <textarea class="textarea" id="profTeam" data-profile-field="teamResponsibilities" rows="2" placeholder="Partner, manager, senior, preparers and specialist roles">${esc(prof.teamResponsibilities || "")}</textarea>
           </div>
         </div>
@@ -4772,7 +4817,7 @@ let groupActorName = '';
 
       <div class="card">
         <div class="card-header"><div><h2 class="card-title">Independence</h2>
-          <div class="card-sub">Threats considered, safeguards applied, and the conclusion</div></div></div>
+          <div class="card-sub">Tick any threat that applies, then conclude</div></div></div>
         <div id="indThreatBannerWrap">${renderIndependenceThreatBanner(p)}</div>
         <div class="grid-2">
           <div>
@@ -4792,8 +4837,8 @@ let groupActorName = '';
 
       <div class="card">
         <div class="card-header">
-          <div><h2 class="card-title">Materiality basis</h2>
-            <div class="card-sub">Benchmark and percentage support the confirmed OM; the thresholds themselves are confirmed in Company settings</div>
+          <div><h2 class="card-title">Materiality</h2>
+            <div class="card-sub">How overall materiality was worked out. A partner or reviewer confirms the amounts in Settings</div>
           </div>
           <span class="badge ${matConfirmed ? "badge-verified" : "badge-draft"}" id="matStatusBadge">${matConfirmed ? "Confirmed" : "Preliminary"}</span>
         </div>
@@ -4806,13 +4851,13 @@ let groupActorName = '';
           <div class="field"><label>Benchmark amount (${esc(currencySymbolFor(eng))})</label><input class="input" id="benchAmount" inputmode="decimal" value="${esc(bench.amount || "")}" placeholder="e.g. 8000000" /></div>
           <div class="field"><label>Percentage (%)</label><input class="input" id="benchPct" inputmode="decimal" value="${esc(bench.pct || "")}" /></div>
           <div class="field"><label for="benchCurrency">Currency</label><input class="input" id="benchCurrency" value="${esc(bench.currency || currencyCodeFor(eng))}" placeholder=currencyCodeFor(eng) /></div>
-          <div class="field"><label>Suggested OM</label><input class="input" id="benchOm" value="${suggested === null ? "—" : formatMoney(suggested)}" readonly /></div>
+          <div class="field"><label>Suggested overall materiality</label><input class="input" id="benchOm" value="${suggested === null ? "—" : formatMoney(suggested)}" readonly /></div>
           <div class="field" style="grid-column:1/-1"><label for="benchRationale">Rationale</label>
             <textarea class="textarea" id="benchRationale" rows="2" placeholder="Why this benchmark, percentage, and user focus fit the entity">${esc(bench.rationale || "")}</textarea>
           </div>
         </div>
         <div class="pill-row" style="margin-top:8px">
-          ${suggested === null ? "" : `<button type="button" class="btn btn-sm" id="btnApplyOm">Use ${esc(formatMoney(suggested))} as OM</button>`}
+          ${suggested === null ? "" : `<button type="button" class="btn btn-sm" id="btnApplyOm">Use ${esc(formatMoney(suggested))} as overall materiality</button>`}
           <span class="card-sub">Current confirmed: ${esc(materialityProblem(eng.materiality || {}) ? "not confirmed" : `OM ${formatMoney(eng.materiality.om)} · PM ${formatMoney(eng.materiality.pm)} · CT ${formatMoney(eng.materiality.ct)}`)}</span>
         </div>
         ${matHistory.length ? `<div style="margin-top:12px">
@@ -4837,7 +4882,7 @@ let groupActorName = '';
 
       <div class="card">
         <div class="card-header"><div><h2 class="card-title">How the client earns its money</h2>
-          <div class="card-sub">Each revenue stream, how it is billed, who pays and the evidence that proves it &mdash; the understanding of the entity the revenue procedures rest on</div></div></div>
+          <div class="card-sub">Each kind of income, how it is billed, who pays and what proves it</div></div></div>
         ${(eng.revenueStreams || []).length ? `
         <div class="table-scroll"><table class="review-table"><thead><tr>
             <th>Stream</th><th>How it is billed</th><th>Main customers</th><th>Account(s)</th><th>FY${esc(eng.fy || "")} (${esc(currencySymbolFor(eng))})</th><th>%</th><th>What proves it</th></tr></thead><tbody>
@@ -4856,104 +4901,92 @@ let groupActorName = '';
       </div>
 
       <div class="card">
-        <div class="card-header"><div><h2 class="card-title">Risk register</h2>
-          <div class="card-sub">Risks by assertion, ISA 240 / uncertainty / related-party flags, controls reliance, and bidirectional procedure links</div></div>
+        <div class="card-header"><div><h2 class="card-title">Risks</h2>
+          <div class="card-sub">What could be wrong in the figures, and what the audit does about it</div></div>
           <button type="button" class="btn btn-sm" id="btnAddRisk">+ Add risk</button></div>
         <div id="uncoveredRisksBannerWrap">${renderUncoveredRisksBanner(eng, p)}</div>
-        ${p.risks.length ? `<div class="table-scroll"><table class="review-table planning-risk-table"><thead><tr>
-            <th>Section</th><th>Assertion</th><th>Process</th><th>Risk</th><th>Flags</th><th>Rating</th><th>Controls reliance</th><th>Procedure ref</th><th>Owner</th><th>Response / procedure</th><th></th></tr></thead><tbody>
-          ${p.risks.map((risk, idx) => {
+        ${p.risks.length ? `${p.risks.map((risk, idx) => {
             const sec = CAT.SECTIONS.find((x) => x.code === risk.section);
             const assertions = CAT.ASSERTIONS_BY_TYPE[sec ? sec.type : "BS"] || CAT.ASSERTIONS_BY_TYPE.BS;
             const secProcs = allActiveProcs.filter((item) => item.sec.code === risk.section);
             const listProcs = secProcs.length ? secProcs : allActiveProcs;
-            const hasLinkedSection = Boolean(findTargetSectionForRisk(eng, risk));
-            return `<tr>
-              <td><select class="select-input" data-risk-field="section" data-risk="${idx}">
-                ${CAT.SECTIONS.map((x) => `<option value="${x.code}" ${risk.section === x.code ? "selected" : ""}>${x.code} — ${esc(x.name)}</option>`).join("")}
-              </select></td>
-              <td><select class="select-input" data-risk-field="assertion" data-risk="${idx}">
-                ${assertions.map((a) => `<option value="${a.id}" ${risk.assertion === a.id ? "selected" : ""}>${esc(a.label)}</option>`).join("")}
-              </select></td>
-              <td><input class="input" data-risk-field="process" data-risk="${idx}" value="${esc(risk.process || "")}" placeholder="Business process" /></td>
-              <td><input class="input" data-risk-field="description" data-risk="${idx}" value="${esc(risk.description || "")}" placeholder="What could be wrong, and why" /></td>
-              <td><div class="risk-flags">
-                <label class="risk-flag-item"><input type="checkbox" data-risk-field="fraudOrOverride" data-risk="${idx}" ${risk.fraudOrOverride ? "checked" : ""} /> <span>ISA 240 fraud / override</span></label>
-                <label class="risk-flag-item"><input type="checkbox" data-risk-field="estimateUncertainty" data-risk="${idx}" ${risk.estimateUncertainty ? "checked" : ""} /> <span>Estimate uncertainty</span></label>
-                <label class="risk-flag-item"><input type="checkbox" data-risk-field="relatedPartyRisk" data-risk="${idx}" ${risk.relatedPartyRisk ? "checked" : ""} /> <span>Related party</span></label>
-              </div></td>
-              <td><select class="select-input" data-risk-field="rating" data-risk="${idx}">
-                ${CAT.RISK_RATINGS.map((r) => `<option ${risk.rating === r ? "selected" : ""}>${r}</option>`).join("")}
-              </select></td>
-              <td><select class="select-input" data-risk-field="controlsReliance" data-risk="${idx}">
-                ${["Substantive-only", "Reliance", "Mixed"].map((c) => `<option value="${c}" ${(risk.controlsReliance || "Substantive-only") === c ? "selected" : ""}>${c}</option>`).join("")}
-              </select></td>
-              <td>
-                <div class="risk-proc-cell">
-                  <input class="input" list="riskProcList-${idx}" data-risk-field="procedureRef" data-risk="${idx}" value="${esc(risk.procedureRef || "")}" placeholder="e.g. 720.10" />
+            const at = (field) => `id="risk-${idx}-${field}" data-risk-field="${field}" data-risk="${idx}"`;
+            const label = (field, text) => `<label for="risk-${idx}-${field}">${text}</label>`;
+            const flag = (field, text) => `<label class="risk-flag-item"><input type="checkbox" ${at(field)} ${risk[field] ? "checked" : ""} /> <span>${text}</span></label>`;
+            const wanting = [!risk.description && "what could go wrong", !risk.response && "the response"].filter(Boolean);
+            return recordCard({
+              id: `risk-${risk.id || idx}`, title: risk.description || "New risk", open: wanting.length > 0,
+              note: [sec ? `${schemeRefForArea(sec.areaId || sec.code)} ${sec.name}` : risk.section, wanting.length ? `Still needs ${wanting.join(" and ")}` : ""].filter(Boolean).join(" · "),
+              badge: `<span class="badge ${/high|significant/i.test(risk.rating) ? "badge-open" : "badge-neutral"}">${esc(risk.rating || "Not rated")}</span>`,
+              remove: `<button type="button" class="btn btn-sm" data-del-risk="${idx}">Remove this risk</button>`,
+              body: `<div class="inline-form-grid">
+              <div class="field field-wide">${label("description", "What could go wrong, and why")}<textarea class="textarea" rows="2" ${at("description")}>${esc(risk.description || "")}</textarea></div>
+              <div class="field">${label("section", "Working paper")}<select class="select-input" ${at("section")}>
+                ${CAT.SECTIONS.map((x) => `<option value="${x.code}" ${risk.section === x.code ? "selected" : ""}>${esc(schemeRefForArea(x.areaId || x.code))} ${esc(x.name)}</option>`).join("")}</select></div>
+              <div class="field">${label("assertion", "Assertion")}<select class="select-input" ${at("assertion")}>
+                ${assertions.map((a) => `<option value="${a.id}" ${risk.assertion === a.id ? "selected" : ""}>${esc(a.label)}</option>`).join("")}</select></div>
+              <div class="field">${label("rating", "How serious")}<select class="select-input" ${at("rating")}>
+                ${CAT.RISK_RATINGS.map((r) => `<option ${risk.rating === r ? "selected" : ""}>${r}</option>`).join("")}</select></div>
+              <fieldset class="field field-wide risk-flags"><legend>Is it one of these?</legend>
+                ${flag("fraudOrOverride", "Fraud or management override (ISA 240)")}${flag("estimateUncertainty", "Uncertain estimate (ISA 540)")}${flag("relatedPartyRisk", "Related party (ISA 550)")}</fieldset>
+              <div class="field field-wide">${label("response", "How the audit responds")}<textarea class="textarea" rows="2" ${at("response")}>${esc(risk.response || "")}</textarea></div>
+              <div class="field">${label("controlsReliance", "Rely on the client's controls?")}<select class="select-input" ${at("controlsReliance")}>
+                ${[["Substantive-only", "No, test the figures only"], ["Reliance", "Yes"], ["Mixed", "Partly"]].map(([c, text]) => `<option value="${c}" ${(risk.controlsReliance || "Substantive-only") === c ? "selected" : ""}>${text}</option>`).join("")}</select></div>
+              <div class="field">${label("procedureRef", "Procedure that covers it")}<div class="risk-proc-cell">
+                  <input class="input" list="riskProcList-${idx}" ${at("procedureRef")} value="${esc(risk.procedureRef || "")}" placeholder="Choose or type a reference" />
                   <datalist id="riskProcList-${idx}">
-                    ${listProcs.map(({ sec: pSec, proc }) => `<option value="${esc(proc.ref)}">${esc(pSec.code)} · ${esc(proc.assertionLabel || proc.assertionId || "")} — ${esc(proc.text || "")}</option>`).join("")}
+                    ${listProcs.map(({ sec: pSec, proc }) => `<option value="${esc(proc.ref)}">${esc(pSec.code)} · ${esc(proc.assertionLabel || proc.assertionId || "")}: ${esc(proc.text || "")}</option>`).join("")}
                   </datalist>
-                  <button type="button" class="btn btn-sm" data-view-risk-proc="${idx}" ${hasLinkedSection ? "" : "title=\"Section not configured yet\""}>View procedure →</button>
-                </div>
-              </td>
-              <td><input class="input" data-risk-field="owner" data-risk="${idx}" value="${esc(risk.owner || "")}" placeholder="Owner" /></td>
-              <td><input class="input" data-risk-field="response" data-risk="${idx}" value="${esc(risk.response || "")}" placeholder="Procedure / control response" /></td>
-              <td><button type="button" class="btn btn-sm" data-del-risk="${idx}">Remove</button></td>
-            </tr>`;
-          }).join("")}
-        </tbody></table></div>` : `<div class="empty-state"><p>No risks recorded.</p><p class="card-sub">Start with the significant risks: management override, revenue recognition, related parties and any judgemental balance.</p></div>`}
+                  <button type="button" class="btn btn-sm" data-view-risk-proc="${idx}">Open paper</button></div></div>
+              <div class="field">${label("process", "Business process")}<input class="input" ${at("process")} value="${esc(risk.process || "")}" placeholder="e.g. Sales and receipts" /></div>
+              <div class="field">${label("owner", "Who will do the work")}<input class="input" ${at("owner")} value="${esc(risk.owner || "")}" /></div>
+            </div>` });
+          }).join("")}` : `<div class="empty-state"><p>No risks yet.</p><p class="card-sub">Start with management override, revenue, related parties and any balance that rests on judgement.</p></div>`}
       </div>
 
       <div class="card" id="walkthroughsCard">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Walkthroughs &amp; Controls Testing</h2>
-            <div class="card-sub">Walkthroughs, design &amp; implementation, controls reliance decisions, and revised approaches when controls fail</div>
+            <h2 class="card-title">Walkthroughs</h2>
+            <div class="card-sub">Follow one transaction from start to finish to see how the client controls it</div>
           </div>
           <button type="button" class="btn btn-sm" id="btnAddWalkthrough">+ Add walkthrough</button>
         </div>
         <div id="wtReopenedBannerWrap">${renderWalkthroughReopenedBanner(p)}</div>
-        ${p.walkthroughs.length ? `<div class="table-scroll"><table class="review-table planning-wt-table"><thead><tr>
-            <th>Section</th><th>Assertion</th><th>Process owner</th><th>Transaction ref</th><th>System</th>
-            <th>Control objective</th><th>Frequency</th><th>Design &amp; Impl.</th><th>Reliance</th>
-            <th>Rationale / Deviations</th><th>Revised approach</th><th></th></tr></thead><tbody>
-          ${p.walkthroughs.map((wt, idx) => {
+        ${p.walkthroughs.length ? `${p.walkthroughs.map((wt, idx) => {
             const sec = CAT.SECTIONS.find((x) => x.code === wt.section);
             const assertions = CAT.ASSERTIONS_BY_TYPE[sec ? sec.type : "BS"] || CAT.ASSERTIONS_BY_TYPE.BS;
             const st = walkthroughControlState(wt);
-            return `<tr class="${st.reopened ? "wt-row-reopened row-variance" : ""}" data-wt-row="${idx}">
-              <td><select class="select-input" data-wt-field="section" data-wt="${idx}">
-                ${CAT.SECTIONS.map((x) => `<option value="${x.code}" ${wt.section === x.code ? "selected" : ""}>${x.code} — ${esc(x.name)}</option>`).join("")}
-              </select></td>
-              <td><select class="select-input" data-wt-field="assertion" data-wt="${idx}">
-                ${assertions.map((a) => `<option value="${a.id}" ${wt.assertion === a.id ? "selected" : ""}>${esc(a.label)}</option>`).join("")}
-              </select></td>
-              <td><input class="input" data-wt-field="processOwner" data-wt="${idx}" value="${esc(wt.processOwner || "")}" placeholder="Process owner" /></td>
-              <td><input class="input" data-wt-field="transactionRef" data-wt="${idx}" value="${esc(wt.transactionRef || "")}" placeholder="Tx / walkthrough ref" /></td>
-              <td><input class="input" data-wt-field="system" data-wt="${idx}" value="${esc(wt.system || "")}" placeholder="ERP / system" /></td>
-              <td><input class="input" data-wt-field="controlObjective" data-wt="${idx}" value="${esc(wt.controlObjective || "")}" placeholder="Control objective" /></td>
-              <td><input class="input" list="wtFreqList" data-wt-field="frequency" data-wt="${idx}" value="${esc(wt.frequency || "")}" placeholder="e.g. Monthly" /></td>
-              <td><select class="select-input" data-wt-field="designImplemented" data-wt="${idx}">
-                ${["Not tested", "Effective", "Failed"].map((v) => `<option value="${v}" ${st.design === v ? "selected" : ""}>${v}</option>`).join("")}
-              </select></td>
-              <td><select class="select-input" data-wt-field="relianceDecision" data-wt="${idx}">
-                ${["Substantive-only", "Reliance"].map((v) => `<option value="${v}" ${st.reliance === v ? "selected" : ""}>${v}</option>`).join("")}
-              </select></td>
-              <td>
-                <textarea class="textarea" data-wt-field="substantiveRationale" data-wt="${idx}" rows="2" placeholder="${st.substantiveOnly ? "Substantive rationale (required for substantive-only)" : "Control testing rationale / deviations"}">${esc(wt.substantiveRationale || wt.rationale || "")}</textarea>
-                <label class="wt-dev-label"><span>Deviations</span>
-                  <input type="number" min="0" class="input wt-dev-input" data-wt-field="deviations" data-wt="${idx}" value="${esc(st.deviations)}" />
-                </label>
-              </td>
-              <td>
-                <textarea class="textarea" data-wt-field="revisedApproach" data-wt="${idx}" rows="2" placeholder="${st.isFailed ? "Required: revised substantive approach" : "Optional unless control fails"}">${esc(wt.revisedApproach || "")}</textarea>
-                <div class="wt-badge-slot" data-wt-badge="${idx}">${renderWalkthroughBadgeHtml(st)}</div>
-              </td>
-              <td><button type="button" class="btn btn-sm" data-del-wt="${idx}">Remove</button></td>
-            </tr>`;
+            const at = (field) => `id="wt-${idx}-${field}" data-wt-field="${field}" data-wt="${idx}"`;
+            const label = (field, text) => `<label for="wt-${idx}-${field}">${text}</label>`;
+            const text = (field, name, hint = "") => `<div class="field">${label(field, name)}<input class="input" ${at(field)} value="${esc(wt[field] || "")}" placeholder="${hint}" /></div>`;
+            return recordCard({
+              id: `wt-${wt.id || idx}`, title: wt.controlObjective || "New walkthrough", open: !wt.controlObjective || st.reopened || st.design === "Not tested",
+              note: sec ? `${schemeRefForArea(sec.areaId || sec.code)} ${sec.name}` : wt.section,
+              badge: `<span class="wt-badge-slot" data-wt-badge="${idx}">${renderWalkthroughBadgeHtml(st)}</span>`,
+              attrs: `data-wt-row="${idx}"`,
+              remove: `<button type="button" class="btn btn-sm" data-del-wt="${idx}">Remove this walkthrough</button>`,
+              body: `<div class="inline-form-grid">
+              <div class="field field-wide">${label("controlObjective", "What the control is meant to do")}<input class="input" ${at("controlObjective")} value="${esc(wt.controlObjective || "")}" placeholder="e.g. No payment leaves without two approvals" /></div>
+              <div class="field">${label("section", "Working paper")}<select class="select-input" ${at("section")}>
+                ${CAT.SECTIONS.map((x) => `<option value="${x.code}" ${wt.section === x.code ? "selected" : ""}>${esc(schemeRefForArea(x.areaId || x.code))} ${esc(x.name)}</option>`).join("")}</select></div>
+              <div class="field">${label("assertion", "Assertion")}<select class="select-input" ${at("assertion")}>
+                ${assertions.map((a) => `<option value="${a.id}" ${wt.assertion === a.id ? "selected" : ""}>${esc(a.label)}</option>`).join("")}</select></div>
+              ${text("processOwner", "Who runs it at the client")}
+              ${text("transactionRef", "Transaction followed", "e.g. Invoice INV-104")}
+              ${text("system", "System used", "e.g. Sage")}
+              <div class="field">${label("frequency", "How often it runs")}<input class="input" list="wtFreqList" ${at("frequency")} value="${esc(wt.frequency || "")}" placeholder="e.g. Monthly" /></div>
+              <div class="field">${label("designImplemented", "Designed and in place?")}<select class="select-input" ${at("designImplemented")}>
+                ${[["Not tested", "Not looked at yet"], ["Effective", "Yes"], ["Failed", "No, it failed"]].map(([v, words]) => `<option value="${v}" ${st.design === v ? "selected" : ""}>${words}</option>`).join("")}</select></div>
+              <div class="field">${label("relianceDecision", "Will the audit rely on it?")}<select class="select-input" ${at("relianceDecision")}>
+                ${[["Substantive-only", "No, test the figures only"], ["Reliance", "Yes"]].map(([v, words]) => `<option value="${v}" ${st.reliance === v ? "selected" : ""}>${words}</option>`).join("")}</select></div>
+              <div class="field">${label("deviations", "Times it did not work")}<input type="number" min="0" class="input" ${at("deviations")} value="${esc(st.deviations)}" /></div>
+              <div class="field field-wide">${label("substantiveRationale", st.substantiveOnly ? "Why testing the figures alone is enough" : "Reasons, and anything that went wrong")}
+                <textarea class="textarea" ${at("substantiveRationale")} rows="2">${esc(wt.substantiveRationale || wt.rationale || "")}</textarea></div>
+              <div class="field field-wide">${label("revisedApproach", st.isFailed ? "New approach, now that the control failed (needed)" : "New approach, if the control fails")}
+                <textarea class="textarea" ${at("revisedApproach")} rows="2">${esc(wt.revisedApproach || "")}</textarea></div>
+            </div>` });
           }).join("")}
-        </tbody></table>
         <datalist id="wtFreqList">
           <option value="Per transaction"></option>
           <option value="Daily"></option>
@@ -4961,9 +4994,8 @@ let groupActorName = '';
           <option value="Monthly"></option>
           <option value="Quarterly"></option>
           <option value="Annual"></option>
-        </datalist>
-        </div>` : `<div class="empty-state"><p>No walkthroughs or controls testing recorded yet.</p>
-          <p class="card-sub">Record walkthroughs of key processes, document design &amp; implementation, or record substantive-only rationale.</p></div>`}
+        </datalist>` : `<div class="empty-state"><p>No walkthroughs yet.</p>
+          <p class="card-sub">Add one for each important process, or say why testing the figures alone is enough.</p></div>`}
       </div>
       ${FILE_RECORDS.planningCards(eng, p)}`;
     bindFileRecords(container, eng, p);
@@ -5005,7 +5037,7 @@ let groupActorName = '';
       eng.materiality = Object.assign({}, eng.materiality, { om: String(suggested) });
       markPending(eng, "materiality");
       saveState();
-      toast("OM updated from the benchmark. Confirm PM, CT and who approved them in Company settings.");
+      toast("Overall materiality is filled in. Set the other two amounts in Settings.");
       renderAll();
     });
     document.getElementById("btnAddRisk").addEventListener("click", () => {
@@ -5052,20 +5084,16 @@ let groupActorName = '';
         }
         if (field === "procedureRef") refreshUncoveredBanner();
       };
-      el.addEventListener(el.tagName === "INPUT" && el.type !== "checkbox" ? "input" : "change", handler);
+      el.addEventListener((el.tagName === "INPUT" && el.type !== "checkbox") || el.tagName === "TEXTAREA" ? "input" : "change", handler);
     });
     container.querySelectorAll("[data-view-risk-proc]").forEach((btn) => btn.addEventListener("click", () => {
       const risk = p.risks[Number(btn.dataset.viewRiskProc)];
       const targetSec = findTargetSectionForRisk(eng, risk);
       if (!targetSec) {
-        toastProblem(`Section ${risk?.section || ""} is not configured in Audit sections yet.`);
+        toastProblem("This client has no working paper for that area yet. Add it under Workpapers.");
         return;
       }
-      switchTab("sections", true);
-      const card = Array.from(document.querySelectorAll("[data-audit-section]"))
-        .find((el) => el.dataset.auditSection === targetSec.code);
-      card?.scrollIntoView?.({ behavior: "smooth", block: "center" });
-      card?.querySelector("[data-edit-sec]")?.focus?.();
+      goTo(["paper", targetSec.code]);
     }));
     document.getElementById("btnAddWalkthrough").addEventListener("click", () => {
       const first = CAT.SECTIONS[0] || {};
@@ -5835,9 +5863,9 @@ let groupActorName = '';
       if (!cmp.confirmed) {
         const draftVal = parseMoney(draftRaw);
         if (draftVal !== null && draftVal > 0) {
-          return `<div class="misstatement-threshold is-neutral"><span class="kpi-label">${esc(label)}</span><strong>Draft ${esc(formatMoney(draftVal, eng))}</strong><span class="card-sub">Awaiting confirmation in Setup / Planning</span></div>`;
+          return `<div class="misstatement-threshold is-neutral"><span class="kpi-label">${esc(label)}</span><strong>Draft ${esc(formatMoney(draftVal, eng))}</strong><span class="card-sub">Waiting for a partner or reviewer to confirm</span></div>`;
         }
-        return `<div class="misstatement-threshold is-neutral"><span class="kpi-label">${esc(label)}</span><strong>Not confirmed</strong><span class="card-sub">Confirm in Setup / Planning</span></div>`;
+        return `<div class="misstatement-threshold is-neutral"><span class="kpi-label">${esc(label)}</span><strong>Not confirmed</strong><span class="card-sub">Set it in Settings</span></div>`;
       }
       return `<div class="misstatement-threshold ${cmp.exceeded ? "is-exceeded" : "is-ok"}">
         <span class="kpi-label">${esc(label)}</span>
@@ -5858,16 +5886,16 @@ let groupActorName = '';
         <div class="misstatement-kpi"><span class="kpi-label">Corrected (${mis.correctedRows.length})</span><strong>${esc(formatMoney(mis.corrected, eng))}</strong></div>
         <div class="misstatement-kpi"><span class="kpi-label">Uncorrected (${mis.uncorrectedRows.length})</span><strong>${esc(formatMoney(mis.uncorrected, eng))}</strong></div>
         <div class="misstatement-kpi"><span class="kpi-label">Projected (${mis.projectedRows.length})</span><strong>${esc(formatMoney(mis.projected, eng))}</strong></div>
-        <div class="misstatement-kpi"><span class="kpi-label">Reclassifications (RCL, ${mis.reclassificationRows ? mis.reclassificationRows.length : 0})</span><strong>${esc(formatMoney(mis.reclassification || 0, eng))}</strong></div>
-        <div class="misstatement-kpi is-total"><span class="kpi-label">Uncorrected + Projected</span><strong>${esc(formatMoney(mis.uncorrectedPlusProjected, eng))}</strong></div>
+        <div class="misstatement-kpi"><span class="kpi-label">Reclassified (${mis.reclassificationRows ? mis.reclassificationRows.length : 0})</span><strong>${esc(formatMoney(mis.reclassification || 0, eng))}</strong></div>
+        <div class="misstatement-kpi is-total"><span class="kpi-label">Uncorrected and projected</span><strong>${esc(formatMoney(mis.uncorrectedPlusProjected, eng))}</strong></div>
       </div>
       <div class="misstatement-thresholds">
-        ${cmpChip("Clearly Trivial (CT)", mis.comparisons.ct, rawMat.ct)}
-        ${cmpChip("Performance Materiality (PM)", mis.comparisons.pm, rawMat.pm)}
-        ${cmpChip("Overall Materiality (OM)", mis.comparisons.om, rawMat.om)}
+        ${cmpChip("Clearly trivial", mis.comparisons.ct, rawMat.ct)}
+        ${cmpChip("Performance materiality", mis.comparisons.pm, rawMat.pm)}
+        ${cmpChip("Overall materiality", mis.comparisons.om, rawMat.om)}
       </div>
       <div class="banner ${mis.comparisons.om.exceeded ? "banner-danger" : (mis.comparisons.pm.exceeded || mis.comparisons.ct.exceeded) ? "banner-warn" : mis.comparisons.ct.confirmed ? "banner-ok" : "banner-info"}" style="margin-top:8px">
-        <div><strong>Misstatement Evaluation:</strong> ${esc(mis.conclusion)}</div>
+        <div>${esc(mis.conclusion)}</div>
       </div>
       ${includeTable ? (mis.rows.length ? `<div class="table-scroll"><table class="review-table"><thead><tr>
           <th>Ref</th><th>Source</th><th>Assertion</th><th>Detail</th><th class="num">Amount (${esc(currencySymbolFor(eng))})</th><th>Bucket</th><th>Status</th><th>Posting / Evidence Ref</th></tr></thead><tbody>
@@ -5899,56 +5927,56 @@ let groupActorName = '';
 
     container.innerHTML = `
       <div class="page-heading">
-        <div><h1>Completion &amp; Reporting</h1><p>Subsequent events, going concern, AFS tie-out, final analytics, misstatements, representations and the opinion</p></div>
+        <div><h1>Completion</h1><p>The last checks on the whole file, then the opinion.</p></div>
         <div class="pill-row">
-          ${canRollForward ? `<button type="button" class="btn btn-soft" id="btnRollForward">Create next-year draft (Roll forward)</button>` : ""}
+          ${canRollForward ? `<button type="button" class="btn btn-soft" id="btnRollForward">Start next year's file</button>` : ""}
           <button type="button" class="btn btn-primary" id="btnSaveCompletion">Save completion</button>
         </div>
       </div>
 
       <div class="card">
-        <div class="card-header"><div><h2 class="card-title">AFS &amp; Adjusted TB Tie-Out</h2>
-          <div class="card-sub">Reconcile final adjusted trial balance totals to face AFS statements and notes before opinion evaluation</div></div>
+        <div class="card-header"><div><h2 class="card-title">Agree the financial statements</h2>
+          <div class="card-sub">The trial balance after journals has to agree to the statements and the notes</div></div>
           <span id="afsTieOutBadge" class="badge ${tieOutState.cls}">${esc(tieOutVariance === null && tieOutState.cls === "badge-neutral" && (c.afsTieOut.comparativesAgreed || c.afsTieOut.cashFlowAgreed) ? "Agreements recorded" : tieOutState.text)}</span>
         </div>
         <div class="inline-form-grid">
-          <div class="field"><label for="afsAdjustedTbTotal">Adjusted TB Total (${esc(currencySymbolFor(eng))})</label>
+          <div class="field"><label for="afsAdjustedTbTotal">Trial balance after journals (${esc(currencySymbolFor(eng))})</label>
             <input class="input" inputmode="decimal" id="afsAdjustedTbTotal" value="${esc(c.afsTieOut.adjustedTbTotal ?? "")}" placeholder="e.g. 1250000" /></div>
-          <div class="field"><label for="afsStatementTotal">AFS Statement Total (${esc(currencySymbolFor(eng))})</label>
+          <div class="field"><label for="afsStatementTotal">Financial statements (${esc(currencySymbolFor(eng))})</label>
             <input class="input" inputmode="decimal" id="afsStatementTotal" value="${esc(c.afsTieOut.statementTotal ?? "")}" placeholder="e.g. 1250000" /></div>
-          <div class="field"><label for="afsNotesTotal">Notes Total (${esc(currencySymbolFor(eng))})</label>
+          <div class="field"><label for="afsNotesTotal">Notes (${esc(currencySymbolFor(eng))})</label>
             <input class="input" inputmode="decimal" id="afsNotesTotal" value="${esc(c.afsTieOut.notesTotal ?? "")}" placeholder="e.g. 1250000" /></div>
-          <div class="field"><label for="afsTieOutVariance">Computed Variance (Adj TB − Statement)</label>
+          <div class="field"><label for="afsTieOutVariance">Difference</label>
             <input class="input ctx-mono" id="afsTieOutVariance" value="${esc(tieOutVariance === null ? "" : formatMoney(tieOutVariance))}" readonly /></div>
-          <div class="field" style="grid-column:1/-1"><label for="afsTbSections">Sections in this total (leave blank for the whole trial balance)</label>
+          <div class="field" style="grid-column:1/-1"><label for="afsTbSections">Papers in this total, if not the whole trial balance</label>
             <input class="input" id="afsTbSections" value="${esc((c.afsTieOut.tbSections || []).join(", "))}" placeholder="e.g. 305, 420, 430 for total assets" />
             <p class="field-hint">${eng.adjustedTb
-              ? `The adjusted TB total is checked against the trial balance after posted journals. Total debits are ${esc(formatMoney(eng.adjustedTb.totalDebits, eng))}.`
+              ? `The app checks the first amount. Total debits after journals are ${esc(formatMoney(eng.adjustedTb.totalDebits, eng))}.`
               : "Import the trial balance to check this total against it."}</p></div>
-          <div class="field" style="grid-column:1/-1"><label for="afsSourceRef">Tie-out source ref</label>
-            <input class="input ctx-mono" id="afsSourceRef" value="${esc(c.afsTieOut.sourceRef || "")}" placeholder="e.g. 04_Working_Papers/AFS-TieOut.xlsx / CaseWare AFS v3" /></div>
+          <div class="field" style="grid-column:1/-1"><label for="afsSourceRef">Where the comparison is</label>
+            <input class="input ctx-mono" id="afsSourceRef" value="${esc(c.afsTieOut.sourceRef || "")}" placeholder="e.g. AFS comparison.xlsx" /></div>
         </div>
         <div style="margin-top:10px">
-          <label class="toggle-row"><span>Prior-year comparatives agreed to signed prior-year AFS</span>
+          <label class="toggle-row"><span>Last year's figures agree to the signed statements</span>
             <input type="checkbox" id="afsComparativesAgreed" ${c.afsTieOut.comparativesAgreed ? "checked" : ""} /></label>
-          <label class="toggle-row"><span>Statement of cash flows agreed to face AFS &amp; movement schedules</span>
+          <label class="toggle-row"><span>The cash flow statement agrees to the balances and movements</span>
             <input type="checkbox" id="afsCashFlowAgreed" ${c.afsTieOut.cashFlowAgreed ? "checked" : ""} /></label>
         </div>
       </div>
 
       <div class="card">
-        <div class="card-header"><div><h2 class="card-title">Final Analytics &amp; Accounting Estimates</h2>
-          <div class="card-sub">Overall analytical review near the end of the audit (ISA 520) and management estimate evaluation (ISA 540)</div></div>
+        <div class="card-header"><div><h2 class="card-title">Final review and estimates</h2>
+          <div class="card-sub">A last look at the whole set of figures (ISA 520), and the estimates management made (ISA 540)</div></div>
           <button type="button" class="btn btn-sm" id="btnAddEstimate">+ Add estimate</button>
         </div>
         <div class="inline-form-grid">
-          <div class="field" style="grid-column:1/-1"><label for="faSummary">Final analytical review summary</label>
-            <textarea class="textarea" id="faSummary" rows="2" placeholder="Overall corroboration of AFS with understanding of entity and audit evidence">${esc(c.finalAnalytics.summary || "")}</textarea></div>
-          <div class="field"><label for="faVariances">Unusual / unexpected variances investigated</label>
+          <div class="field" style="grid-column:1/-1"><label for="faSummary">Do the statements make sense, given what the audit found?</label>
+            <textarea class="textarea" id="faSummary" rows="2" placeholder="What was compared, and what it showed">${esc(c.finalAnalytics.summary || "")}</textarea></div>
+          <div class="field"><label for="faVariances">Unexpected movements looked into</label>
             <input class="input" id="faVariances" value="${esc(c.finalAnalytics.unusualVariances || "")}" placeholder="e.g. GP% movement explained by product mix shift (WP 60.20)" /></div>
-          <div class="field"><label for="faEvidenceRef">Final analytics working paper / evidence ref</label>
-            <input class="input ctx-mono" id="faEvidenceRef" value="${esc(c.finalAnalytics.evidenceRef || "")}" placeholder="e.g. 04_Working_Papers/Final-Analytics.xlsx" /></div>
-          <div class="field"><label for="faConclusion">Final analytics conclusion</label>
+          <div class="field"><label for="faEvidenceRef">Evidence</label>
+            <input class="input ctx-mono" id="faEvidenceRef" value="${esc(c.finalAnalytics.evidenceRef || "")}" placeholder="e.g. Final review.xlsx" /></div>
+          <div class="field"><label for="faConclusion">Conclusion</label>
             <select class="select-input" id="faConclusion" style="width:100%">
               ${(() => {
                 const baseOpts = ["Not yet performed", "Consistent with audit evidence", "All material movements explained", "Requires follow-up"];
@@ -5959,42 +5987,50 @@ let groupActorName = '';
             </select></div>
         </div>
         <h3 class="card-sub" style="margin-top:12px">Accounting estimates (${c.estimates.length})</h3>
-        ${c.estimates.length ? `<div class="table-scroll"><table class="review-table completion-table"><thead><tr>
-            <th>Estimate</th><th>Method / Assumptions</th><th class="num">Management Amount</th><th class="num">Auditor Expectation</th><th>Conclusion</th><th>Evidence Ref</th><th></th></tr></thead><tbody>
-          ${c.estimates.map((est, idx) => `<tr>
-            <td><input class="input" data-est-field="item" data-est="${idx}" value="${esc(est.item || "")}" placeholder="e.g. ECL / Useful lives" /></td>
-            <td><input class="input" data-est-field="method" data-est="${idx}" value="${esc(est.method || "")}" placeholder="Basis &amp; sensitivity" /></td>
-            <td><input class="input" inputmode="decimal" data-est-field="managementAmount" data-est="${idx}" value="${esc(est.managementAmount || "")}" /></td>
-            <td><input class="input" inputmode="decimal" data-est-field="auditExpectation" data-est="${idx}" value="${esc(est.auditExpectation || "")}" /></td>
-            <td><select class="select-input" data-est-field="conclusion" data-est="${idx}">
-              ${["Undecided", "Reasonable", "Conservative", "Aggressive", "Bias indicator"].map((v) => `<option ${est.conclusion === v ? "selected" : ""}>${v}</option>`).join("")}
-            </select></td>
-            <td><input class="input ctx-mono" data-est-field="evidenceRef" data-est="${idx}" value="${esc(est.evidenceRef || "")}" placeholder="WP ref" /></td>
-            <td><button type="button" class="btn btn-sm" data-del-est="${idx}">Remove</button></td></tr>`).join("")}
-        </tbody></table></div>` : `<div class="empty-state" style="margin-top:8px"><p>No accounting estimates logged yet.</p></div>`}
+        ${c.estimates.length ? `${c.estimates.map((est, idx) => {
+            const at = (field) => `id="est-${idx}-${field}" data-est-field="${field}" data-est="${idx}"`;
+            const box = (field, name, extra = "") => `<div class="field"><label for="est-${idx}-${field}">${name}</label><input class="input" ${extra} ${at(field)} value="${esc(est[field] || "")}" /></div>`;
+            return recordCard({
+              id: `est-${est.id || idx}`, title: est.item || "New estimate", open: !est.item || !est.conclusion || est.conclusion === "Undecided",
+              badge: `<span class="badge ${est.conclusion === "Reasonable" ? "badge-verified" : "badge-draft"}">${esc(est.conclusion || "Undecided")}</span>`,
+              remove: `<button type="button" class="btn btn-sm" data-del-est="${idx}">Remove this estimate</button>`,
+              body: `<div class="inline-form-grid">
+                ${box("item", "Estimate", 'placeholder="e.g. Expected credit losses"')}
+                ${box("managementAmount", `Management's amount (${esc(currencySymbolFor(eng))})`, 'inputmode="decimal"')}
+                ${box("auditExpectation", `Our expectation (${esc(currencySymbolFor(eng))})`, 'inputmode="decimal"')}
+                <div class="field field-wide"><label for="est-${idx}-method">How management worked it out, and the assumptions</label><textarea class="textarea" rows="2" ${at("method")}>${esc(est.method || "")}</textarea></div>
+                <div class="field"><label for="est-${idx}-conclusion">Conclusion</label><select class="select-input" ${at("conclusion")}>
+                  ${["Undecided", "Reasonable", "Conservative", "Aggressive", "Bias indicator"].map((v) => `<option ${est.conclusion === v ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+                ${box("evidenceRef", "Evidence")}
+              </div>` });
+          }).join("")}` : `<div class="empty-state" style="margin-top:8px"><p>No estimates yet.</p></div>`}
       </div>
 
       <div class="card">
-        <div class="card-header"><div><h2 class="card-title">Subsequent events</h2>
-          <div class="card-sub">Events between year end and the audit report date, and whether they adjust the statements</div></div>
+        <div class="card-header"><div><h2 class="card-title">Events after year end</h2>
+          <div class="card-sub">Anything between year end and the report date that could change the statements</div></div>
           <button type="button" class="btn btn-sm" id="btnAddEvent">+ Add event</button></div>
-        ${c.events.length ? `<div class="table-scroll"><table class="review-table"><thead><tr>
-            <th>Date</th><th>Event</th><th>Type</th><th>Evidence</th><th>Conclusion</th><th></th></tr></thead><tbody>
-          ${c.events.map((ev, idx) => `<tr>
-            <td><input class="input" type="date" data-ev-field="date" data-ev="${idx}" value="${esc(ev.date || "")}" /></td>
-            <td><input class="input" data-ev-field="event" data-ev="${idx}" value="${esc(ev.event || "")}" placeholder="What happened" /></td>
-            <td><select class="select-input" data-ev-field="adjusting" data-ev="${idx}">
-              ${["Undecided", "Adjusting", "Non-adjusting", "Not relevant"].map((v) => `<option ${ev.adjusting === v ? "selected" : ""}>${v}</option>`).join("")}
-            </select></td>
-            <td><input class="input" data-ev-field="evidence" data-ev="${idx}" value="${esc(ev.evidence || "")}" placeholder="Minutes, bank statement, invoice" /></td>
-            <td><input class="input" data-ev-field="conclusion" data-ev="${idx}" value="${esc(ev.conclusion || "")}" placeholder="Treatment and disclosure" /></td>
-            <td><button type="button" class="btn btn-sm" data-del-ev="${idx}">Remove</button></td></tr>`).join("")}
-        </tbody></table></div>` : `<div class="empty-state"><p>No subsequent events logged.</p><p class="card-sub">Review minutes, post-year-end bank statements and management accounts to the report date.</p></div>`}
+        ${c.events.length ? `${c.events.map((ev, idx) => {
+            const at = (field) => `id="ev-${idx}-${field}" data-ev-field="${field}" data-ev="${idx}"`;
+            const undecided = !ev.adjusting || ev.adjusting === "Undecided";
+            return recordCard({
+              id: `ev-${ev.id || idx}`, title: ev.event || "New event", note: longDate(ev.date), open: !ev.event || undecided || !ev.evidence,
+              badge: `<span class="badge ${undecided ? "badge-draft" : "badge-neutral"}">${esc(ev.adjusting || "Undecided")}</span>`,
+              remove: `<button type="button" class="btn btn-sm" data-del-ev="${idx}">Remove this event</button>`,
+              body: `<div class="inline-form-grid">
+                <div class="field field-wide"><label for="ev-${idx}-event">What happened</label><textarea class="textarea" rows="2" ${at("event")}>${esc(ev.event || "")}</textarea></div>
+                <div class="field"><label for="ev-${idx}-date">Date</label><input class="input" type="date" ${at("date")} value="${esc(ev.date || "")}" /></div>
+                <div class="field"><label for="ev-${idx}-adjusting">Does it change the statements?</label><select class="select-input" ${at("adjusting")}>
+                  ${[["Undecided", "Not decided yet"], ["Adjusting", "Yes, adjust the figures"], ["Non-adjusting", "No, but consider disclosure"], ["Not relevant", "Not relevant"]].map(([v, words]) => `<option value="${v}" ${ev.adjusting === v ? "selected" : ""}>${words}</option>`).join("")}</select></div>
+                <div class="field"><label for="ev-${idx}-evidence">Evidence</label><input class="input" ${at("evidence")} value="${esc(ev.evidence || "")}" placeholder="Minutes, bank statement, invoice" /></div>
+                <div class="field field-wide"><label for="ev-${idx}-conclusion">Treatment and disclosure</label><textarea class="textarea" rows="2" ${at("conclusion")}>${esc(ev.conclusion || "")}</textarea></div>
+              </div>` });
+          }).join("")}` : `<div class="empty-state"><p>No later events recorded.</p><p class="card-sub">Look at minutes, bank statements and management accounts up to the report date.</p></div>`}
       </div>
 
       <div class="card">
         <div class="card-header"><div><h2 class="card-title">Going concern</h2>
-          <div class="card-sub">At least twelve months from the expected AFS approval date</div></div></div>
+          <div class="card-sub">Look at least twelve months past the date the statements are approved</div></div></div>
         <div class="grid-2">
           <div>${CAT.GOING_CONCERN_INDICATORS.map((t, i) => `<label class="toggle-row"><span>${esc(t)}</span>
             <input type="checkbox" data-gc="${i}" ${c.goingConcern.indicators[i] ? "checked" : ""} /></label>`).join("")}</div>
@@ -6010,8 +6046,8 @@ let groupActorName = '';
       </div>
 
       <div class="card">
-        <div class="card-header"><div><h2 class="card-title">Misstatements Summary</h2>
-          <div class="card-sub">Corrected, uncorrected and projected misstatements from journals and exceptions compared against CT, PM and OM</div></div></div>
+        <div class="card-header"><div><h2 class="card-title">Misstatements</h2>
+          <div class="card-sub">From the journals and exceptions, compared to materiality</div></div></div>
         ${renderMisstatementsSummaryHtml(eng, mis, true)}
       </div>
 
@@ -6032,7 +6068,7 @@ let groupActorName = '';
 
       <div class="card">
         <div class="card-header"><div><h2 class="card-title">Related parties</h2>
-          <div class="card-sub">Register, transactions and whether terms are arm's length</div></div>
+          <div class="card-sub">Who they are, what was transacted and whether the terms were normal</div></div>
           <button type="button" class="btn btn-sm" id="btnAddRelated">+ Add related party</button></div>
         ${c.related.length ? `<div class="table-scroll"><table class="review-table"><thead><tr>
             <th>Name</th><th>Relationship</th><th>Transaction</th><th class="num">Amount</th><th>Terms</th><th></th></tr></thead><tbody>
@@ -6051,29 +6087,26 @@ let groupActorName = '';
       ${FILE_RECORDS.completionCards(eng, c)}
 
       <div class="card">
-        <div class="card-header"><div><h2 class="card-title">Reporting &amp; archive</h2>
-          <div class="card-sub">Opinion, AFS checks and the sealed file</div></div></div>
-        <div class="banner banner-info" style="margin-bottom:12px">
-          <div><strong>No audit report is issued automatically.</strong> The opinion defaults to blank until the engagement partner evaluates all evidence, misstatements and AFS checks and records the decision, basis, and date explicitly.</div>
-        </div>
+        <div class="card-header"><div><h2 class="card-title">Opinion</h2>
+          <div class="card-sub">The engagement partner decides, and the app never fills this in</div></div></div>
         <div class="grid-2">
           <div>
             <div class="field"><label for="repOpinion">Opinion</label>
               <select class="select-input" id="repOpinion" style="width:100%">
-                <option value="" ${!c.reporting.opinion ? "selected" : ""}>— Select audit opinion —</option>
+                <option value="" ${!c.reporting.opinion ? "selected" : ""}>Not decided yet</option>
                 ${CAT.OPINION_TYPES.map((v) => `<option value="${esc(v)}" ${c.reporting.opinion === v ? "selected" : ""}>${esc(v)}</option>`).join("")}
               </select></div>
             <div class="field"><label for="repOpinionBasis">Basis for opinion</label>
               <textarea class="textarea" id="repOpinionBasis" rows="3" placeholder="Basis for the audit opinion (materiality, uncorrected misstatements, scope, going concern)">${esc(c.reporting.opinionBasis || "")}</textarea></div>
             <div class="grid-2">
-              <div class="field"><label for="repOpinionBy">Opinion decided by</label>
-                <input class="input" id="repOpinionBy" value="${esc(c.reporting.opinionBy || "")}" placeholder="Engagement partner / decision maker" /></div>
-              <div class="field"><label for="repOpinionDate">Opinion date</label>
+              <div class="field"><label for="repOpinionBy">Decided by</label>
+                <input class="input" id="repOpinionBy" value="${esc(c.reporting.opinionBy || "")}" placeholder="Engagement partner" /></div>
+              <div class="field"><label for="repOpinionDate">Date decided</label>
                 <input class="input" type="date" id="repOpinionDate" value="${esc(c.reporting.opinionDate || "")}" /></div>
             </div>
             <div class="field"><label for="repKam">Key audit matters / emphasis</label>
               <textarea class="textarea" id="repKam" rows="4" placeholder="Only where required by the framework and engagement">${esc(c.reporting.kam || "")}</textarea></div>
-            <div class="field"><label for="repAfsDate">AFS approved date</label><input class="input" type="date" id="repAfsDate" value="${esc(c.reporting.afsDate || "")}" /></div>
+            <div class="field"><label for="repAfsDate">Date the statements were approved</label><input class="input" type="date" id="repAfsDate" value="${esc(c.reporting.afsDate || "")}" /></div>
           </div>
           <div>
             ${CAT.AFS_CHECKLIST.map((item, i) => `<label class="toggle-row"><span>${esc(item)}</span>
@@ -6089,7 +6122,7 @@ let groupActorName = '';
                 : archiveFailed ? "Archive verification failed." : "Verify this archive before relying on it.")
               : "Legacy seal. Confirm its integrity before relying on the archive."
             : recovery ? "Reopened after archive verification failed. The previous archive was retained. Complete a new review and sign-off before resealing."
-            : "Seal the signed-off revision to a separate, verified snapshot."}</span>
+            : "Once it is signed off, seal it to lock a checked copy."}</span>
           ${eng.sealedWorkingCopyUnchecked ? '<p class="card-sub">The working copy could not be compared with the archive.</p>'
             : eng.sealedWorkingCopyChanged ? '<p class="card-sub">The working copy has changed since sealing. Verify the archive.</p>' : ""}</div>
           ${eng.sealed
@@ -9664,40 +9697,19 @@ let groupActorName = '';
     const eng = getActiveEngagement();
     const mis = misstatements(eng);
     const srItems = reviewChecklist(eng);
-    const srReview = eng.review || {};
-    const srGate = eng.reviewGate?.mandatory || {};
-    const srProgress = reviewProgress(eng);
-    const srPassed = srItems.filter((item) => /^pass/i.test(String(srReview.items?.[item.id]?.result || ""))).length;
-    const srFailed = srItems.filter((item) => /^fail|^block/i.test(String(srGate[item.id] || srReview.items?.[item.id]?.result || ""))).length;
-    const srNa = srItems.filter((item) => /^n\/a$/i.test(String(srReview.items?.[item.id]?.result || ""))).length;
-    const srPending = Math.max(0, srItems.length - srPassed - srFailed - srNa);
+    const srDone = srItems.filter((item) => /^(pass|n\/a$)/i.test(String(eng.review?.items?.[item.id]?.result || ""))).length;
     container.innerHTML = `
-      <div class="card review-card" id="srChecklistSummaryCard">
-        <div class="card-header">
-          <div>
-            <h2 class="card-title">Senior Review Checklist (SR-01–SR-${srItems.length}) &amp; Close-out Readiness</h2>
-            <div class="card-sub">${srPassed}/${srItems.length} passed · ${srPending} pending · ${srFailed} failed · ${eng.closeoutReadiness ? `${srProgress.blocking} blocking gate(s)` : "Close-out status pending"}</div>
-          </div>
-          <button type="button" class="btn btn-sm btn-primary" id="btnJumpToSeniorReview">Open Senior Review &amp; Sign-off →</button>
-        </div>
-        <div class="sr-chip-grid" role="list" aria-label="Senior review gates SR-01 through SR-14">
-          ${srItems.map((item) => {
-            const res = srGate[item.id] || srReview.items?.[item.id]?.result || "Pending";
-            const cls = /^pass/i.test(res) ? "badge-verified" : /^n\/a$/i.test(res) ? "badge-neutral" : /^fail|^block/i.test(res) ? "badge-open" : "badge-draft";
-            return `<button type="button" class="sr-gate-chip badge ${cls}" data-sr-jump="${esc(item.id)}" title="${esc(item.id)} · ${esc(item.title)} — ${esc(res)}">${esc(item.id)} · ${esc(res)}</button>`;
-          }).join("")}
-        </div>
-      </div>
-
-      <div class="banner banner-info">
-        <div><strong>Append-Only Register (No-Delete Policy):</strong> Exceptions and journals are never deleted. Resolved or superseded items remain visible with their clearance status and audit trail.</div>
+      <div class="page-heading">
+        <div><h1>Findings</h1><p>Exceptions, journals and what they add up to.</p></div>
+        <div class="heading-actions" id="srChecklistSummaryCard"><span class="card-sub">${srDone} of ${srItems.length} review checks recorded</span>
+          <button type="button" class="btn btn-sm" id="btnJumpToSeniorReview">What is left before sign-off</button></div>
       </div>
 
       <div class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Misstatements Position (Corrected / Uncorrected / Projected)</h2>
-            <div class="card-sub">Live evaluation of uncorrected and projected misstatements against confirmed CT, PM and OM.</div>
+            <h2 class="card-title">Misstatements so far</h2>
+            <div class="card-sub">Compared to materiality as each exception and journal is recorded.</div>
           </div>
         </div>
         ${renderMisstatementsSummaryHtml(eng, mis, false)}
@@ -9706,19 +9718,19 @@ let groupActorName = '';
       <div class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Exceptions Register (${eng.exceptions.length})</h2>
-            <div class="card-sub">Every exception requires a source reference, expected vs actual result, variance, owner, and clear disposition.</div>
+            <h2 class="card-title">Exceptions (${eng.exceptions.length})</h2>
+            <div class="card-sub">Where a test did not give the expected result. Entries are kept, never deleted.</div>
           </div>
-          <button type="button" class="btn btn-primary btn-sm" id="btnAddException">+ Log Exception</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btnAddException">Add exception</button>
         </div>
         <div class="table-scroll">
           ${
             eng.exceptions.length === 0
-              ? `<div class="empty-state">No exceptions logged for ${esc(eng.shortName)} FY${esc(eng.fy)} yet.</div>`
+              ? `<div class="empty-state">No exceptions yet.</div>`
               : `<table class="review-table">
                   <thead>
                     <tr>
-                      <th>ID</th><th>Section &amp; Assertion</th><th>Source Ref</th><th>Expected vs Actual</th><th class="num">Variance (${esc(currencySymbolFor(eng))})</th><th>Owner</th><th>Disposition</th><th>Status</th><th>Clearance / Retest</th>
+                      <th>Number</th><th>Paper</th><th>Source</th><th>Expected and found</th><th class="num">Difference (${esc(currencySymbolFor(eng))})</th><th>Owner</th><th>Treatment</th><th>Status</th><th>How it was cleared</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -9729,15 +9741,15 @@ let groupActorName = '';
                         <td class="ctx-mono exc-id-cell">${esc(ex.id)}</td>
                         <td><strong>${esc(ex.section)}</strong><br/><span style="color:var(--text-muted)">${esc(ex.assertion)}</span></td>
                         <td class="ctx-mono">${esc(ex.sourceRef)}</td>
-                        <td><div><strong>Exp:</strong> ${esc(ex.expected)}</div><div><strong>Act:</strong> ${esc(ex.actual)}</div></td>
-                        <td class="num">${esc(formatMoney(ex.variance))}${ex.projectedVariance ? `<div class="card-sub">Proj: ${esc(formatMoney(ex.projectedVariance))}</div>` : ""}</td>
+                        <td><div>Expected: ${esc(ex.expected)}</div><div>Found: ${esc(ex.actual)}</div></td>
+                        <td class="num">${esc(formatMoney(ex.variance))}${ex.projectedVariance ? `<div class="card-sub">Projected: ${esc(formatMoney(ex.projectedVariance))}</div>` : ""}</td>
                         <td>${esc(ex.owner || "")}</td>
                         <td><span class="badge badge-accent">${esc(ex.disposition)}</span></td>
                         <td><span class="badge ${["Cleared", "Adjusted", "Closed", "Resolved"].includes(ex.status) ? "badge-verified" : "badge-open"}">${esc(ex.status)}</span></td>
                         <td>
                           ${
                             ex.status === "Open"
-                              ? `<button type="button" class="btn btn-sm" data-clear-ex="${idx}">Mark Cleared</button>`
+                              ? `<button type="button" class="btn btn-sm" data-clear-ex="${idx}">Clear</button>`
                               : `<div style="font-size:11.5px">
                                   ${ex.clearedEvidence ? `<div class="ctx-mono"><strong>Ref:</strong> ${esc(ex.clearedEvidence)}</div>` : ""}
                                   <div style="color:var(--text-muted)">${esc(ex.retestNote || ex.clearedNote || "Closed")}</div>
@@ -9756,19 +9768,19 @@ let groupActorName = '';
       <div class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Audit Journals — OVR / RCL / AUD (${eng.journals.length})</h2>
-            <div class="card-sub">Standard rule: OVR &lt; CT · RCL same-statement ONLY (never P&amp;L to BS) · AUD material/cross-statement · Adjusted/Posted requires posting evidence · Prefix: "${esc(state.preferences.journalPrefix)}..."</div>
+            <h2 class="card-title">Journals (${eng.journals.length})</h2>
+            <div class="card-sub">OVR is a difference below clearly trivial, RCL moves an amount within one statement, and AUD is an audit adjustment. A posted journal needs proof of posting.</div>
           </div>
-          <button type="button" class="btn btn-primary btn-sm" id="btnAddJournal">+ Add Journal Entry</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btnAddJournal">Add journal</button>
         </div>
         <div class="table-scroll">
           ${
             eng.journals.length === 0
-              ? `<div class="empty-state">No OVR / RCL / AUD journals logged for ${esc(eng.shortName)} FY${esc(eng.fy)} yet.</div>`
+              ? `<div class="empty-state">No journals yet.</div>`
               : `<table class="review-table journals-table">
                   <thead>
                     <tr>
-                      <th>Ref</th><th>Type</th><th>Assertion</th><th>Debit Account</th><th>Credit Account</th><th class="num">Amount (${esc(currencySymbolFor(eng))})</th><th>Owner</th><th>Basis</th><th>Posting Evidence Ref</th><th>Description</th><th>Status</th><th>Action</th>
+                      <th>Number</th><th>Type</th><th>Assertion</th><th>Debit</th><th>Credit</th><th class="num">Amount (${esc(currencySymbolFor(eng))})</th><th>Owner</th><th>Basis</th><th>Proof of posting</th><th>Description</th><th>Status</th><th></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -9799,7 +9811,6 @@ let groupActorName = '';
     `;
 
     document.getElementById("btnJumpToSeniorReview")?.addEventListener("click", () => switchTab("review", true));
-    container.querySelectorAll("[data-sr-jump]").forEach((btn) => btn.addEventListener("click", () => switchTab("review", true)));
     document.getElementById("btnAddException").addEventListener("click", openAddExceptionModal);
     document.getElementById("btnAddJournal").addEventListener("click", openAddJournalModal);
     container.querySelectorAll("[data-clear-ex]").forEach((btn) => {
@@ -9816,227 +9827,103 @@ let groupActorName = '';
     const p = Object.assign(DEFAULT_PREFS(), state.preferences || {});
     const m = eng.materiality || {};
     const curSym = currencySymbolFor(eng);
-    const curCode = currencyCodeFor(eng);
     const presets = Object.values(CAT.JURISDICTION_PRESETS || {});
     const schemeVal = eng.referenceScheme || activeScheme || p.defaultReferenceScheme || "international";
 
+    const approver = ["reviewer", "partner"].includes(adapter.role);
     container.innerHTML = `
-      <div class="grid-2">
-        <!-- Active Engagement Profile -->
-        <div class="card" style="margin-top:0">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">Active Engagement Profile (ENGAGEMENT.md)</h2>
-              <div class="card-sub">Isolated to ${esc(eng.folderName)}/ — never leaks across engagements.</div>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <button type="button" class="btn btn-sm" id="btnRollForward" title="Create next financial year engagement carrying forward profile, section mappings, and PY balances">Roll forward to next year</button>
-              <button type="button" class="btn btn-soft btn-sm" id="btnSyncFolder">Save / Sync to Disk</button>
-            </div>
-          </div>
-
+      <div class="page-heading"><div><h1>Settings</h1><p>This client's details first, then what applies to every client.</p></div>
+        <div class="heading-actions"><button type="button" class="btn btn-sm" id="btnRollForward">Start next year's file</button></div></div>
+      <div class="settings-cols"><div>
+        <div class="card">
+          <div class="card-header"><div><h2 class="card-title">This client</h2></div></div>
           <div class="inline-form-grid">
-            <div class="field" style="grid-column:1/-1">
-              <label>Client Legal Name</label>
-              <input id="engClientName" class="input" value="${esc(eng.clientName)}" />
-            </div>
-            <div class="field">
-              <label>Short Name / Folder Prefix</label>
-              <input id="engShortName" class="input" value="${esc(eng.shortName)}" readonly />
-            </div>
-            <div class="field">
-              <label>Financial Year</label>
-              <input id="engFy" class="input" value="${esc(eng.fy)}" readonly />
-            </div>
-            <div class="field">
-              <label>Year-End Date</label>
-              <input id="engYearEnd" type="text" class="input ctx-mono" placeholder="YYYY-MM-DD" value="${esc(String(eng.yearEnd || "").replace(/\//g, "-"))}" />
-            </div>
-            <div class="field">
-              <label>Reporting Framework</label>
+            <div class="field field-wide"><label>Client name</label><input id="engClientName" class="input" value="${esc(eng.clientName)}" /></div>
+            <div class="field"><label>Short name</label><input id="engShortName" class="input" value="${esc(eng.shortName)}" readonly /></div>
+            <div class="field"><label>Financial year</label><input id="engFy" class="input" value="${esc(eng.fy)}" readonly /></div>
+            <div class="field"><label>Year end</label><input id="engYearEnd" type="date" class="input" value="${esc(String(eng.yearEnd || "").replace(/\//g, "-"))}" /></div>
+            <div class="field"><label>Reporting framework</label>
               <select id="engFramework" class="select-input" style="width:100%">
                 ${["IFRS for SMEs", "Full IFRS", "US GAAP", "UK GAAP (FRS 102)", "Modified Cash", "IPSAS / GRAP"]
                   .map((fw) => `<option value="${esc(fw)}" ${eng.framework === fw ? "selected" : ""}>${esc(fw)}</option>`)
                   .join("")}
-              </select>
-            </div>
-            <div class="field">
-              <label>Reference Scheme</label>
-              <select id="engScheme" class="select-input" style="width:100%">
-                <option value="international" ${schemeVal === "international" ? "selected" : ""}>International (IS-20 / BS-10)</option>
-                <option value="caseware" ${schemeVal === "caseware" ? "selected" : ""}>CaseWare (720 / 305)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="engCountry">Country rules</label>
+              </select></div>
+            <div class="field"><label for="engCountry">Country rules</label>
               <select id="engCountry" class="select-input" style="width:100%">${countryOptions(eng.jurisdictionProfile)}</select>
-            </div>
-            <div class="field">
-              <label>First Reviewer</label>
-              <input id="engReviewer" class="input" placeholder="Reviewer name or initials" value="${esc(eng.reviewer || "")}" />
-            </div>
-          </div>
-
-          <div style="margin-top:12px;padding:11px;background:var(--surface-subtle);border-radius:var(--radius-sm)">
-            <div class="detail-box-label" style="margin-bottom:6px">Confirmed Materiality (${esc(curCode)} / ${esc(curSym)} — Never Hardcoded)</div>
-            <div class="grid-3">
-              <div class="field"><label>Overall (OM)</label><input id="matOm" class="input" inputmode="decimal" placeholder="e.g. 250000" value="${esc(m.om || "")}" /></div>
-              <div class="field"><label>Performance (PM)</label><input id="matPm" class="input" inputmode="decimal" placeholder="e.g. 187500" value="${esc(m.pm || "")}" /></div>
-              <div class="field"><label>Clearly Trivial (CT)</label><input id="matCt" class="input" inputmode="decimal" placeholder="e.g. 12500" value="${esc(m.ct || "")}" /></div>
-            </div>
-            <div class="field" style="margin-top:8px">
-              <label>Confirmed by (Reviewer / Partner)</label>
-              <input id="matConfirmedBy" class="input" placeholder="Switch role to Reviewer or Partner to confirm" value="${esc(eng.materialityConfirmedBy || "")}" ${["reviewer","partner"].includes(adapter.role) ? "" : "readonly"} />
-            </div>
-            <div class="card-sub" style="margin-top:6px">
-              ${eng.materialityConfirmedAt ? esc(`Confirmed by ${eng.materialityConfirmedBy} at ${eng.materialityConfirmedAt}`) : (["reviewer","partner"].includes(adapter.role) ? `Active role: ${adapter.role} — saving confirms materiality with your approval source.` : "Active role is Preparer. Saving proposes materiality; switch to Reviewer or Partner to confirm, or submit a materiality_proposal checkpoint.")}
-            </div>
-            ${!["reviewer","partner"].includes(adapter.role) ? `<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
-              <button type="button" class="btn btn-sm" id="btnSwitchForMat">Switch to Reviewer / Partner</button>
-              <button type="button" class="btn btn-sm btn-soft" id="btnProposeMatCp">Submit Approval Checkpoint</button>
-            </div>` : ""}
-            <div id="matError" class="banner banner-warn" style="display:none;margin-top:8px"></div>
-          </div>
-
-          <div class="field" style="margin-top:10px">
-            <label>CaseWare Folder Path (optional)</label>
-            <input id="engCwPath" class="input ctx-mono" value="${esc(eng.caseWarePath || "")}" />
-          </div>
-
-          <div class="field" style="margin-top:10px">
-            <label>Prior-Year &amp; Planning Notes</label>
-            <textarea id="engPyNotes" class="textarea">${esc(eng.pyNotes || "")}</textarea>
-          </div>
-
-          <div style="margin-top:12px;display:flex;justify-content:flex-end">
-            <button type="button" class="btn btn-primary" id="btnSaveEngagement">Save Engagement Profile</button>
-          </div>
-
-          <div style="margin-top:14px">
-            <div class="detail-box-label" style="margin-bottom:5px">Isolated Engagement Subfolder Tree</div>
-            <div class="folder-tree">${esc(eng.folderPath || eng.folderName)}/
-├── ENGAGEMENT.md
-├── ai-work-history.jsonl  (append-only)
-├── checkpoints.json       (HITL approvals)
-${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└──" : "├──"} ${sf.name}/  (${sf.desc})`).join("\n")}</div>
+            <div class="field"><label>Paper numbers</label><select id="engScheme" class="select-input">
+                <option value="international" ${schemeVal === "international" ? "selected" : ""}>International (IS-20, BS-10)</option>
+                <option value="caseware" ${schemeVal === "caseware" ? "selected" : ""}>CaseWare (720, 305)</option></select></div>
+            <div class="field"><label>Reviewer</label><input id="engReviewer" class="input" value="${esc(eng.reviewer || "")}" /></div>
           </div>
         </div>
-
-        <!-- Firm & Standing Preferences (PUT /api/preferences) -->
-        <div class="card" style="margin-top:0">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">Firm Preferences (firm-preferences.json)</h2>
-              <div class="card-sub">Saved persistently to disk via PUT /api/preferences across all engagements.</div>
-            </div>
-            ${presets.length ? `<select id="prefPresetSelect" class="select-input" aria-label="Apply jurisdiction preset">
-              <option value="">Load preset…</option>
+        <div class="card">
+          <div class="card-header"><div><h2 class="card-title">Materiality</h2>
+            <div class="card-sub">${eng.materialityConfirmedAt ? esc(`Confirmed by ${eng.materialityConfirmedBy}, ${eng.materialityConfirmedAt}`) : approver ? "Saving confirms these amounts in your name." : "You can enter the amounts. A reviewer or partner confirms them."}</div></div></div>
+          <div class="grid-3">
+            <div class="field"><label>Overall (${esc(curSym)})</label><input id="matOm" class="input num-input" inputmode="decimal" value="${esc(m.om || "")}" /></div>
+            <div class="field"><label>Performance (${esc(curSym)})</label><input id="matPm" class="input num-input" inputmode="decimal" value="${esc(m.pm || "")}" /></div>
+            <div class="field"><label>Clearly trivial (${esc(curSym)})</label><input id="matCt" class="input num-input" inputmode="decimal" value="${esc(m.ct || "")}" /></div>
+          </div>
+          <div class="field" ${approver || eng.materialityConfirmedBy ? "" : "hidden"}><label>Confirmed by</label>
+            <input id="matConfirmedBy" class="input" value="${esc(eng.materialityConfirmedBy || "")}" ${approver ? "" : "readonly"} /></div>
+          ${approver ? "" : `<div class="pill-row">
+            <button type="button" class="btn btn-sm" id="btnSwitchForMat">I am the reviewer or partner</button>
+            <button type="button" class="btn btn-sm btn-soft" id="btnProposeMatCp">Ask for approval</button></div>`}
+          <div id="matError" class="banner banner-warn" style="display:none"></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><div><h2 class="card-title">Notes and folder</h2></div></div>
+          <div class="field"><label>Notes from last year and planning</label><textarea id="engPyNotes" class="textarea" rows="3">${esc(eng.pyNotes || "")}</textarea></div>
+          <div class="field"><label>CaseWare folder, if the client has one</label><input id="engCwPath" class="input" value="${esc(eng.caseWarePath || "")}" /></div>
+          <p class="card-sub">This client's files are in <span class="ctx-mono">${esc(eng.folderPath || eng.folderName)}</span></p>
+          <details class="plain-fold"><summary>What each folder holds</summary>
+            <ul class="folder-list">${(CAT.SUBFOLDERS || []).map((sf) => `<li><span class="ctx-mono">${esc(sf.name)}</span> ${esc(sf.desc)}</li>`).join("")}</ul></details>
+        </div>
+        <div class="page-foot"><button type="button" class="btn" id="btnSyncFolder">Save to the folder now</button>
+          <button type="button" class="btn btn-primary" id="btnSaveEngagement">Save client settings</button></div>
+      </div><div>
+        <div class="card">
+          <div class="card-header"><div><h2 class="card-title">Your firm</h2><div class="card-sub">Used for every new client</div></div>
+            ${presets.length ? `<select id="prefPresetSelect" class="select-input" aria-label="Fill in the usual settings for a country">
+              <option value="">Fill in for a country</option>
               ${presets.map((pr) => `<option value="${esc(pr.id)}">${esc(pr.label || pr.name || pr.id)}</option>`).join("")}
-            </select>` : ""}
+            </select>` : ""}</div>
+          <div class="inline-form-grid">
+            <div class="field"><label>Firm name</label><input id="prefFirmName" class="input" value="${esc(p.firmName || p.firm || "")}" /></div>
+            <div class="field"><label>Your name</label><input id="prefPreparerName" class="input" value="${esc(p.preparerName || "")}" /></div>
+            <div class="field"><label>Your initials</label><input id="prefInitials" class="input" value="${esc(p.preparerInitials || "")}" /></div>
+            <div class="field"><label>Currency</label><input id="prefCurrency" class="input" value="${esc(p.currency || "USD")}" placeholder="USD" /></div>
+            <div class="field"><label>Currency symbol</label><input id="prefCurrencySymbol" class="input" value="${esc(p.currencySymbol || "$")}" /></div>
+            <div class="field"><label>Reporting framework</label><input id="prefFramework" class="input" value="${esc(p.reportingFramework || "IFRS for SMEs")}" /></div>
           </div>
-
-          <div class="inline-form-grid" style="margin-bottom:10px">
-            <div class="field">
-              <label>Firm Name</label>
-              <input id="prefFirmName" class="input" value="${esc(p.firmName || p.firm || "")}" placeholder="Your Audit Firm" />
-            </div>
-            <div class="field">
-              <label>Firm ID</label>
-              <input id="prefFirmId" class="input" value="${esc(p.firmId || "default")}" placeholder="default" />
-            </div>
-            <div class="field">
-              <label>Default Reference Scheme</label>
-              <select id="prefScheme" class="select-input" style="width:100%">
-                <option value="international" ${p.defaultReferenceScheme !== "caseware" ? "selected" : ""}>International (IS-20 / BS-10)</option>
-                <option value="caseware" ${p.defaultReferenceScheme === "caseware" ? "selected" : ""}>CaseWare (720 / 305)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>Reporting Framework</label>
-              <input id="prefFramework" class="input" value="${esc(p.reportingFramework || "IFRS for SMEs")}" />
-            </div>
-            <div class="field">
-              <label>Currency Code</label>
-              <input id="prefCurrency" class="input" value="${esc(p.currency || "USD")}" placeholder="USD" />
-            </div>
-            <div class="field">
-              <label>Currency Symbol</label>
-              <input id="prefCurrencySymbol" class="input" value="${esc(p.currencySymbol || "$")}" placeholder="$" />
-            </div>
-            <div class="field">
-              <label>Indirect Tax Label</label>
-              <input id="prefTaxLabel" class="input" value="${esc(p.indirectTaxLabel || "VAT/GST")}" placeholder="VAT/GST" />
-            </div>
-            <div class="field">
-              <label>Indirect Tax Rate (%)</label>
-              <input id="prefTaxRate" type="number" step="any" min="0" max="100" class="input" value="${esc(p.indirectTaxRate ?? 15)}" />
-            </div>
-            <div class="field">
-              <label>Timezone (IANA)</label>
-              <input id="prefTimezone" class="input" value="${esc(p.timezone || "")}" placeholder="e.g. UTC, Europe/London, America/New_York" />
-            </div>
-            <div class="field">
-              <label>Preparer Name</label>
-              <input id="prefPreparerName" class="input" value="${esc(p.preparerName || "")}" placeholder="Full name" />
-            </div>
-            <div class="field">
-              <label>Preparer Initials</label>
-              <input id="prefInitials" class="input" value="${esc(p.preparerInitials || "")}" placeholder="e.g. JM" />
-            </div>
-            <div class="field">
-              <label>Journal Description Prefix</label>
-              <input id="prefJnlPrefix" class="input" value="${esc(p.journalPrefix || "")}" placeholder="e.g. AUD - Being entry to " />
-            </div>
-            <div class="field" style="grid-column:1/-1">
-              <label>Prior Client Terms / Stale-Name Watchlist (comma-separated)</label>
-              <input id="prefPriorTerms" class="input" value="${esc(Array.isArray(p.priorClientTerms) ? p.priorClientTerms.join(", ") : (p.priorClientTerms || ""))}" placeholder="Terms that must never appear in exported working papers" />
-            </div>
-            <div class="field">
-              <label>Default Sheet Layout</label>
-              <select id="prefLayout" class="select-input" style="width:100%">
-                <option value="ask" ${p.defaultSheetLayout === "ask" ? "selected" : ""}>Always ask per section</option>
-                <option value="separate_per_assertion" ${p.defaultSheetLayout === "separate_per_assertion" ? "selected" : ""}>Separate sheet per assertion</option>
-                <option value="combined" ${p.defaultSheetLayout === "combined" ? "selected" : ""}>Combined testing sheet</option>
-                <option value="roll_forward" ${p.defaultSheetLayout === "roll_forward" ? "selected" : ""}>Roll forward PY workbook</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>Default Delivery Mode</label>
-              <select id="prefDelivery" class="select-input" style="width:100%">
-                <option value="standalone_xlsx" selected>Standalone .xlsx (formula-safe)</option>
-              </select>
-            </div>
-            <div class="field" style="grid-column:1/-1">
-              <label>Default Sampling Approach</label>
-              <select id="prefSampling" class="select-input" style="width:100%">
-                <option value="ask" ${p.defaultSamplingApproach === "ask" ? "selected" : ""}>Always ask per section</option>
-                ${(CAT.SAMPLING_APPROACHES || []).map((a) => `<option value="${esc(a.id)}" ${p.defaultSamplingApproach === a.id ? "selected" : ""}>${esc(a.label)}</option>`).join("")}
-              </select>
-            </div>
+          <details class="plain-fold"><summary>More firm settings</summary>
+          <div class="inline-form-grid">
+            <div class="field"><label>Name of sales tax</label><input id="prefTaxLabel" class="input" value="${esc(p.indirectTaxLabel || "VAT/GST")}" /></div>
+            <div class="field"><label>Sales tax rate (%)</label><input id="prefTaxRate" type="number" step="any" min="0" max="100" class="input" value="${esc(p.indirectTaxRate ?? 15)}" /></div>
+            <div class="field"><label>Paper numbers for new clients</label><select id="prefScheme" class="select-input">
+                <option value="international" ${p.defaultReferenceScheme !== "caseware" ? "selected" : ""}>International (IS-20, BS-10)</option>
+                <option value="caseware" ${p.defaultReferenceScheme === "caseware" ? "selected" : ""}>CaseWare (720, 305)</option></select></div>
+            <div class="field"><label>Time zone</label><input id="prefTimezone" class="input" value="${esc(p.timezone || "")}" placeholder="e.g. Africa/Johannesburg" /></div>
+            <div class="field"><label>Start of journal descriptions</label><input id="prefJnlPrefix" class="input" value="${esc(p.journalPrefix || "")}" placeholder="e.g. AUD - Being entry to " /></div>
+            <div class="field"><label>Short code for the firm</label><input id="prefFirmId" class="input" value="${esc(p.firmId || "default")}" /></div>
+            <div class="field"><label>Layout of test sheets</label><select id="prefLayout" class="select-input">
+                <option value="ask" ${p.defaultSheetLayout === "ask" ? "selected" : ""}>Ask each time</option>
+                <option value="separate_per_assertion" ${p.defaultSheetLayout === "separate_per_assertion" ? "selected" : ""}>One sheet for each assertion</option>
+                <option value="combined" ${p.defaultSheetLayout === "combined" ? "selected" : ""}>One combined sheet</option>
+                <option value="roll_forward" ${p.defaultSheetLayout === "roll_forward" ? "selected" : ""}>Continue last year's workbook</option></select></div>
+            <div class="field"><label>How samples are chosen</label><select id="prefSampling" class="select-input">
+                <option value="ask" ${p.defaultSamplingApproach === "ask" ? "selected" : ""}>Ask each time</option>
+                ${(CAT.SAMPLING_APPROACHES || []).map((a) => `<option value="${esc(a.id)}" ${p.defaultSamplingApproach === a.id ? "selected" : ""}>${esc(a.label)}</option>`).join("")}</select></div>
+            <div class="field field-wide"><label>Names that must never appear in an exported paper, such as other clients</label><input id="prefPriorTerms" class="input" value="${esc(Array.isArray(p.priorClientTerms) ? p.priorClientTerms.join(", ") : (p.priorClientTerms || ""))}" placeholder="Separate them with commas" /></div>
           </div>
-
-          <div class="toggle-row">
-            <div><div class="toggle-title">Working-Draft Policy</div><div class="toggle-desc">Every output stays DRAFT until Senior Review Checklist + Partner sign-off.</div></div>
-            <input type="checkbox" id="prefDraft" ${p.workingDraftPolicy ? "checked" : ""} />
-          </div>
-          <div class="toggle-row">
-            <div><div class="toggle-title">CaseWare Formula Protection</div><div class="toggle-desc">Never convert .xls or overwrite CWDoc / CWLINK / CWEval formula cells.</div></div>
-            <input type="checkbox" id="prefCw" ${p.caseWareProtection ? "checked" : ""} />
-          </div>
-          <div class="toggle-row">
-            <div><div class="toggle-title">Append-Only / No-Delete Policy</div><div class="toggle-desc">Preserve original source files, history entries, exceptions and journals.</div></div>
-            <input type="checkbox" id="prefNoDel" ${p.noDeletePolicy ? "checked" : ""} />
-          </div>
-          <div class="toggle-row">
-            <div><div class="toggle-title">Auto-Run Stale-Name Scan &amp; Cast Check</div><div class="toggle-desc">Run deterministic checks before finalizing any working paper.</div></div>
-            <input type="checkbox" id="prefChecks" ${p.autoRunCastCheck && p.autoRunStaleNameScan ? "checked" : ""} />
-          </div>
-
-          <div style="margin-top:12px;display:flex;justify-content:flex-end">
-            <button type="button" class="btn btn-primary" id="btnSavePrefs">Save Firm Preferences</button>
-          </div>
+          <label class="toggle-row"><span><span class="toggle-title">Mark every paper as a draft until sign-off</span><span class="toggle-desc">Exports say Draft until the partner has signed.</span></span><input type="checkbox" id="prefDraft" ${p.workingDraftPolicy ? "checked" : ""} /></label>
+            <label class="toggle-row"><span><span class="toggle-title">Protect CaseWare formulas</span><span class="toggle-desc">Linked cells and old .xls files are never overwritten.</span></span><input type="checkbox" id="prefCw" ${p.caseWareProtection ? "checked" : ""} /></label>
+            <label class="toggle-row"><span><span class="toggle-title">Keep everything</span><span class="toggle-desc">Client files, history, exceptions and journals are never deleted.</span></span><input type="checkbox" id="prefNoDel" ${p.noDeletePolicy ? "checked" : ""} /></label>
+            <label class="toggle-row"><span><span class="toggle-title">Check totals and names before a paper is finished</span><span class="toggle-desc">Adds up the figures and looks for another client's name.</span></span><input type="checkbox" id="prefChecks" ${p.autoRunCastCheck && p.autoRunStaleNameScan ? "checked" : ""} /></label>
+          </details>
         </div>
-      </div>
+        <div class="page-foot"><button type="button" class="btn btn-primary" id="btnSavePrefs">Save firm settings</button></div>
+      </div></div>
     `;
 
     document.getElementById("btnRollForward")?.addEventListener("click", () => openRollForwardModal());
@@ -10059,10 +9946,10 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
         }),
       });
       if (res.ok && payload?.ok !== false) {
-        toast("Materiality approval checkpoint created — review in Agent Live Inbox.");
+        toast("Sent for approval. A reviewer or partner can decide on Home.");
         refreshCheckpointsAndWorkflow();
       } else {
-        toastProblem("Could not create checkpoint: " + (payload?.error?.message || `HTTP ${res.status}`));
+        toastProblem("The request was not sent: " + (payload?.error?.message || `HTTP ${res.status}`));
       }
     });
 
@@ -10174,7 +10061,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
           state.preferences = Object.assign({}, DEFAULT_PREFS(), payload.preferences || updatedPrefs);
           activeScheme = state.preferences.defaultReferenceScheme === "caseware" ? "caseware" : "international";
           updateTelemetryBar();
-          toast("Firm preferences saved to firm-preferences.json.");
+          toast("Firm settings saved.");
           renderAll();
         } catch (err) {
           toastProblem("Failed to save preferences: " + (err?.message || "Network error"));
@@ -11186,15 +11073,15 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
   function openRoleSwitcherModal(suggestedRole = null, onSwitched = null) {
     let chosenRole = suggestedRole || adapter.role || "preparer";
     const roleDescriptions = [
-      { id: "preparer", label: "Preparer", desc: "Draft working papers, imports, sampling, and propose checkpoints." },
-      { id: "reviewer", label: "Reviewer", desc: "Senior review approvals, checklist sign-off, and checkpoint decisions." },
-      { id: "partner", label: "Partner", desc: "Final audit sign-off, archive seal/unseal, and recovery approvals." },
+      { id: "preparer", label: "Preparer", desc: "Does the work and submits the file for review." },
+      { id: "reviewer", label: "Reviewer", desc: "Reviews the work, records the checks and confirms materiality." },
+      { id: "partner", label: "Partner", desc: "Signs off, seals and reopens the file." },
     ];
     showModal(`
       <div class="modal-header">
         <div>
-          <h3 class="card-title">Switch Active Audit Role</h3>
-          <div class="card-sub">Confirm your identity and approval source before exercising Reviewer or Partner authority.</div>
+          <h3 class="card-title">Who is working?</h3>
+          <div class="card-sub">What you can approve depends on your role. Your name goes on everything you sign.</div>
         </div>
         <button type="button" class="btn btn-ghost btn-sm" id="mClose">✕</button>
       </div>
@@ -11207,21 +11094,21 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
         </div>
         <div class="inline-form-grid">
           <div class="field">
-            <label for="rsActor">Actor Name *</label>
-            <input class="input" id="rsActor" value="${esc(effectiveActor(""))}" placeholder="Full name or initials" required />
+            <label for="rsActor">Your name</label>
+            <input class="input" id="rsActor" value="${esc(effectiveActor(""))}" placeholder="Full name" required />
           </div>
           <div class="field">
-            <label for="rsApprovalSource">Approval Source Reference <span id="rsSourceReq"></span></label>
-            <input class="input" id="rsApprovalSource" value="${esc(adapter.approvalSource || "")}" placeholder="e.g. Sign-off memo / Engagement minute" />
+            <label for="rsApprovalSource">Where your approval is recorded <span id="rsSourceReq"></span></label>
+            <input class="input" id="rsApprovalSource" value="${esc(adapter.approvalSource || "")}" placeholder="e.g. Review memo of 5 March" />
           </div>
           <div class="field" style="grid-column:1/-1">
-            <label for="rsReceiptNote">Optional Receipt Note</label>
-            <input class="input" id="rsReceiptNote" value="${esc(adapter.receiptNote || "")}" placeholder="Optional detached receipt or review session note" />
+            <label for="rsReceiptNote">Note (optional)</label>
+            <input class="input" id="rsReceiptNote" value="${esc(adapter.receiptNote || "")}" placeholder="" />
           </div>
         </div>
         <div class="modal-footer">
           <button type="button" class="btn" id="mCancel">Cancel</button>
-          <button type="submit" class="btn btn-primary">Confirm Role Switch</button>
+          <button type="submit" class="btn btn-primary">Continue</button>
         </div>
       </form>
     `);
@@ -11230,7 +11117,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
       const srcEl = document.getElementById("rsApprovalSource");
       const hintEl = document.getElementById("rsSourceReq");
       if (srcEl) srcEl.required = needSrc;
-      if (hintEl) hintEl.textContent = needSrc ? "*" : "(optional)";
+      if (hintEl) hintEl.textContent = needSrc ? "" : "(optional)";
     };
     updateReqHint();
     document.querySelectorAll("[data-choose-role]").forEach((btn) => {
@@ -11247,9 +11134,9 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
       const actor = document.getElementById("rsActor").value.trim();
       const approvalSource = document.getElementById("rsApprovalSource").value.trim();
       const receiptNote = document.getElementById("rsReceiptNote").value.trim();
-      if (!actor) { toastProblem("Enter your actor name."); return; }
+      if (!actor) { toastProblem("Enter your name."); return; }
       if ((chosenRole === "reviewer" || chosenRole === "partner") && !approvalSource) {
-        toastProblem("Enter an approval source reference for Reviewer / Partner role.");
+        toastProblem("Say where your approval is recorded, such as a memo or a minute.");
         return;
       }
       adapter.role = chosenRole;
@@ -11612,22 +11499,22 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
     const phaseName = run && run.phase ? String(run.phase).replace(/_/g, " ") : "";
     return `<header class="home-run-header">
       <div class="home-run-heading">
-        <div class="home-eyebrow">Agent run</div>
-        <h1 class="home-run-title">${esc(run ? (run.agentName || "Agent") : "No active agent run")}</h1>
+        <div class="home-eyebrow">AI assistant</div>
+        <h1 class="home-run-title">${esc(run ? (run.agentName || "Agent") : "Nothing is running")}</h1>
         <div class="home-run-meta">
           ${run ? `<span class="badge ${st.badge} home-status-badge"><span aria-hidden="true">${homeStatusIcon(st.tone)}</span>${esc(st.label)}</span>` : ""}
           ${phaseName ? `<span class="home-run-phase">${esc(phaseName)}</span>` : ""}
           ${run && run.model ? `<span>${esc(run.model)}</span>` : ""}
           ${run && run.runId ? `<span class="ctx-mono">${esc(run.runId)}</span>` : ""}
           ${run && run.heartbeatAt ? `<span title="Last heartbeat">${esc(homeFormatTimestamp(run.heartbeatAt))}</span>` : ""}
-          ${run ? `<span>${stepCount} step${stepCount === 1 ? "" : "s"}</span>` : '<span>Agent steps will appear here when a run starts.</span>'}
+          ${run ? `<span>${stepCount} step${stepCount === 1 ? "" : "s"}</span>` : '<span>Its steps appear here while it works.</span>'}
         </div>
       </div>
       <div class="home-run-actions">
         <button type="button" class="btn btn-sm" id="btnHomeRollForward" title="Roll forward this engagement to the next financial year">Roll forward</button>
         <button type="button" class="btn btn-sm" id="btnHomeRefresh">Refresh</button>
         <button type="button" class="btn btn-sm" id="btnHomeWorkHistory">Work history</button>
-        <button type="button" class="btn btn-sm btn-ghost" id="btnHomeMissionControl" title="Open Agent Live mission control: phase inspector, decided checkpoints and full activity stream">Mission control</button>
+        <button type="button" class="btn btn-sm btn-ghost" id="btnHomeMissionControl" title="Open Agent Live mission control: phase inspector, decided checkpoints and full activity stream">Full activity</button>
       </div>
     </header>`;
   }
@@ -11709,8 +11596,8 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
     }
     const rows = homeTimelineRows(eng);
     if (!rows.length) {
-      return `<div class="home-empty"><strong>No agent steps yet</strong>
-        <p class="card-sub">Steps stream here as connected MCP / CLI agents work on ${esc(eng.shortName || eng.clientName || "this engagement")}.</p></div>`;
+      return `<div class="home-empty"><strong>No steps yet</strong>
+        <p class="card-sub">When you connect an AI assistant, everything it does on this file shows here.</p></div>`;
     }
     const runById = new Map((agentRuns || []).filter((r) => r && r.runId).map((r) => [r.runId, r]));
     return rows.map(({ ev, key }, idx) => {
@@ -11792,14 +11679,14 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
     const canDecide = ["reviewer", "partner"].includes(adapter.role);
     return `<section class="home-pending" id="homePendingSection" aria-label="Pending approvals">
       <div class="home-pending-head">
-        <div class="home-context-label home-pending-label"><span class="home-pending-dot" aria-hidden="true"></span> Awaiting human decision${pending.length > 1 ? ` · ${pending.length}` : ""}</div>
+        <div class="home-context-label home-pending-label"><span class="home-pending-dot" aria-hidden="true"></span> Waiting for your decision${pending.length > 1 ? ` · ${pending.length}` : ""}</div>
         ${canDecide
           ? `<span class="home-role-badge">Acting as ${esc(adapter.role)}</span>`
-          : '<button type="button" class="btn btn-sm btn-soft" data-home-switch-role>Switch to Reviewer / Partner</button>'}
+          : '<button type="button" class="btn btn-sm btn-soft" data-home-switch-role>Continue as reviewer or partner</button>'}
       </div>
       ${canDecide
-        ? `<p class="home-pending-hint">Acting as <strong>${esc(adapter.role)}</strong>${adapter.actor ? ` (${esc(adapter.actor)})` : ""}. Approved proposals apply automatically.</p>`
-        : '<p class="home-pending-hint">Decisions need a Reviewer or Partner role. Your note is kept while you switch.</p>'}
+        ? `<p class="home-pending-hint">Acting as <strong>${esc(adapter.role)}</strong>${adapter.actor ? ` (${esc(adapter.actor)})` : ""}. What you approve is applied at once.</p>`
+        : '<p class="home-pending-hint">Only a reviewer or partner can decide. Your note is kept while you switch.</p>'}
       ${pending.map((cp) => renderHomePendingCardHtml(eng, cp)).join("")}
     </section>`;
   }
@@ -11956,6 +11843,67 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
     }
   }
 
+  // Where the file stands: five stages, what each still needs, and the one thing to do next.
+  function homeStages(eng) {
+    const gaps = new Map(signoffGaps(eng).map((gap) => [gap.key, gap.items]));
+    const files = eng.importedFiles || [];
+    const has = (kind) => files.some((file) => file.kind === kind);
+    const records = [...(gaps.get("data") || [])];
+    if (!has("gl")) records.unshift({ text: "Bring in the general ledger", to: ["data", '[data-import-kind="gl"]'] });
+    if (!has("tb")) records.unshift({ text: "Bring in the trial balance", to: ["data", '[data-import-kind="tb"]'] });
+    const sections = wpActiveScopedSections(eng);
+    const finished = sections.filter((sec) => { const p = sectionProgress(sec); return p.total && p.done === p.total; }).length;
+    const signed = [["prepared", "Submit the file for review"], ["reviewed", "Senior review"], ["final", "Partner sign-off"]].filter(([key]) => !eng.review?.[key] || eng.reviewStale);
+    const last = eng.status === "SIGNED OFF" || eng.sealed ? [] : signed.map(([, text]) => ({ text, to: ["review", ""] }));
+    if (eng.status === "SIGNED OFF" && !eng.sealed) last.push({ text: "Seal the file", to: ["review", ""] });
+    return [
+      { id: "records", title: "Client records", items: records, to: ["data", ""] },
+      { id: "planning", title: "Planning", items: gaps.get("planning") || [], to: ["planning", ""] },
+      { id: "papers", title: "Working papers", items: [...(gaps.get("papers") || []), ...(gaps.get("findings") || [])], to: ["workpapers", ""],
+        part: sections.length ? finished / sections.length : 0, note: sections.length ? `${finished} of ${sections.length} finished` : "None yet" },
+      { id: "completion", title: "Completion", items: gaps.get("completion") || [], to: ["completion", ""] },
+      { id: "signoff", title: "Review and sign-off", items: [...(gaps.get("checks") || []), ...last], to: ["review", ""] },
+    ].map((stage) => {
+      const left = eng.sealed ? 0 : stage.items.length;
+      return { ...stage, left, done: !left, note: eng.sealed ? "Sealed" : !left ? "Done" : stage.note || `${left} left` };
+    });
+  }
+
+  function homeOverviewHtml(eng) {
+    const stages = homeStages(eng);
+    const now = stages.find((stage) => !stage.done);
+    const first = now && now.items[0];
+    const words = (item) => [item.name, item.text].filter(Boolean).join(": ");
+    const next = eng.sealed
+      ? { title: "This file is signed off and sealed", text: "You can read every paper. Next year's file starts from this one.", button: "Start next year's file", act: 'data-home-roll=""' }
+      : first ? { title: words(first), text: `${now.title}: ${now.left} thing${now.left === 1 ? "" : "s"} left in this part.`, button: "Go there", act: 'data-home-item="0"' }
+        : { title: "Everything is ready", text: "", button: "Open sign-off", act: 'data-home-goto="review"' };
+    const mis = misstatements(eng);
+    const m = eng.materiality || {};
+    const ready = materialityReady(eng) && !materialityProblem(m);
+    const rest = now ? now.items.slice(1, 7) : [];
+    return `<header class="page-heading"><div><h1>${esc(eng.clientName)}</h1>
+        <p>${esc([longDate(eng.yearEnd) && `Year ended ${longDate(eng.yearEnd)}`, eng.framework].filter(Boolean).join(" · "))}</p></div></header>
+      <section class="home-next" aria-label="Next step">
+        <div><span class="home-next-label">${eng.sealed ? "Finished" : "Next step"}</span><h2>${esc(next.title)}</h2>${next.text ? `<p>${esc(next.text)}</p>` : ""}</div>
+        <button type="button" class="btn btn-primary btn-large" id="btnHomeNext" ${next.act}>${esc(next.button)}</button>
+      </section>
+      <ol class="home-stages" aria-label="Progress">${stages.map((stage, index) => `<li class="${stage.done ? "is-done" : stage === now ? "is-now" : ""}">
+          <button type="button" data-home-stage="${index}" ${stage === now ? 'aria-current="step"' : ""}>
+            <span class="home-stage-mark" aria-hidden="true">${stage.done ? "✓" : index + 1}</span>
+            <span><strong>${esc(stage.title)}</strong><span class="home-stage-note">${esc(stage.note)}</span></span></button></li>`).join("")}</ol>
+      <div class="home-cols">
+        <section class="card"><h2 class="card-title">${now ? `Also left in ${esc(now.title.charAt(0).toLowerCase() + now.title.slice(1))}` : "Nothing is left"}</h2>
+          ${rest.length ? `<ul class="home-todo">${rest.map((item, index) => `<li><button type="button" data-home-item="${index + 1}">${esc(words(item))}</button></li>`).join("")}</ul>` : `<p class="card-sub">${now ? "Only the next step above." : "Every part of the file is done."}</p>`}
+          ${now && now.left > 7 ? `<button type="button" class="btn btn-sm" data-home-goto="review">See all ${stages.reduce((n, stage) => n + stage.left, 0)} things left</button>` : ""}</section>
+        <section class="card"><h2 class="card-title">Materiality</h2>
+          ${materialityProblem(m) ? '<p class="card-sub">Not set yet.</p><button type="button" class="btn btn-sm" data-home-goto="setup">Set materiality</button>' : `<dl class="home-figures">
+            <div><dt>Overall</dt><dd>${esc(formatMoney(m.om, eng))}</dd></div><div><dt>Performance</dt><dd>${esc(formatMoney(m.pm, eng))}</dd></div>
+            <div><dt>Clearly trivial</dt><dd>${esc(formatMoney(m.ct, eng))}</dd></div><div><dt>Uncorrected errors so far</dt><dd>${esc(formatMoney(mis.uncorrectedPlusProjected, eng))}</dd></div></dl>
+            <p class="card-sub">${ready ? `Confirmed by ${esc(eng.materialityConfirmedBy || "the approver")}` : "A partner or reviewer still has to confirm it."}</p>`}</section>
+      </div>`;
+  }
+
   function renderHomeTab(container) {
     if (!container) return;
     // Telemetry/checkpoint refreshes must not wipe a reviewer's in-progress note.
@@ -11968,7 +11916,13 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
     if (!eng) return;
     setHomeMode(true);
     const run = currentActiveRun();
+    const waiting = homePendingCheckpoints().length > 0;
+    const live = Boolean(run && /^(running|paused|awaiting_human|waiting_human)$/i.test(String(run.status || "")));
+    const assistantOpen = waiting || live || recordOpen.get("home-assistant") === true;
     container.innerHTML = `
+      <div class="home-overview">${syncIssue(eng) ? syncIssueBanner() : homeOverviewHtml(eng)}</div>
+      <details class="home-assistant" data-record-fold="home-assistant" ${assistantOpen ? "open" : ""}>
+      <summary>AI assistant${waiting ? ' <span class="badge badge-draft">Waiting for your decision</span>' : live ? ' <span class="badge badge-blue">Working</span>' : ""}</summary>
       <div class="home-layout">
         <section class="home-main" aria-label="Agent run timeline">
           <div id="homeRunHeader">${renderHomeRunHeaderHtml(eng, run)}</div>
@@ -11981,7 +11935,17 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
           ${renderHomePendingSectionHtml(eng)}
           <div id="homeContextDetail">${renderHomeContextDetailHtml(eng)}</div>
         </aside>
-      </div>`;
+      </div></details>`;
+    if (waiting) container.classList.add("is-waiting"); else container.classList.remove("is-waiting");
+    container.querySelector(".home-overview").addEventListener("click", (event) => {
+      const button = event.target.closest("button");
+      if (!button) return;
+      const stages = homeStages(eng);
+      if (button.dataset.homeStage) return goTo(stages[Number(button.dataset.homeStage)].to);
+      if (button.dataset.homeItem) return goTo(stages.find((stage) => !stage.done).items[Number(button.dataset.homeItem)].to);
+      if (button.dataset.homeGoto) return switchTab(button.dataset.homeGoto, true);
+      if (button.dataset.homeRoll !== undefined) return openRollForwardModal(eng);
+    });
 
     const stream = container.querySelector("#agentActivityStream");
     if (stream) {
