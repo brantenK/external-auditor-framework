@@ -8031,6 +8031,11 @@ let groupActorName = '';
         if (sheet.key === "lead") {
           const standard = CAT.updateProcedures({ code: sec.code, assertions: sec.assertions || [], procedures: sec.procedures || [] }, eng);
           if (standard.added.length) list.push({ label: `Add ${standard.added.length} standard procedure${standard.added.length === 1 ? "" : "s"}`, title: "Changes nothing you have done", run: () => { sec.procedures = standard.procedures; saveAll(eng, sec, block); fetchPaper(eng, sec, 0); } });
+          // Two questions have no cell on the paper: why tested work is still enough after a risk changed, and what other work supports an item.
+          const changed = (eng.closeoutReadiness?.coverage || []).some((text) => /^Risk assessment changed/.test(text) && text.endsWith(` in ${sec.code}`));
+          const other = (eng.samples || []).filter((row) => String(row.section || "").trim() === sec.code).map((row) => testingRow(block, row.sampleId))
+            .some((row) => row?.result === "Alternative" && !(row.alternativeReason && row.alternativeSupport && row.reviewedBy));
+          if (changed || other) list.push({ label: changed ? "Say why the work is still enough" : "Say what other work was done", title: "Opens the form with the question", run: () => { paperView = "form"; activeLeadSheetSheet = "procedures"; renderMainContent(); } });
           list.push({ label: "Change what is tested", title: "The assertions and procedures of this section", run: () => openSectionSetup(sec) });
         }
         if (sheet.key === "lead" || sheet.key === "occurrence") list.push({ label: "Choose a sample", title: "From the ledger", run: () => document.querySelector('.nav-tab[data-group="data"]')?.click() });
