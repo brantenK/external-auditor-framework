@@ -7407,6 +7407,10 @@ let groupActorName = '';
         turnover_recon: renderWpTurnover,
       };
       (renderers[activeLeadSheetSheet] || renderWpLeadSheet)(body, eng, block, def);
+      const own = (def.workingPapers || []).find((sheet) => sheet.key === activeLeadSheetSheet);
+      if (own && !["procedures", "schedules", "occurrence", "conclusion", "invoice_testing", "credit_testing"].includes(own.key)) {
+        body.insertAdjacentHTML("beforeend", `<div class="card wp750-card"><h2 class="card-title">Conclusion on this sheet</h2>${wpFieldInput(block, `concl.${own.key}`, `What the work on ${own.name.toLowerCase()} shows`)}</div>`);
+      }
       wpBind(body, eng, block);
     }
     const recordedHtml = activeLeadSheetSheet === "lead" ? wpRecordedWorkHtml(eng, workSection, block) : "";
@@ -8039,6 +8043,11 @@ let groupActorName = '';
             .some((row) => row?.result === "Alternative" && !(row.alternativeReason && row.alternativeSupport && row.reviewedBy));
           if (changed || other) list.push({ label: changed ? "Say why the work is still enough" : "Say what other work was done", title: "Opens the form with the question", run: () => { paperView = "form"; activeLeadSheetSheet = "procedures"; renderMainContent(); } });
           list.push({ label: "Change what is tested", title: "The assertions and procedures of this section", run: () => openSectionSetup(sec) });
+        }
+        if (sheet.key === "cutoff" || (sheet.key === "completeness" && !paperGrid.sheets().some((one) => one.key === "cutoff"))) {
+          list.push({ label: "Bring in year-end entries", title: "The ledger entries of the month before and the month after year end", run: () => {
+            if (bringInYearEndEntries(eng, block)) saveAll(eng, sec, block);
+          } });
         }
         if (sheet.key === "lead" || sheet.key === "occurrence") list.push({ label: "Choose a sample", title: "From the ledger", run: () => document.querySelector('.nav-tab[data-group="data"]')?.click() });
         if (def) {
@@ -9045,7 +9054,7 @@ let groupActorName = '';
           </tbody>
         </table></div>
         <p class="wp750-note">Transaction dates and posting dates are recorded when the cut-off test is run.</p>
-      </div>`
+      </div>${wpCutoffEntriesHtml(eng, block)}`
         : ""}`;
   }
 
@@ -9078,7 +9087,94 @@ let groupActorName = '';
           </tbody>
         </table></div>
         <p class="wp750-note">Transaction dates and posting dates are recorded when the cut-off test is run.</p>
-      </div>`;
+      </div>
+      ${wpCutoffEntriesHtml(eng, block)}`;
+  }
+
+  const YEAR_END_ENTRIES = 40;  // On each side. More than this is a sample to choose, not a list to read.
+
+  /** The ledger entries of the last month of the year and the month after it, for the accounts on this lead sheet. */
+  function yearEndEntries(eng, block) {
+    const end = String(eng.yearEnd || "").slice(0, 10);
+    const day = (at) => new Date(Date.parse(`${end}T00:00:00Z`) + at * 86400000).toISOString().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(end)) return null;
+    const accounts = new Set((block.accounts || []).map((row) => String(row.code || row.accountCode || "").trim()).filter(Boolean));
+    const near = wpGlLines(eng).filter((line) => accounts.has(String(line.accountCode || "").trim()));
+    const pick = (from, to) => {
+      const found = near.filter((line) => String(line.date || "") >= from && String(line.date || "") <= to);
+      const kept = found.length > YEAR_END_ENTRIES ? [...found].sort((a, b) => Math.abs(wpGlAmount(b)) - Math.abs(wpGlAmount(a))).slice(0, YEAR_END_ENTRIES) : found;
+      const of = (line) => String(line.accountCode).trim();
+      return { found: found.length, rows: [...kept].sort((a, b) => of(a).localeCompare(of(b)) || String(a.date).localeCompare(String(b.date))) };
+    };
+    return { before: pick(day(-30), end), after: pick(day(1), day(31)) };
+  }
+
+  /** Lists them on the cut-off sheet. What is already there stays as it is. */
+  function bringInYearEndEntries(eng, block) {
+    const found = yearEndEntries(eng, block);
+    if (!found) { toast("Set the year end under Settings first."); return false; }
+    block.cutoffRows ||= {};
+    const entries = block.cutoffRows.entries ||= {};
+    let added = 0;
+    const left = [];
+    for (const side of ["before", "after"]) {
+      const rows = entries[side] = (Array.isArray(entries[side]) ? entries[side] : []).filter((row) => row && Object.values(row).some((value) => String(value ?? "").trim()));
+      const same = (row) => [row.account, row.glRef, row.glDate, wpNum(row.amount)].join("|");
+      const held = new Map();
+      rows.forEach((row) => held.set(same(row), (held.get(same(row)) || 0) + 1));
+      for (const line of found[side].rows) {
+        const row = { account: String(line.accountCode).trim(), glRef: String(line.reference || line.sourceKey || line.sourceRow || ""), glDate: String(line.date || "").slice(0, 10), details: String(line.description || ""), amount: wpGlAmount(line) };
+        const times = held.get(same(row)) || 0;
+        if (times) { held.set(same(row), times - 1); continue; }
+        rows.push(row);
+        added += 1;
+      }
+      if (found[side].found > found[side].rows.length) left.push(`${found[side].rows.length} largest of ${found[side].found} ${side} year end`);
+    }
+    toast(added ? `${added} ledger entr${added === 1 ? "y is" : "ies are"} listed${left.length ? `: the ${left.join(" and the ")}` : ""}. Agree each one to its document.`
+      : found.before.found + found.after.found ? "Every ledger entry near year end is already listed." : "The ledger has no entries on these accounts in the month before or after year end.");
+    return added > 0;
+  }
+
+  const CUTOFF_ENTRY_FIELDS = [["account", "Account"], ["glRef", "Ledger reference"], ["glDate", "Ledger date", "date"], ["details", "What it is for"], ["amount", "Amount excl. tax", "money"],
+    ["docNo", "Document number"], ["docDate", "Document date", "date"], ["servicePeriod", "When received or used"], ["evidenceRef", "Evidence"], ["correctPeriod", "Correct period", "yn"], ["comments", "What was checked and found"]];
+
+  function wpCutoffEntriesHtml(eng, block) {
+    const held = block.cutoffRows?.entries || {};
+    const cell = (row, side, at, [key, label, kind]) => {
+      const on = `data-wp-entry="${key}" data-wp-entry-side="${side}" data-wp-entry-at="${at}" aria-label="${esc(label)}, ${side} year end, line ${at + 1}"`;
+      const value = esc(row[key] ?? "");
+      if (kind === "yn") return `<td><select class="wp750-input" ${on}>${[["", "Not concluded"], ["Y", "Yes"], ["N", "NO"]].map(([one, words]) => `<option value="${one}" ${(row[key] || "") === one ? "selected" : ""}>${words}</option>`).join("")}</select></td>`;
+      if (["details", "servicePeriod", "comments"].includes(key)) return `<td><textarea class="wp750-input wp-grow" rows="1" ${on}>${value}</textarea></td>`;
+      return `<td${kind === "money" ? ' class="num"' : ""}><input class="wp750-input${kind === "money" ? " num" : ""}" ${kind === "date" ? 'type="date"' : kind === "money" ? 'inputmode="decimal"' : ""} ${key === "evidenceRef" ? 'list="wp-entry-evidence"' : ""} ${on} value="${value}" /></td>`;
+    };
+    return `<div class="card wp750-card">
+      <h2 class="card-title">Entries tested around year end</h2>
+      <button type="button" class="btn btn-sm" data-wp-entry-bring>Bring in year-end entries</button>
+      ${wpDatList("wp-entry-evidence", (eng.evidence || []).map((item) => item.ref))}
+      ${["before", "after"].map((side) => {
+        const rows = Array.isArray(held[side]) ? held[side] : [];
+        return `<div class="wp750-schedule-title"><div class="wp750-block-label">${side === "before" ? "Before year end" : "After year end"} (${rows.length})</div><button type="button" class="btn btn-sm" data-wp-entry-add="${side}">Add a line</button></div>
+        <div class="table-scroll"><table class="wp750-table"><thead><tr>${CUTOFF_ENTRY_FIELDS.map(([, label, kind]) => `<th${kind === "money" ? ' class="num"' : ""}>${label}</th>`).join("")}<th></th></tr></thead>
+          <tbody>${rows.length ? rows.map((row, at) => `<tr>${CUTOFF_ENTRY_FIELDS.map((one) => cell(row || {}, side, at, one)).join("")}<td><button type="button" class="btn btn-sm" data-wp-entry-del="${at}" data-wp-entry-side="${side}">Remove</button></td></tr>`).join("")
+    : `<tr><td colspan="12" class="wp750-empty">Nothing is listed ${side} year end yet.</td></tr>`}</tbody></table></div>`;
+      }).join("")}
+    </div>`;
+  }
+
+  function wpBindCutoffEntries(container, eng, block, commit) {
+    const list = (side) => {
+      block.cutoffRows ||= {};
+      const entries = block.cutoffRows.entries ||= {};
+      return entries[side] = Array.isArray(entries[side]) ? entries[side] : [];
+    };
+    container.querySelector("[data-wp-entry-bring]")?.addEventListener("click", () => { if (bringInYearEndEntries(eng, block)) commit(() => {}, true); });
+    container.querySelectorAll("[data-wp-entry-add]").forEach((btn) => btn.addEventListener("click", () => commit(() => list(btn.dataset.wpEntryAdd).push({}), true)));
+    container.querySelectorAll("[data-wp-entry-del]").forEach((btn) => btn.addEventListener("click", () => commit(() => list(btn.dataset.wpEntrySide).splice(Number(btn.dataset.wpEntryDel), 1), true)));
+    container.querySelectorAll("[data-wp-entry]").forEach((el) => el.addEventListener("change", () => commit(() => {
+      const row = list(el.dataset.wpEntrySide)[Number(el.dataset.wpEntryAt)];
+      if (row) row[el.dataset.wpEntry] = el.dataset.wpEntry === "amount" ? (el.value.trim() === "" ? "" : wpNum(el.value)) : el.value;
+    }, false)));
   }
 
   function renderWpJournals(container, eng, block, def) {
@@ -9882,6 +9978,7 @@ let groupActorName = '';
       }
       if (rerender !== false) renderSoon();
     };
+    wpBindCutoffEntries(container, eng, block, commit);
     container.querySelectorAll("[data-wp-class-loadgl]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const ref = btn.getAttribute("data-wp-class-loadgl");

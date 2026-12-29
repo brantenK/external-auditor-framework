@@ -10,6 +10,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **A working paper opens as a workbook:** the paper on screen is the workbook it is saved as, with column letters, row numbers, sheet tabs with the same names and order, a formula bar and the paper's own heading on every sheet. Type in a cell, move with the arrow keys, Tab and Enter, copy and paste to and from Excel, fill down, undo, and widen a column. A total shows its formula, and a reference to another sheet opens it. A cell with a pale blue edge can be typed in. Any other cell says where its figure comes from. Lines marked + are for new entries, and the Excel file leaves them out while they are empty.
 - **The forms are still there:** choose Form beside Workbook at the top of a paper. The choice is remembered.
 
+- **Cut-off shows every entry tested:** the cut-off sheet for expenses lists each ledger entry and invoice on both sides of the year end, with its dates, document, evidence and result, under the table by account. "Bring in year-end entries" lists them from the ledger.
+- **A conclusion on every sheet:** the sheets for expenses, revenue and cost of sales can each hold their own conclusion, and the lead sheet shows it.
+- **The Procedures & risk sheet is filled:** it shows the risks the section answers and links each procedure to the sheet where it was done.
+
 ### Changed (working papers)
 - **Checks in words:** every paper says "Agrees to the trial balance" or "Agrees to the invoice" where it used to show a symbol that needed the legend.
 - **Sheet names:** the tabs of an exported paper carry the name of the paper beside its reference. The first column stays in view on wide sheets.

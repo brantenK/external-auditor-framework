@@ -30,8 +30,9 @@ def filled(**extra) -> dict:
     lead = eng["sections"][0]["leadSheet"]
     end = int(eng["yearEnd"][:4])
     lead.update({"commentary": {"7600": "A new auditor was appointed."}, "cutoffByAccount": {"7600": {"linesTested": "3", "finding": "In the right year"}},
+                 "cutoffRows": {"entries": {"after": [{"account": "7600", "amount": 900, "docNo": "A-9", "correctPeriod": "N", "comments": "Belongs to this year"}]}},
                  "matters": [{"matter": "Audit fee", "amount": 500, "status": "Open"}], "occurrenceConclusion": "The expenses happened.",
-                 "fields": {"cmp.months": "All twelve months are there.", "jnl.gl.lines": "4", "occ.cover.750.40-B": "Analytical review"}})
+                 "fields": {"cmp.months": "All twelve months are there.", "jnl.gl.lines": "4", "concl.cutoff": "One invoice is in the wrong year.", "occ.cover.750.40-B": "Analytical review"}})
     lead["classes"][0]["disclosure"] = "Note 14"
     lead["classes"].append({"ref": "750.40-B", "class": "Repairs", "amountCy": 11000.0, "accountCodes": ["7700"], "rows": []})
     eng["glLines"] = [{"accountCode": "7600", "date": f"{end - (month > 2)}-{month:02d}-05", "debit": 3412.52, "credit": 0} for month in range(1, 13)]
@@ -86,6 +87,41 @@ class PaperOnScreenTests(unittest.TestCase):
         self.assertIn('["schedule", "750.X", "rows", 0, "amount"]', typed("750.X"))
         self.assertTrue(sheets["750.X"]["blank"])
         self.assertFalse(sheets["750.AGE"]["blank"])
+
+    def test_cutoff_lists_each_entry_and_has_its_own_conclusion(self) -> None:
+        book, model = self.both(filled())
+        cells = [cell.value for row in book["750.60 Cut-off"].iter_rows() for cell in row if cell.value is not None]
+        for words in ("ENTRIES TESTED AFTER YEAR END", "A-9", "NO", "Belongs to this year", "One invoice is in the wrong year."):
+            self.assertIn(words, cells)
+        self.assertNotIn("ENTRIES TESTED BEFORE YEAR END", cells)
+        self.assertNotIn("Concluded on the lead sheet", cells)
+        self.assertIn("One invoice is in the wrong year.", [cell.value for row in book.worksheets[0].iter_rows() for cell in row])
+        typed = {json.dumps(cell["e"]["p"]) for sheet in model["sheets"] if sheet["key"] == "cutoff" for row in sheet["rows"] for cell in row[2] if "e" in cell}
+        self.assertIn('["lead", "cutoffRows", "entries", "before", 0, "docNo"]', typed)
+        self.assertIn('["lead", "cutoffRows", "entries", "after", 1, "docNo"]', typed)
+
+    def test_the_entries_can_be_typed_before_any_is_listed(self) -> None:
+        eng = filled()
+        del eng["sections"][0]["leadSheet"]["cutoffRows"]
+        book, model = self.both(eng)
+        self.assert_same(book, model)
+        typed = {json.dumps(cell["e"]["p"]) for sheet in model["sheets"] if sheet["key"] == "cutoff" for row in sheet["rows"] for cell in row[2] if "e" in cell}
+        self.assertIn('["lead", "cutoffRows", "entries", "before", 0, "comments"]', typed)
+
+    def test_the_procedures_sheet_links_each_one_to_its_work(self) -> None:
+        eng = filled()
+        eng["sections"][0]["procedures"] = [{"id": "P1", "ref": "CO8", "text": "Test cut-off.", "status": "Tested", "schedule": "750.60", "assertionId": "cutoff"},
+                                            {"id": "P2", "ref": "L1", "text": "Agree the balances.", "status": "Planned", "assertionId": "_lead"}]
+        eng.setdefault("planning", {})["risks"] = [{"section": "750", "assertion": "cutoff", "description": "Costs in the wrong year", "rating": "High", "response": "Read January invoices"}]
+        book, model = self.both(eng)
+        self.assert_same(book, model)
+        sheet = book["750.10 Procedures & risk"]
+        found = {cell.value: cell for row in sheet.iter_rows() for cell in row if cell.value is not None}
+        self.assertIn("Costs in the wrong year", found)
+        plan = next(one for one in model["sheets"] if one["key"] == "procedures")
+        self.assertNotIn("Rounding note", [cell.get("v") for row in plan["rows"] for cell in row[2]])  # No empty boxes above the plan.
+        self.assertIn("750.60 Cut-off", found["750.60"].hyperlink.location)
+        self.assertIn("750 Lead sheet", found["Lead sheet"].hyperlink.location if found["Lead sheet"].hyperlink else [cell for row in sheet.iter_rows() for cell in row if cell.value == "Lead sheet" and cell.hyperlink][0].hyperlink.location)
 
     def test_every_paper_has_somewhere_to_type(self) -> None:
         _, model = self.both(engagement())

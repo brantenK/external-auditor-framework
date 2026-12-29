@@ -38,7 +38,7 @@ const FUNCTIONS = [
   "wpRound2", "wpGlAmount", "wpGlVat", "wpLedgerRowFromGl", "wpSectionSamples", "wpSampleAccountCode",
   "wpHasCaptured", "wpSampleLedgerRow", "wpGlLedgerRow", "wpRowKeys", "wpClassLetter", "wpClassAccountCodes",
   "wpSyncExpenseClasses", "wpClassGlLines", "wpClassStatus", "wpPerformanceMateriality",
-  "wpLedgerForAccount", "wpCompletenessTb",
+  "wpLedgerForAccount", "wpCompletenessTb", "yearEndEntries", "bringInYearEndEntries", "wpCutoffEntriesHtml",
   "docShare", "yearLabel", "renderWpAnalytical", "renderWpCompleteness", "renderWpOccurrence", "wpScheduleHtml", "renderWpConclusion",
 ];
 
@@ -49,11 +49,13 @@ function load() {
     "let activeLeadSheet = '750'; let activeLeadSheetClass = '';",
     /const TICK_WORDS = \{.*?\};/s.exec(appSource)[0],
     "function wpHeader() { return ''; }",
+    /const YEAR_END_ENTRIES = \d+;/.exec(appSource)[0], /const CUTOFF_ENTRY_FIELDS = \[.*?\]\];/s.exec(appSource)[0],
+    "const said = []; const toast = (words) => said.push(words);",
     "function effectiveInitials() { return 'AUD'; }",
     "const CAT = catalog.EAF_CATALOG || catalog;",
     "const clone = (v) => JSON.parse(JSON.stringify(v === undefined ? null : v));",
     ...FUNCTIONS.map((f) => extractFn(appSource, f)),
-    "this.api = { " + FUNCTIONS.join(", ") + ", setLead: (c) => { activeLeadSheet = c; }, setClass: (c) => { activeLeadSheetClass = c; } };",
+    "this.api = { " + FUNCTIONS.join(", ") + ", said, setLead: (c) => { activeLeadSheet = c; }, setClass: (c) => { activeLeadSheetClass = c; } };",
   ].join("\n\n");
   const catalog = {};
   vm.runInNewContext(fs.readFileSync(path.join(REPO_ROOT, "catalog.js"), "utf8"), { window: catalog }, { filename: "catalog.js" });
@@ -302,6 +304,32 @@ test("750.50 completeness pulls imported GL totals and line counts and agrees to
   const reconEng = { ...eng, glLines: [], tbRecons: [{ accountCode: "5200", glMovement: 510000, glOpening: 0, glClosing: 510000, inGl: true }] };
   assert.deepEqual(JSON.parse(JSON.stringify(api.wpLedgerForAccount(reconEng, "5200"))), { total: 510000, count: null, source: "recon" });
   assert.equal(api.wpLedgerForAccount(reconEng, "5300"), null);
+});
+
+test("the entries around year end are listed once, and what was typed on them stays", () => {
+  const api = load();
+  const line = (row, date, amount, reference = `INV-${row}`) => glLine(row, date, "5300", "Repairs", reference, amount);
+  const eng = { yearEnd: "2027-02-28", glLines: [line(1, "2027-01-28", 10), line(2, "2027-01-29", 20), line(3, "2027-02-28", 30), line(4, "2027-03-31", 40), line(5, "2027-04-01", 50),
+    line(6, "2027-02-10", 60, "SAME"), line(7, "2027-02-10", 60, "SAME"), { ...line(8, "2027-02-11", 70), accountCode: "1000" }] };
+  const block = { accounts: [{ code: "5300" }], cutoffRows: { invoice: { before: [{ docNo: "S1" }], after: [] } } };
+  const amounts = (side) => [...block.cutoffRows.entries[side]].map((row) => row.amount);
+  assert.equal(api.bringInYearEndEntries(eng, block), true);
+  assert.deepEqual(amounts("before"), [20, 60, 60, 30]);
+  assert.deepEqual(amounts("after"), [40]);
+  block.cutoffRows.entries.before[0].comments = "Agreed to the delivery note";
+  block.cutoffRows.entries.after.push({ account: "5300", amount: 99 }, {});
+  assert.equal(api.bringInYearEndEntries(eng, block), false);
+  assert.deepEqual(amounts("after"), [40, 99]);
+  assert.equal(block.cutoffRows.entries.before[0].comments, "Agreed to the delivery note");
+  assert.equal(block.cutoffRows.invoice.before[0].docNo, "S1");
+  assert.match(api.wpCutoffEntriesHtml(eng, block), /Agreed to the delivery note/);
+
+  const busy = { yearEnd: "2026-12-31", glLines: Array.from({ length: 90 }, (_, at) => line(at, "2026-12-15", at + 1)) };
+  const other = { accounts: [{ code: "5300" }] };
+  api.bringInYearEndEntries(busy, other);
+  assert.equal(other.cutoffRows.entries.before.length, 40);
+  assert.equal(Math.min(...other.cutoffRows.entries.before.map((row) => row.amount)), 51);
+  assert.match(api.said.at(-1), /40 largest of 90 before year end/);
 });
 
 test("engine exposes imported GL lines to the engagement without changing its revision inputs", () => {

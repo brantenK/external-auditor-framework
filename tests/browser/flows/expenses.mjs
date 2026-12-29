@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { openBrowser, startApp } from "../harness.mjs";
-import { CLASSES, COMMENTARY, CONCLUSION, COVER, CUTOFF, DISCLOSURE, DOCUMENTS, EXCEPTIONS, GL, JOURNALS, MATTERS, MONTHS, OCCURRENCE, PRIOR_TB, PROCEDURES, RISK, TB, debits, december, invoiceFor } from "../expenses-work.mjs";
+import { AFTER_YEAR_END, BEFORE_YEAR_END, CLASSES, COMMENTARY, CONCLUSION, COVER, CUTOFF, DISCLOSURE, DOCUMENTS, EXCEPTIONS, GL, JOURNALS, MATTERS, MONTHS, OCCURRENCE, PRIOR_TB, PROCEDURES, RISK, SHEET_CONCLUSIONS, TB, debits, december, invoiceFor } from "../expenses-work.mjs";
 import { file, screens } from "../small-client.mjs";
 import { wholeFile } from "../whole-file.mjs";
 
@@ -194,6 +194,28 @@ export default async function expenses() {
       }
       await saved();
     });
+    await step("list the entries around year end", async () => {
+      const field = (side, at, key) => `[data-wp-entry="${key}"][data-wp-entry-side="${side}"][data-wp-entry-at="${at}"]`;
+      await page.click("[data-wp-entry-bring]"); await toast(/21 ledger entries are listed/);
+      await page.waitForSelector(field("before", 20, "docNo"));
+      const refs = await page.$$eval('[data-wp-entry="glRef"][data-wp-entry-side="before"]', (els) => els.map((el) => el.value));
+      for (const [at, ref] of refs.entries()) {
+        const work = BEFORE_YEAR_END[ref];
+        if (!work) throw new Error(`${ref} is listed, and it is not a December entry on these accounts.`);
+        for (const [index, key] of ["docNo", "docDate", "servicePeriod", "evidenceRef", "comments"].entries()) await page.fill(field("before", at, key), work[index]);
+        await page.selectOption(field("before", at, "correctPeriod"), "Y");
+      }
+      await saved();
+      for (const [at, work] of AFTER_YEAR_END.entries()) {
+        await page.click('[data-wp-entry-add="after"]');
+        await page.waitForSelector(field("after", at, "account"));
+        for (const [index, key] of ["account", "details", "glDate", "amount", "docNo", "docDate", "servicePeriod", "comments"].entries()) await page.fill(field("after", at, key), String(work[index]));
+        await page.fill(field("after", at, "glRef"), "In the 2026 ledger"); await page.fill(field("after", at, "evidenceRef"), "Invoices received January 2026");
+        await page.selectOption(field("after", at, "correctPeriod"), "Y");
+        await saved();
+      }
+      await page.click("[data-wp-entry-bring]"); await toast(/already listed/);
+    });
     await step("completeness", async () => {
       await sheet("completeness");
       await page.fill('[data-wp-field="cmp.months"]', MONTHS);
@@ -217,6 +239,9 @@ export default async function expenses() {
       const rows = await page.$$eval("[data-wp-class-disclosure]", (els) => els.map((el) => [el.dataset.wpClassDisclosure, el.closest("tr").cells[1].textContent.trim()]));
       for (const [ref, name] of rows) await page.fill(`[data-wp-class-disclosure="${ref}"]`, DISCLOSURE[codeOf(name)] || "Note 14, expenses by nature");
       await saved();
+    });
+    await step("conclude on each sheet", async () => {
+      for (const [name, words] of Object.entries(SHEET_CONCLUSIONS)) { await sheet(name); await page.fill(`[data-wp-field="concl.${name}"]`, words); await saved(); }
     });
     await step("conclude on each class tested", async () => {
       await sheet("schedules");
@@ -302,7 +327,7 @@ export default async function expenses() {
       await page.click('.wb-tab[data-sheet^="750 Lead"]');
       await page.selectOption("[data-goto]", { index: 4 });
       await shot("workbook procedures");
-      for (const [name, height] of [["750 Lead sheet", 3300], ["750.40 Occurrence testing", 1500]]) {
+      for (const [name, height] of [["750 Lead sheet", 3300], ["750.60 Cut-off", 2100], ["750.40 Occurrence testing", 1500]]) {
         await page.click(`.wb-tab[data-sheet="${name}"]`);
         await tall(`whole workbook ${name}`, height);
       }

@@ -17,12 +17,12 @@ from openpyxl.utils import column_index_from_string, get_column_letter
 try:
     from .wp_layout import (HEADER_FILL, NAVY_FILL, SUBHEADER_FILL, TOTAL_BORDER, TOTAL_FILL, WHITE_FILL, Column, Edit, Formula, Link, Live, PaperSheet,
                             Tick, apply_print_setup, format_money_text, humanize, plain, short_date, style_box, to_float, write_tick)
-    from .wp_schedules import belongs, document_tick, person, recorded, render, section_aliases, section_papers
+    from .wp_schedules import PLANNED_WORK, assertion_name, belongs, document_tick, person, recorded, render, section_aliases, section_papers
     from .xlstyle import BOX, FONT_NAME, HEADER_FILL, font
 except ImportError:  # pragma: no cover - direct engine-dir import
     from wp_layout import (HEADER_FILL, NAVY_FILL, SUBHEADER_FILL, TOTAL_BORDER, TOTAL_FILL, WHITE_FILL, Column, Edit, Formula, Link, Live, PaperSheet,
                            Tick, apply_print_setup, format_money_text, humanize, plain, short_date, style_box, to_float, write_tick)
-    from wp_schedules import belongs, document_tick, person, recorded, render, section_aliases, section_papers
+    from wp_schedules import PLANNED_WORK, assertion_name, belongs, document_tick, person, recorded, render, section_aliases, section_papers
     from xlstyle import BOX, FONT_NAME, HEADER_FILL, font
 
 
@@ -661,7 +661,6 @@ def build_working_paper(
             outcome.append(f"Alternative procedure: {plain(proc.get('alternativeReason'))}")
         if not done and recorded(proc.get("naReason")):
             outcome.append(f"Not applicable: {plain(proc['naReason'])}")
-        assertion = "All" if proc.get("assertionId") == "_lead" else proc.get("assertionLabel") or labels.get(proc.get("assertionId")) or proc.get("assertionId") or proc.get("assertion")
         wording = plain(proc.get("description") or proc.get("title") or proc.get("text"))
         if recorded(proc.get("risk")):
             wording += f"\nRisk: {plain(proc['risk'])}"
@@ -672,7 +671,7 @@ def build_working_paper(
             elif schedule.casefold() in unrecorded:
                 outcome.append(f"Nothing is recorded on {schedule}")
         body.append([proc.get("ref") or proc.get("id"), wording,
-                     "All" if str(assertion or "") == "_lead" else humanize(assertion) if assertion and str(assertion).islower() else assertion,
+                     assertion_name(proc, labels),
                      Link(schedule, paper_sheets[schedule.casefold()]) if schedule.casefold() in paper_sheets else schedule,
                      Edit(status, [*kept, "status"], "choice", options="procStatus"), Edit(reference, [*kept, "evidenceRef"], "evidence", raw=plain(proc.get("evidenceRef"))),
                      Edit("; ".join(filter(None, outcome)), [*kept, "naReason" if status.casefold() == "n/a" else "result"], raw=plain(proc.get("naReason" if status.casefold() == "n/a" else "result"))),
@@ -784,6 +783,11 @@ def build_working_paper(
                           short_date(row.get("indexedAt") or row.get("addedAt") or row.get("date")), str(row.get("sha256") or "")[:24]] for row in index])
 
     for paper in every_paper if live else papers:
+        for table in paper.tables:
+            if table.title == PLANNED_WORK:
+                for row in table.rows:
+                    where = row[3].casefold()
+                    row[3] = Link(row[3], paper_sheets[where]) if where in paper_sheets else Link(row[3] or "Lead sheet", main_sheet)
         names = [column for table in paper.tables for row in table.rows for column in row if isinstance(column, Tick)]
         for mark in names:
             used.update(mark.tick.split())
