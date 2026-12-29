@@ -118,6 +118,24 @@ export default async function workbook() {
       if (matters[0].amount !== 14400) throw new Error(`The sum came to ${matters[0].amount}.`);
       if (cutoffByAccount["5300"]?.earliestDate !== "2027-02-28") throw new Error(`Kept: ${JSON.stringify(cutoffByAccount)}`);
     });
+    await step("a paper that is slow to come never holds up a save", async () => {
+      await page.route("**/paper", () => {}); // no paper comes back
+      try {
+        await page.locator(".wb-tab", { hasText: "Journals" }).click();
+        for (const [cell, words] of [[/^Matter 2$/, "Ask about the lease"], [/^Ask about the lease$/, "Ask about the lease renewal"]]) {
+          await choose(cell);
+          await type(words);
+          await page.waitForTimeout(1500);
+        }
+        await page.waitForFunction(() => document.getElementById("syncText").textContent === "All changes saved", null, { timeout: 15000 })
+          .catch(() => { throw new Error("The save waited for the paper."); });
+        if (!JSON.stringify((await section("750")).leadSheet.matters).includes("Ask about the lease renewal")) throw new Error("What was typed is not in the file.");
+      } finally {
+        await page.unroute("**/paper");
+      }
+      await page.reload();
+      await open("750", "Lead sheet");
+    });
     await step("the form shows what the workbook took", async () => {
       await page.click('[data-paper-view="form"]');
       await page.waitForSelector("#wpSheetBody");

@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
-import { sameVersion } from "../../tools/command.mjs";
+import { inTurn, sameVersion } from "../../tools/command.mjs";
 
 const window = {};
 vm.runInNewContext(fs.readFileSync(new URL("../../workbook.js", import.meta.url), "utf8"), { window, globalThis: window });
@@ -31,4 +31,19 @@ test("a paper opened during a save is made again, so it never mixes two versions
   await sameVersion(() => ({ revision: "a" }), async () => { tries += 1; return { revision: "b" }; });
   assert.equal(tries, 4, "it doesn't go on for ever");
   assert.equal((await sameVersion(() => ({ revision: "a" }), async () => ({ error: "no such section" }))).error, "no such section");
+});
+
+test("papers are made one at a time, and one nobody waits for any more is passed over", async () => {
+  const turn = inTurn(), made = [], gone = new Set();
+  let release;
+  const first = turn(() => new Promise((resolve) => { release = () => { made.push("first"); resolve("first"); }; }));
+  const others = ["second", "third", "fourth"].map((name) => turn(async () => { made.push(name); return name; }, () => gone.has(name)));
+  gone.add("second").add("third");
+  await new Promise((resolve) => setImmediate(resolve));
+  release();
+  assert.equal(await first, "first");
+  assert.deepEqual(await Promise.all(others), [null, null, "fourth"]);
+  assert.deepEqual(made, ["first", "fourth"]);
+  await assert.rejects(turn(async () => { throw new Error("no paper"); }));
+  assert.equal(await turn(async () => "next"), "next", "one that fails doesn't stop the rest");
 });

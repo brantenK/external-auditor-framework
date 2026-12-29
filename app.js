@@ -128,8 +128,9 @@ let groupActorName = '';
     return String(adapter.syncedAt || "").trim() || "no stamp";
   }
 
-  async function apiFetch(pathname, options = {}) {
-    const writes = options.method && options.method !== "GET";
+  // reads: a request that carries unsaved work along but changes nothing, so a save need not wait for it.
+  async function apiFetch(pathname, { reads = false, ...options } = {}) {
+    const writes = !reads && options.method && options.method !== "GET";
     if (writes) ownWrites += 1;
     try {
       const res = await fetch(API_BASE + pathname, {
@@ -7896,6 +7897,7 @@ let groupActorName = '';
   let paperMade = "";      // What the client file held when it was made.
   let paperAsk = 0;
   let paperTimer = 0;
+  let paperRequest = null;
   let paperRenderDue = false;
   let paperFocused = false;
   let paperOpenAt = "";    // The sheet to open when the workbook arrives.
@@ -8059,12 +8061,16 @@ let groupActorName = '';
   /** Asks the engine for the workbook, with what is typed but not saved yet. */
   function fetchPaper(eng, sec, wait = 0) {
     clearTimeout(paperTimer);
+    // A browser keeps only a few requests to the app open at once. One for a paper that is no longer wanted would
+    // hold up the next save, so it is given up.
+    paperRequest?.abort();
+    const request = paperRequest = new AbortController();
     const key = `${eng.id}|${sec.code}`, ask = paperAsk += 1;
     paperTimer = setTimeout(async () => {
       const mark = paperMark(eng);
       let paper = null, problem = "";
       try {
-        const { res, payload } = await apiFetch(`/api/engagements/${encodeURIComponent(eng.id)}/paper`, { method: "POST", body: JSON.stringify({ section: sec.code, changes: eng.sealed ? {} : eng.draft?.changes || {} }) });
+        const { res, payload } = await apiFetch(`/api/engagements/${encodeURIComponent(eng.id)}/paper`, { method: "POST", reads: true, signal: request.signal, body: JSON.stringify({ section: sec.code, changes: eng.sealed ? {} : eng.draft?.changes || {} }) });
         if (res.ok && payload.ok) paper = payload.paper; else problem = payload?.error?.message || `The server answered ${res.status}.`;
       } catch (_) { problem = "The app's server did not answer. Check that it is still running, then open the paper again."; }
       if (ask !== paperAsk) return;  // Something was typed since, and a newer one is on its way.

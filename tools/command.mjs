@@ -381,6 +381,16 @@ export function withoutLedger(engagement, heldKey = null) {
   return { ...rest, ledgerKey, ledgerHeld: true };
 }
 
+/** Runs one thing after another, and passes over what nobody is waiting for any more when its turn comes. */
+export function inTurn() {
+  let last = Promise.resolve();
+  return (work, gone = () => false) => {
+    const turn = last.then(() => (gone() ? null : work()));
+    last = turn.catch(() => {});
+    return turn;
+  };
+}
+
 /**
  * A paper is made of schedules worked out from the published file and of what the engine reads itself. A save in
  * between would mix two versions on one paper, so it is made again until both are of the same one.
