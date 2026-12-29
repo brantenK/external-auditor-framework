@@ -327,7 +327,7 @@ export default async function expenses() {
       await page.click('.wb-tab[data-sheet^="750 Lead"]');
       await page.selectOption("[data-goto]", { index: 4 });
       await shot("workbook procedures");
-      for (const [name, height] of [["750 Lead sheet", 3300], ["750.40 Occurrence testing", 1500], ["750.60 Cut-off", 2100]]) {
+      for (const [name, height] of [["750 Lead sheet", 3300], ["750.60 Cut-off", 2100], ["750.40 Occurrence testing", 1500]]) {
         await page.click(`.wb-tab[data-sheet="${name}"]`);
         await tall(`whole workbook ${name}`, height);
       }

@@ -106,7 +106,9 @@ export default async function workbook() {
       await type("=1200*12");
       await page.locator(".wb-tab", { hasText: "Cut-off" }).click();
       await choose(/^Repairs/i);
-      const at = await page.evaluate(() => { const heads = [...document.querySelectorAll(".wb-cells .wb-cell")].find((el) => /earliest/i.test(el.textContent)); return heads ? Number(heads.getAttribute("aria-colindex")) : 0; });
+      const at = await page.evaluate(() => { const heads = [...document.querySelectorAll(".wb-cells .wb-cell")].find((el) => /earliest/i.test(el.textContent)); if (!heads) return 0;
+        const top = heads.getBoundingClientRect(); // A column can take up more than one letter, and the arrow keys go cell by cell.
+        return [...document.querySelectorAll(".wb-cells .wb-cell")].filter((el) => { const box = el.getBoundingClientRect(); return Math.abs(box.top - top.top) < 2 && box.left <= top.left; }).length; });
       if (!at) throw new Error("The cut-off sheet has no column for the earliest date.");
       await right(at - 2);
       await type("03/01/2027");
@@ -117,6 +119,18 @@ export default async function workbook() {
       const { matters, cutoffByAccount } = (await section("750")).leadSheet;
       if (matters[0].amount !== 14400) throw new Error(`The sum came to ${matters[0].amount}.`);
       if (cutoffByAccount["5300"]?.earliestDate !== "2027-02-28") throw new Error(`Kept: ${JSON.stringify(cutoffByAccount)}`);
+    });
+    await step("an entry and a conclusion typed on the cut-off sheet", async () => {
+      await page.selectOption("[data-goto]", { label: "Entries tested before year end" });
+      const words = await page.$$eval("[data-goto] option", (els) => els.map((el) => el.textContent));
+      if (!words.includes("Entries tested after year end")) throw new Error(`The sheet has: ${words.join(", ")}`);
+      await shot("where entries around year end are typed");
+      await page.selectOption("[data-goto]", { label: "Conclusion" });
+      await choose(/^On this sheet$/);
+      await right(1);
+      await type("Every entry is in the right year.");
+      await saved();
+      if ((await section("750")).leadSheet.fields["concl.cutoff"] !== "Every entry is in the right year.") throw new Error("The conclusion was not kept.");
     });
     await step("a paper that is slow to come never holds up a save", async () => {
       await page.route("**/paper", () => {}); // no paper comes back
