@@ -604,11 +604,11 @@ def replaced_source_effects(eng: dict, child: Path | None) -> dict:
             except EngineError:
                 continue
         before = {_account_key(row.get("accountCode")) for batch in stores["tb"]["replacedBatches"] for row in batch.get("rows") or []}
+        shown_on: dict[str, list] = {}
         for section in eng.get("sections") or []:
             lead = section.get("leadSheet") if isinstance(section.get("leadSheet"), dict) else {}
             if section.get("scoped") is False:
                 continue
-            old = []
             for acct in lead.get("accounts") or []:
                 key = _account_key(_lead_account_code(acct)) if isinstance(acct, dict) else ""
                 if not key or (key not in now and key not in before):
@@ -621,10 +621,14 @@ def replaced_source_effects(eng: dict, child: Path | None) -> dict:
                         shown = _decimal(final, "Balance") - _decimal(acct.get("adjustments") or 0, "Adjustments")
                 except EngineError:
                     continue
-                if abs(abs(shown) - abs(now.get(key, Decimal(0)))) > Decimal("0.005"):
-                    old.append(_lead_account_code(acct))
-            if old:
-                effects["leadSheets"].append({"section": str(section.get("code") or ""), "accounts": old})
+                shown_on.setdefault(key, []).append((str(section.get("code") or ""), _lead_account_code(acct), shown))
+        by_section: dict[str, list[str]] = {}
+        for key, places in shown_on.items():
+            # An account can be split over lead sheets, so it is the total that has to agree.
+            if abs(abs(sum((place[2] for place in places), Decimal(0))) - abs(now.get(key, Decimal(0)))) > Decimal("0.005"):
+                for section_code, code, _shown in places:
+                    by_section.setdefault(section_code, []).append(code)
+        effects["leadSheets"] = [{"section": code, "accounts": accounts} for code, accounts in by_section.items()]
     replaced = stores["gl"].get("replacedBatches") if isinstance(stores["gl"], dict) else None
     if replaced:
         current = {str(batch.get("batchId") or "") for batch in stores["gl"].get("batches") or []}
