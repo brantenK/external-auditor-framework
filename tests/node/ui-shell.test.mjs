@@ -24,6 +24,7 @@ test("shell loads ui-routes.js before app.js in the required script order", () =
     "ui-routes.js",
     "ui-kit.js",
     "file-records.js",
+    "workbook.js",
     "app.js",
   ]);
   assert.ok(html.indexOf("ui-routes.js") < html.indexOf("app.js"));
@@ -91,7 +92,7 @@ test("Workpapers master-detail embeds legacy renderers behind a searchable secti
   assert.match(app, /function renderLeadSheetsTab\(container, opts = \{\}\)/, "renderLeadSheetsTab should accept an embedded opts argument");
   assert.match(app, /const embedded = Boolean\(opts\.embedded\)/, "renderLeadSheetsTab should read opts.embedded");
   assert.match(app, /renderLeadSheetsTab\([^)]*\{\s*embedded:\s*true\s*\}\)/, "renderWorkpapersTab should embed renderLeadSheetsTab");
-  assert.match(app, /class="workpapers-layout"/);
+  assert.match(app, /class="workpapers-layout/);
   assert.match(app, /class="wp-index"/);
   assert.match(app, /class="wp-detail"/);
   assert.match(app, /id="wpIndexSearch"/);

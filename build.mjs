@@ -89,6 +89,7 @@ const REQUIRED = [
   ["ui-routes.js", "the UI route map"],
   ["ui-kit.js", "the shared interface behaviour"],
   ["file-records.js", "the whole-file records and letters"],
+  ["workbook.js", "the working papers on screen"],
   ["styles.css", "the layout"],
   ["theme.css", "the look"],
   ["fonts/stix-two-text.woff2", "the paper typeface"],
@@ -287,6 +288,7 @@ function buildRelease() {
   emitCopy("ui-routes.js");
   emitCopy("ui-kit.js");
   emitCopy("file-records.js");
+  emitCopy("workbook.js");
   emitCopy("styles.css");
   emitCopy("theme.css");
   for (const [file] of REQUIRED) if (file.startsWith("fonts/")) emitCopy(file);

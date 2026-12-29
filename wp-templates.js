@@ -183,6 +183,17 @@ const eafWpTemplates = (function () {
     }
   }
 
+  function emptyTestingRow(number) {
+    return {
+      id: `TR-${number}`, sampleId: "", date: "", description: "", sourceRef: "", ledgerAmount: "", docStatus: "Valid",
+      documents: [{
+        id: `DOC-${number}-1`, docType: "Tax invoice", docDate: "", docNumber: "", counterparty: "", excl: "", vat: "", incl: "",
+        evidenceRef: "", splitSourceRef: "", splitSourceTotal: "", splitAllocated: "",
+      }],
+      workDone: "", result: "", exceptionRef: "", notes: "",
+    };
+  }
+
   function getHeaderField(block, key) {
     if (block && block[key] != null && block[key] !== "") return block[key];
     return wpF(block, key);
@@ -2314,33 +2325,7 @@ const eafWpTemplates = (function () {
     container.querySelectorAll("[data-wp-add-test-row]").forEach((btn) => {
       btn.addEventListener("click", () => {
         runCommit(commit, () => {
-          b.testingRows.push({
-            id: `TR-${b.testingRows.length + 1}`,
-            sampleId: "",
-            date: "",
-            description: "",
-            sourceRef: "",
-            ledgerAmount: "",
-            docStatus: "Valid",
-            documents: [{
-              id: `DOC-${b.testingRows.length + 1}-1`,
-              docType: "Tax invoice",
-              docDate: "",
-              docNumber: "",
-              counterparty: "",
-              excl: "",
-              vat: "",
-              incl: "",
-              evidenceRef: "",
-              splitSourceRef: "",
-              splitSourceTotal: "",
-              splitAllocated: "",
-            }],
-            workDone: "",
-            result: "",
-            exceptionRef: "",
-            notes: "",
-          });
+          b.testingRows.push(emptyTestingRow(b.testingRows.length + 1));
         }, true);
       });
     });
@@ -2516,6 +2501,7 @@ const eafWpTemplates = (function () {
     wpNumInput,
     renderStandardSchedule,
     bindStandardSchedule,
+    setNestedField, emptyTestingRow, normalizeTestingRow, isProformaOrIneligibleDoc,
     evaluateTestingRows,
     computeScheduleSummary,
     normalizeAmountText,

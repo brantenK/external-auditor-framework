@@ -63,5 +63,19 @@ export function screens(ui, app) {
     }
     await toast(/They all agree/);
   };
-  return { nav, hub, text, toast, quiet, saved, role, start, bringIn };
+  // The working paper as a workbook: opened, and with nothing still on its way.
+  const workbook = async (code, sheet = "") => {
+    if (!await page.locator(`[data-wp-select="${code}"]`).count()) await nav("workpapers");
+    await page.waitForSelector("[data-wp-select]", { state: "attached" });
+    if (!await page.locator(`.wp-index-item.is-selected[data-wp-select="${code}"]`).count()) {
+      if (await page.locator('[data-paper-view="index"][aria-expanded="false"]').count()) await page.click('[data-paper-view="index"]');
+      await page.click(`[data-wp-select="${code}"]`);
+    }
+    if (await page.locator('[data-paper-view="sheet"][aria-pressed="false"]').count()) await page.click('[data-paper-view="sheet"]');
+    await page.waitForSelector(".wb-cells .wb-cell", { timeout: 30000 });
+    if (sheet) await page.locator(".wb-tab", { hasText: sheet }).first().click();
+  };
+  // Goes to a cell the way it is done in Excel, through the box with its name.
+  const cell = async (name) => { await page.fill(".wb-name", name); await page.press(".wb-name", "Enter"); };
+  return { nav, hub, workbook, cell, text, toast, quiet, saved, role, start, bringIn };
 }

@@ -211,6 +211,47 @@ html:root {
   & .proc { grid-template-columns: 44px minmax(0, 1fr) 112px; padding: 9px 0; } & .proc-field { grid-template-columns: minmax(0, 1fr); gap: 1px; } & .proc-field > span { padding-top: 3px; } & .proc-field > span { color: var(--text-muted); }
   & .app-shell { background: linear-gradient(90deg, var(--spine) var(--sidebar-width), var(--sheet) 0); }
 
+  /* A working paper as a workbook. The sheet keeps the type and sizes of the Excel file; the frame around it is the app's. */
+  & .workpapers-layout.is-workbook { position: relative; grid-template-columns: minmax(0, 1fr); }
+  & .is-workbook .wp-index { display: none; } & .is-workbook.is-index-open .wp-index { display: flex; position: absolute; z-index: 12; top: 47px; bottom: 0; left: 0; width: 290px; border-top: 1px solid var(--border-strong); border-right: 2px solid var(--ink); }
+  & .is-workbook .wp-detail-head { flex-wrap: nowrap; padding: 7px 12px; min-height: 47px; align-items: center; } & .is-workbook .wp-detail-heading { flex: 1 1 auto; } & .is-workbook :is(.wp-detail-title, .wp-detail-eyebrow) { font-size: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  & .is-workbook .wp-detail-actions { flex-wrap: nowrap; } & .is-workbook .wp-detail-body { display: flex; padding: 0; overflow: hidden; }
+  & .wp-progress { font-size: 13.5px; color: var(--text-muted); white-space: nowrap; }
+  & .wp-views { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 2px; } & .wp-views button { min-height: 26px; padding: 3px 9px; border: 0; background: none; color: var(--text); font: 550 13.5px/1.2 var(--font); cursor: pointer; } & .wp-views [aria-pressed="true"] { background: var(--spine); color: #fff; }
+  & .wb-host { flex: 1; min-width: 0; min-height: 0; display: flex; } & .wb-wait { margin: 0; padding: 22px 24px; color: var(--text-muted); }
+
+  & .wb { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--border-strong); background: var(--sheet); font: 13.5px/1.25 var(--font); }
+  & .wb-bar { flex: none; display: flex; align-items: flex-start; border-bottom: 1px solid var(--border); }
+  & .wb :is(.wb-name, .wb-formula) { min-height: 27px; margin: 0; padding: 5px 8px; border: 0; border-radius: 0; background: none; color: var(--ink); font: 13px/17px Arial, "Liberation Sans", sans-serif; }
+  & .wb .wb-name { flex: none; width: 74px; text-align: center; border-right: 1px solid var(--border); } & .wb-fx { flex: none; width: 30px; text-align: center; font: italic 500 15px/27px var(--paper); color: var(--text-muted); }
+  & .wb .wb-formula { flex: 1; min-width: 0; height: 27px; resize: none; overflow-y: auto; border-left: 1px solid var(--border); } & .wb .wb-formula:focus { height: 78px; }
+  & .wb-tools { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 5px 10px; border-bottom: 1px solid var(--border-strong); } & .wb-tools:empty { display: none; }
+  & .wb-goto { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); } & .wb-goto .select-input { width: 220px; min-height: 27px; padding: 2px 6px; font-size: 13.5px; }
+  & .wb-view { flex: 1; min-height: 0; overflow: auto; background: #e6e8ea; outline-offset: -2px !important; user-select: none; } & .wb-view:focus-visible { outline: none !important; }
+  & .wb-canvas { position: relative; min-width: 100%; }
+  & .wb-letters { position: sticky; z-index: 6; top: 0; height: 21px; background: var(--surface-subtle); border-bottom: 1px solid var(--border-strong); }
+  & .wb-corner { position: sticky; z-index: 2; left: 0; width: 46px; height: 21px; background: var(--surface-subtle); border-right: 1px solid var(--border-strong); }
+  & .wb-letter { position: absolute; top: 0; height: 21px; border-right: 1px solid var(--border); text-align: center; font: 12px/21px Arial, "Liberation Sans", sans-serif; color: var(--text-muted); } & .wb :is(.wb-letter, .wb-number).is-on { background: #d3dcec; color: var(--ink); font-weight: 700; }
+  & .wb-grip { position: absolute; z-index: 1; top: 0; right: -4px; width: 8px; height: 21px; cursor: col-resize; }
+  & .wb-body { position: relative; }
+  & .wb-numbers { position: sticky; z-index: 5; left: 0; width: 46px; height: 0; } & .wb-number { position: absolute; left: 0; width: 46px; display: flex; align-items: center; justify-content: center; background: var(--surface-subtle); border-right: 1px solid var(--border-strong); border-bottom: 1px solid var(--border); font: 12px/1 Arial, "Liberation Sans", sans-serif; color: var(--text-muted); } & .wb-number.is-spare { color: var(--blue); font-weight: 700; }
+  & .wb-cells { position: absolute; top: 0; left: 46px; background: var(--sheet); }
+  & .wb-row { position: absolute; left: 0; width: 100%; border-bottom: 1px solid #e3e5e7; } & .wb-row.is-spare { background: #fbfcfe; }
+  & .wb-cell { position: absolute; top: 0; bottom: -1px; display: flex; padding: 1px 3px; overflow: hidden; border-right: 1px solid #e3e5e7; border-bottom: 1px solid #e3e5e7; color: #000; font-family: Arial, "Liberation Sans", sans-serif; line-height: 1.17; white-space: pre-wrap; overflow-wrap: break-word; } & .wb-cell > span { min-width: 0; max-width: 100%; }
+  & .wb-cell.is-box { border-color: #b9bec2; } & .wb-cell.is-total { border-top: 1px solid #000; border-bottom: 3px double #000; font-weight: 700; } & .wb-cell sup { font-size: .72em; line-height: 0; }
+  & .wb-cell.is-typed { box-shadow: inset 2px 0 0 #9db7e4; } & .wb-cell.is-link > span { color: var(--blue); text-decoration: underline; cursor: pointer; }
+  & .wb-float { position: sticky; z-index: 4; top: 21px; height: 0; margin-left: 46px; } & .wb-float .wb-row { background: var(--sheet); } & .wb-float .wb-cell { box-shadow: 0 1px 0 #000; }
+  & .wb-cursor { position: absolute; z-index: 3; border: 2px solid var(--focus); pointer-events: none; } & .wb-cursor.is-locked { border-color: #6b7276; } & .wb-cursor.is-locked .wb-handle { display: none; }
+  & .wb-handle { position: absolute; right: -5px; bottom: -5px; width: 8px; height: 8px; border: 1px solid #fff; background: var(--focus); cursor: crosshair; pointer-events: auto; }
+  & .wb-range { position: absolute; z-index: 2; border: 1px solid var(--focus); background: rgb(31 86 200 / .11); pointer-events: none; }
+  & .wb .wb-editor { position: absolute; z-index: 7; margin: 0; padding: 1px 3px; border: 2px solid var(--focus); border-radius: 0; background: #fff; color: #000; font-family: Arial, "Liberation Sans", sans-serif; line-height: 1.17; resize: none; overflow: hidden; outline: none !important; box-shadow: 0 2px 7px rgb(0 0 0 / .22); }
+  & .wb-list { position: absolute; z-index: 14; max-height: 230px; max-width: 420px; margin: 0; padding: 0; overflow-y: auto; list-style: none; background: #fff; border: 1px solid var(--border-strong); box-shadow: 0 2px 7px rgb(0 0 0 / .22); font: 13px/1.3 Arial, "Liberation Sans", sans-serif; } & .wb-list li { padding: 5px 9px; cursor: pointer; } & .wb-list :is(li:hover, [aria-selected="true"]) { background: var(--focus); color: #fff; }
+  & .wb-help { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  & .wb-foot { flex: none; display: flex; align-items: stretch; height: 31px; border-top: 1px solid var(--border-strong); background: var(--surface-subtle); }
+  & .wb-turn { flex: none; display: flex; } & .wb-foot button { border: 0; background: none; color: var(--text); font: 13.5px/1 var(--font); cursor: pointer; } & .wb-turn button { width: 24px; color: var(--text-muted); }
+  & .wb-tabs { flex: 1 1 auto; min-width: 0; display: flex; overflow-x: auto; scrollbar-width: none; } & .wb .wb-tab { flex: none; padding: 0 12px; border-right: 1px solid var(--border); white-space: nowrap; } & .wb .wb-tab.is-blank { color: var(--text-muted); font-style: italic; } & .wb .wb-tab[aria-selected="true"] { background: var(--sheet); font-weight: 700; font-style: normal; color: var(--ink); box-shadow: inset 0 -3px 0 var(--focus); }
+  & .wb-status { flex: none; display: flex; align-items: center; gap: 14px; max-width: 58%; padding: 0 8px 0 12px; border-left: 1px solid var(--border-strong); white-space: nowrap; } & .wb-message { overflow: hidden; text-overflow: ellipsis; } & .wb-message.is-wrong { color: var(--red); font-weight: 600; } & .wb-sum { white-space: pre; color: var(--text-muted); } & .wb-zoom { display: flex; align-items: center; } & .wb-zoom button { min-width: 24px; height: 28px; }
+
   @media (max-width: 1240px) {
     & .workpapers-layout { grid-template-columns: 206px minmax(0, 1fr); } & .wp-detail-body { padding-inline: 16px; } & .wp-detail-head { padding-inline: 16px; } & .wp750-table :is(td, .num) { padding-left: 9px; }
     & .wp-detail:has(.file-margin) { display: flex; } & .wp-detail:has(.file-margin) .file-margin { order: 1; display: flex; flex: none; flex-wrap: wrap; align-items: baseline; gap: 2px 26px; padding: 0 24px 7px; border: 0; overflow: visible; } & .wp-detail:has(.file-margin) .wp-detail-body { order: 2; }

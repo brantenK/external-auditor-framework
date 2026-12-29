@@ -65,9 +65,11 @@ export async function startApp() {
   };
 }
 
-export async function openBrowser(name, { width = 1366, height = 768 } = {}) {
+/** `papers` is how working papers open: "form" for the flows that fill in the forms, "sheet" for the workbook. */
+export async function openBrowser(name, { width = 1366, height = 768, papers = "form" } = {}) {
   const browser = await chromium.launch({ channel: process.env.EAF_BROWSER_CHANNEL || "chrome", headless: true });
   const context = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce" });
+  await context.addInitScript((view) => { try { if (!localStorage.getItem("eaf_paper_view")) localStorage.setItem("eaf_paper_view", view); } catch { /* a blank page has no storage */ } }, papers);
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   const dir = path.join(OUT, name);

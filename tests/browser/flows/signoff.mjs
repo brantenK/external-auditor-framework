@@ -7,7 +7,7 @@ export default async function signoff() {
   const app = await startApp();
   const ui = await openBrowser("signoff");
   const { page, step, shot, time, expect } = ui;
-  const { nav, hub, text, toast, quiet, saved, role, start, bringIn } = screens(ui, app);
+  const { nav, workbook, hub, text, toast, quiet, saved, role, start, bringIn } = screens(ui, app);
   const { each, left, plan, complete, checks, sign, recordChecks } = wholeFile(ui, app);
   try {
     await step("start a small client", () => start("Protea Advisory Ltd"));
@@ -159,6 +159,15 @@ export default async function signoff() {
       const editable = await page.$$eval("#mainContent input:not(#wpIndexSearch), #mainContent select, #mainContent textarea",
         (els) => els.filter((el) => !el.disabled && !el.readOnly && el.offsetParent).map((el) => el.id || el.outerHTML.slice(0, 80)));
       if (editable.length) throw new Error(`A sealed paper can still be typed in: ${editable.slice(0, 3).join(" | ")}`);
+    });
+    await step("a sealed paper opens as a workbook that can only be read", async () => {
+      await workbook(papers[0]);
+      await page.locator(".wb-cell.is-typed").first().click();
+      await page.keyboard.type("Changed after signing");
+      await page.waitForFunction(() => /sealed/.test(document.querySelector(".wb-message").textContent));
+      if (await page.locator(".wb-editor").count()) throw new Error("A cell of a sealed paper opened for typing.");
+      if (!await page.evaluate(() => document.querySelector(".wb-formula").readOnly)) throw new Error("The formula bar of a sealed paper takes typing.");
+      await page.click('[data-paper-view="form"]');
     });
     await step("home of a sealed file", async () => {
       await nav("home");

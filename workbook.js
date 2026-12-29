@@ -232,6 +232,7 @@
    *   locked(sheet, cell)       a sentence saying where a cell that isn't typed comes from
    *   tools(sheet, cell)        [{ label, run, title }] for the row of buttons
    *   shown(sheet)              called when another sheet is opened
+   *   left()                    called when a cell is no longer being typed in
    */
   function createWorkbook(options) {
     const id = `wb${serial += 1}`;
@@ -579,6 +580,7 @@
       input.remove();
       listEl.hidden = true;
       describe();
+      options.left?.();
     }
 
     /** Keeps what is being typed. Returns whether the cell could be left. */
@@ -619,7 +621,7 @@
       const wanted = whole ? "" : input.value.trim().toLowerCase();
       const items = list.items.filter(([value, words]) => !wanted || `${value} ${words}`.toLowerCase().includes(wanted)).slice(0, 60);
       if (!items.length) { listEl.hidden = true; editor.at = -1; return; }
-      listEl.innerHTML = items.map(([value, words], at) => `<li role="option" id="${id}-o${at}" data-value="${esc(value)}">${esc(words || "Nothing")}${words !== value && value && cell.e.k !== "choice" ? "" : ""}</li>`).join("");
+      listEl.innerHTML = items.map(([value, words], at) => `<li role="option" id="${id}-o${at}" data-value="${esc(value)}">${esc(words || "Nothing")}</li>`).join("");
       const spot = input.getBoundingClientRect(), frame = el.getBoundingClientRect();
       listEl.hidden = false;
       const below = frame.bottom - spot.bottom > 180;
@@ -911,7 +913,7 @@
       put(value) { const cell = cellAt(sel.r, sel.c); return Boolean(cell && cell.e) && keep([{ cell, value }]); },
       /** Goes to the cell where something is kept. */
       find(test) {
-        for (const one of model.sheets) for (const [r, [, , cells]] of one.rows.entries()) for (const cell of cells) if (cell.e && test(cell.e, one)) { open(one.name); select(r, cell.c); return true; }
+        for (const one of model.sheets) for (const [r, [, , cells]] of one.rows.entries()) for (const cell of cells) if (cell.e && test(cell.e, one, cell)) { open(one.name); select(r, cell.c); return true; }
         return false;
       },
       /** A newer version of the workbook. The sheet, the cell and the scroll stay where they are. */
@@ -932,6 +934,8 @@
       /** After the element was taken out of the page and put back. */
       back() { if (!sheet) return; const left = places.get(sheet.name); layOut(); if (left) { view.scrollTop = left.top; view.scrollLeft = left.left; } floatEl.dataset.for = ""; draw(true); },
       leave: remember,
+      /** Another paper is coming: where this one was left no longer matters. */
+      forget() { sheet = null; model = null; undo = []; redo = []; places.clear(); widened.clear(); },
     };
   }
 

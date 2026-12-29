@@ -44,6 +44,7 @@ const REQUIRED_BUILD_FILES = [
   "ui-routes.js",
   "ui-kit.js",
   "file-records.js",
+  "workbook.js",
   "styles.css",
   "theme.css",
   "fonts/stix-two-text.woff2",
