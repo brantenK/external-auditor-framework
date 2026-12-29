@@ -1,0 +1,900 @@
+{
+ "yearEnd": "2025-12-31",
+ "taxRate": 0.15,
+ "lead": {
+  "totalCy": 60000,
+  "accounts": [
+   {
+    "code": "6100",
+    "name": "Rent",
+    "cy": 40000
+   },
+   {
+    "code": "6140",
+    "name": "Repairs",
+    "cy": 15000
+   },
+   {
+    "code": "6170",
+    "name": "Bank charges",
+    "cy": 5000
+   }
+  ],
+  "occurrenceConclusion": "The expenses tested happened and belong to the client.",
+  "testingRows": {
+   "S-4": {
+    "sampleId": "S-4",
+    "result": "Exception",
+    "exceptionRef": "EXC-0001"
+   }
+  },
+  "classes": [
+   {
+    "ref": "750.40-A",
+    "class": "Rent",
+    "amountCy": 40000,
+    "rows": [
+     {
+      "id": "r1",
+      "sampleId": "S-1",
+      "origin": "sample",
+      "date": "2025-03-08",
+      "glRef": "RNT-03",
+      "description": "March rent",
+      "excl": 11400,
+      "doc": {
+       "date": "2025-03-01",
+       "invoiceNumber": "KIP-3",
+       "supplier": "Kopanong Park",
+       "excl": 11400,
+       "vat": 1710,
+       "evidenceRef": "EVD-1"
+      },
+      "work": {
+       "companyName": "Yes",
+       "received": "Lease",
+       "approvedBy": "T. Naidoo",
+       "vatCorrect": "Tax shown"
+      }
+     },
+     {
+      "id": "r2",
+      "sampleId": "S-2",
+      "origin": "sample",
+      "date": "2025-06-08",
+      "glRef": "RNT-06",
+      "description": "June rent",
+      "excl": 11400,
+      "doc": {
+       "date": "2025-06-01",
+       "invoiceNumber": "KIP-3",
+       "supplier": "kopanong park",
+       "excl": 11400,
+       "vat": 0
+      },
+      "work": {
+       "companyName": "No",
+       "received": "No",
+       "approvedBy": "No",
+       "vatCorrect": "No tax shown"
+      }
+     }
+    ]
+   },
+   {
+    "ref": "750.40-B",
+    "class": "Repairs",
+    "amountCy": 15000,
+    "rows": [
+     {
+      "id": "r3",
+      "sampleId": "S-3",
+      "origin": "sample",
+      "date": "2025-01-10",
+      "glRef": "REP-01",
+      "description": "Guard repair",
+      "excl": 3750,
+      "doc": {
+       "date": "2024-11-20",
+       "invoiceNumber": "118",
+       "supplier": "Kopanong Park",
+       "excl": 3750,
+       "vat": 500
+      },
+      "work": {
+       "capital": "Yes",
+       "classification": "Should be equipment",
+       "vatCorrect": "Supplier not registered"
+      }
+     },
+     {
+      "id": "r4",
+      "sampleId": "S-4",
+      "origin": "sample",
+      "date": "2025-04-25",
+      "glRef": "REP-04",
+      "description": "April service",
+      "excl": 3750,
+      "doc": {
+       "date": "2025-04-24",
+       "invoiceNumber": "VPS-4",
+       "supplier": "Vukani Plant",
+       "excl": 3450,
+       "vat": 517.5
+      },
+      "work": {
+       "companyName": "Yes",
+       "received": "Job card"
+      }
+     },
+     {
+      "id": "r5",
+      "sampleId": "S-5",
+      "origin": "sample",
+      "date": "2025-12-31",
+      "glRef": "JNL-03",
+      "description": "Provision",
+      "excl": 1000,
+      "doc": {},
+      "work": {
+       "received": "Attorney letter",
+       "answer": "A provision, supported by the attorney's letter."
+      }
+     },
+     {
+      "id": "r6",
+      "sampleId": "S-6",
+      "origin": "sample",
+      "date": "2025-02-25",
+      "glRef": "REP-02",
+      "description": "February service",
+      "excl": 3750,
+      "doc": {
+       "date": "2025-01-02",
+       "invoiceNumber": "77",
+       "supplier": "Moyo Welding",
+       "excl": 3750,
+       "vat": 0
+      },
+      "work": {
+       "companyName": "Yes",
+       "received": "Job card",
+       "vatCorrect": "Supplier not registered"
+      }
+     },
+     {
+      "id": "r8",
+      "sampleId": "S-8",
+      "origin": "sample",
+      "date": "2025-03-27",
+      "glRef": "PRO-01",
+      "description": "Last year's audit fee",
+      "excl": 28000,
+      "doc": {
+       "date": "2025-03-20",
+       "invoiceNumber": "NGA-0688",
+       "supplier": "Northgate",
+       "excl": 28000,
+       "vat": 4200
+      },
+      "work": {
+       "companyName": "Yes",
+       "received": "Timesheets",
+       "approvedBy": "L. Pillay",
+       "vatCorrect": "Tax shown",
+       "period": "Last year",
+       "answer": "The client did not correct it."
+      }
+     },
+     {
+      "id": "r7",
+      "origin": "gl",
+      "date": "2025-07-25",
+      "glRef": "REP-07",
+      "description": "Not chosen",
+      "excl": 3750
+     },
+     {
+      "id": "r9",
+      "sampleId": "S-9",
+      "origin": "sample",
+      "date": "2025-01-31",
+      "glRef": "INS-01",
+      "description": "January premium",
+      "excl": 3100,
+      "doc": {
+       "date": "2025-01-06",
+       "invoiceNumber": "HCI-1",
+       "supplier": "Halden",
+       "description": "Premium for the year",
+       "excl": 37200,
+       "vat": 5580,
+       "incl": 42780,
+       "portion": 3100
+      },
+      "work": {
+       "companyName": "Yes",
+       "received": "Policy",
+       "approvedBy": "L. Pillay",
+       "vatCorrect": "Tax shown",
+       "casts": "Totals agree"
+      }
+     }
+    ]
+   },
+   {
+    "ref": "750.40-C",
+    "class": "Bank charges",
+    "amountCy": 5000,
+    "rows": []
+   }
+  ]
+ },
+ "expected": [
+  {
+   "id": "r1",
+   "marks": {
+    "invoice": true,
+    "amount": true,
+    "year": true,
+    "company": true,
+    "received": true,
+    "approved": true,
+    "tax": true
+   },
+   "gap": 0.0,
+   "open": true,
+   "proven": false,
+   "queries": [
+    "Kopanong Park is also the supplier for Repairs. Check that it sells both.",
+    "The same invoice supports another item."
+   ],
+   "difference": 0.0,
+   "result": "query",
+   "tests": [
+    [
+     "In this financial year",
+     "2025-03-08",
+     "2025-03-01",
+     "Yes"
+    ],
+    [
+     "Amount excluding VAT",
+     "11,400.00",
+     "11,400.00",
+     "Agrees"
+    ],
+    [
+     "VAT treated correctly",
+     "The ledger line has no VAT",
+     "1,710.00",
+     "Yes, the invoice shows VAT at 15%, and the expense was posted without it"
+    ],
+    [
+     "Recalculate VAT",
+     "15% of 11,400.00 is 1,710.00",
+     "1,710.00",
+     "Agrees"
+    ],
+    [
+     "Invoice casts",
+     "11,400.00 plus 1,710.00 is 13,110.00",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "Capital in nature",
+     "March rent",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "In name of company",
+     "Synthetic Tools Ltd",
+     "",
+     "Yes, the invoice names the client"
+    ],
+    [
+     "Classification correct",
+     "Rent",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "Goods or services received",
+     "",
+     "Lease",
+     "Yes"
+    ],
+    [
+     "Approved by the client",
+     "",
+     "T. Naidoo",
+     "Yes"
+    ]
+   ]
+  },
+  {
+   "id": "r2",
+   "marks": {
+    "invoice": true,
+    "amount": true,
+    "year": true,
+    "company": false,
+    "received": false,
+    "approved": false,
+    "tax": true
+   },
+   "gap": 0.0,
+   "open": true,
+   "proven": false,
+   "queries": [
+    "The invoice shows no VAT. Find out why.",
+    "kopanong park is also the supplier for Repairs. Check that it sells both.",
+    "The same invoice supports another item.",
+    "The invoice is not made out to the client.",
+    "Nothing shows that the goods or services were received.",
+    "The client did not approve the invoice."
+   ],
+   "difference": 0.0,
+   "result": "query",
+   "tests": [
+    [
+     "In this financial year",
+     "2025-06-08",
+     "2025-06-01",
+     "Yes"
+    ],
+    [
+     "Amount excluding VAT",
+     "11,400.00",
+     "11,400.00",
+     "Agrees"
+    ],
+    [
+     "VAT treated correctly",
+     "The ledger line has no VAT",
+     "0.00",
+     "Not settled, the invoice shows no VAT and the reason is not recorded"
+    ],
+    [
+     "Recalculate VAT",
+     "15% of 11,400.00 is 1,710.00",
+     "0.00",
+     "Differs by 1,710.00"
+    ],
+    [
+     "Invoice casts",
+     "11,400.00 plus 0.00 is 11,400.00",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "Capital in nature",
+     "June rent",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "In name of company",
+     "Synthetic Tools Ltd",
+     "",
+     "No, the invoice names somebody else"
+    ],
+    [
+     "Classification correct",
+     "Rent",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "Goods or services received",
+     "",
+     "",
+     "No, nothing shows it"
+    ],
+    [
+     "Approved by the client",
+     "",
+     "",
+     "No"
+    ]
+   ]
+  },
+  {
+   "id": "r3",
+   "marks": {
+    "invoice": true,
+    "amount": true,
+    "year": false,
+    "company": null,
+    "received": null,
+    "approved": null,
+    "tax": true
+   },
+   "gap": 0.0,
+   "open": true,
+   "proven": false,
+   "queries": [
+    "The invoice is dated 2024-11-20, outside the financial year.",
+    "VAT on the invoice is 500.00, and 15% is 562.50.",
+    "Kopanong Park is also the supplier for Rent. Check that it sells both.",
+    "This may be an asset, not an expense.",
+    "Classification: Should be equipment."
+   ],
+   "difference": 0.0,
+   "result": "query",
+   "tests": [
+    [
+     "In this financial year",
+     "2025-01-10",
+     "2024-11-20",
+     "No, the date is outside the year"
+    ],
+    [
+     "Amount excluding VAT",
+     "3,750.00",
+     "3,750.00",
+     "Agrees"
+    ],
+    [
+     "VAT treated correctly",
+     "The ledger line has no VAT",
+     "500.00",
+     "No, the invoice shows VAT of 500.00 although the answer is supplier not registered"
+    ],
+    [
+     "Recalculate VAT",
+     "15% of 3,750.00 is 562.50",
+     "500.00",
+     "Does not apply, supplier not registered"
+    ],
+    [
+     "Invoice casts",
+     "3,750.00 plus 500.00 is 4,250.00",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "Capital in nature",
+     "Guard repair",
+     "",
+     "Yes, it may be an asset"
+    ],
+    [
+     "In name of company",
+     "Synthetic Tools Ltd",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "Classification correct",
+     "Repairs",
+     "",
+     "Should be equipment"
+    ],
+    [
+     "Goods or services received",
+     "",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "Approved by the client",
+     "",
+     "",
+     "Not tested yet"
+    ]
+   ]
+  },
+  {
+   "id": "r4",
+   "marks": {
+    "invoice": true,
+    "amount": false,
+    "year": true,
+    "company": true,
+    "received": true,
+    "approved": null,
+    "tax": null
+   },
+   "gap": -300.0,
+   "open": false,
+   "proven": false,
+   "queries": [
+    "The invoice is 300.00 less than the ledger."
+   ],
+   "difference": -300.0,
+   "result": "amount",
+   "tests": [
+    [
+     "In this financial year",
+     "2025-04-25",
+     "2025-04-24",
+     "Yes"
+    ],
+    [
+     "Amount excluding VAT",
+     "3,750.00",
+     "3,450.00",
+     "Differs, the invoice is 300.00 less"
+    ],
+    [
+     "VAT treated correctly",
+     "The ledger line has no VAT",
+     "517.50",
+     "Not tested yet"
+    ],
+    [
+     "Recalculate VAT",
+     "15% of 3,450.00 is 517.50",
+     "517.50",
+     "Agrees"
+    ],
+    [
+     "Invoice casts",
+     "3,450.00 plus 517.50 is 3,967.50",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "Capital in nature",
+     "April service",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "In name of company",
+     "Synthetic Tools Ltd",
+     "",
+     "Yes, the invoice names the client"
+    ],
+    [
+     "Classification correct",
+     "Repairs",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "Goods or services received",
+     "",
+     "Job card",
+     "Yes"
+    ],
+    [
+     "Approved by the client",
+     "",
+     "",
+     "Not tested yet"
+    ]
+   ]
+  },
+  {
+   "id": "r5",
+   "marks": {
+    "invoice": null,
+    "amount": null,
+    "year": null,
+    "company": null,
+    "received": true,
+    "approved": null,
+    "tax": null
+   },
+   "gap": null,
+   "open": false,
+   "proven": false,
+   "queries": [
+    "There is no invoice, so something else has to support the entry."
+   ],
+   "difference": -1000.0,
+   "result": "none",
+   "tests": [
+    [
+     "In this financial year",
+     "2025-12-31",
+     "",
+     "Does not apply, there is no invoice"
+    ],
+    [
+     "Amount excluding VAT",
+     "1,000.00",
+     "",
+     "Does not apply, there is no invoice"
+    ],
+    [
+     "VAT treated correctly",
+     "The ledger line has no VAT",
+     "",
+     "Does not apply, there is no invoice"
+    ],
+    [
+     "Recalculate VAT",
+     "",
+     "",
+     "Does not apply, there is no invoice"
+    ],
+    [
+     "Invoice casts",
+     "",
+     "",
+     "Does not apply, there is no invoice"
+    ],
+    [
+     "Capital in nature",
+     "Provision",
+     "",
+     "Does not apply, there is no invoice"
+    ],
+    [
+     "In name of company",
+     "Synthetic Tools Ltd",
+     "",
+     "Does not apply, there is no invoice"
+    ],
+    [
+     "Classification correct",
+     "Repairs",
+     "",
+     "Does not apply, there is no invoice"
+    ],
+    [
+     "Goods or services received",
+     "",
+     "Attorney letter",
+     "Yes"
+    ],
+    [
+     "Approved by the client",
+     "",
+     "",
+     "Not tested yet"
+    ]
+   ]
+  },
+  {
+   "id": "r6",
+   "marks": {
+    "invoice": true,
+    "amount": true,
+    "year": true,
+    "company": true,
+    "received": true,
+    "approved": null,
+    "tax": true
+   },
+   "gap": 0.0,
+   "open": true,
+   "proven": false,
+   "queries": [
+    "The invoice is dated 54 days from the ledger entry."
+   ],
+   "difference": 0.0,
+   "result": "query",
+   "tests": [
+    [
+     "In this financial year",
+     "2025-02-25",
+     "2025-01-02",
+     "Yes"
+    ],
+    [
+     "Amount excluding VAT",
+     "3,750.00",
+     "3,750.00",
+     "Agrees"
+    ],
+    [
+     "VAT treated correctly",
+     "The ledger line has no VAT",
+     "0.00",
+     "Yes, the supplier is not registered for VAT and charged none"
+    ],
+    [
+     "Recalculate VAT",
+     "15% of 3,750.00 is 562.50",
+     "0.00",
+     "Does not apply, supplier not registered"
+    ],
+    [
+     "Invoice casts",
+     "3,750.00 plus 0.00 is 3,750.00",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "Capital in nature",
+     "February service",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "In name of company",
+     "Synthetic Tools Ltd",
+     "",
+     "Yes, the invoice names the client"
+    ],
+    [
+     "Classification correct",
+     "Repairs",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "Goods or services received",
+     "",
+     "Job card",
+     "Yes"
+    ],
+    [
+     "Approved by the client",
+     "",
+     "",
+     "Not tested yet"
+    ]
+   ]
+  },
+  {
+   "id": "r8",
+   "marks": {
+    "invoice": true,
+    "amount": true,
+    "year": false,
+    "company": true,
+    "received": true,
+    "approved": true,
+    "tax": true
+   },
+   "gap": 0.0,
+   "open": false,
+   "proven": false,
+   "queries": [
+    "The expense belongs to last year."
+   ],
+   "difference": 0.0,
+   "result": "period",
+   "tests": [
+    [
+     "In this financial year",
+     "2025-03-27",
+     "2025-03-20",
+     "No, it belongs to last year"
+    ],
+    [
+     "Amount excluding VAT",
+     "28,000.00",
+     "28,000.00",
+     "Agrees"
+    ],
+    [
+     "VAT treated correctly",
+     "The ledger line has no VAT",
+     "4,200.00",
+     "Yes, the invoice shows VAT at 15%, and the expense was posted without it"
+    ],
+    [
+     "Recalculate VAT",
+     "15% of 28,000.00 is 4,200.00",
+     "4,200.00",
+     "Agrees"
+    ],
+    [
+     "Invoice casts",
+     "28,000.00 plus 4,200.00 is 32,200.00",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "Capital in nature",
+     "Last year's audit fee",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "In name of company",
+     "Synthetic Tools Ltd",
+     "",
+     "Yes, the invoice names the client"
+    ],
+    [
+     "Classification correct",
+     "Repairs",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "Goods or services received",
+     "",
+     "Timesheets",
+     "Yes"
+    ],
+    [
+     "Approved by the client",
+     "",
+     "L. Pillay",
+     "Yes"
+    ]
+   ]
+  },
+  {
+   "id": "r9",
+   "marks": {
+    "invoice": true,
+    "amount": true,
+    "year": true,
+    "company": true,
+    "received": true,
+    "approved": true,
+    "tax": true
+   },
+   "gap": 0.0,
+   "open": false,
+   "proven": true,
+   "queries": [],
+   "difference": 0.0,
+   "result": "ok",
+   "tests": [
+    [
+     "In this financial year",
+     "2025-01-31",
+     "2025-01-06",
+     "Yes"
+    ],
+    [
+     "Amount excluding VAT",
+     "3,100.00",
+     "3,100.00 of the 37,200.00 on the invoice",
+     "Agrees"
+    ],
+    [
+     "VAT treated correctly",
+     "The ledger line has no VAT",
+     "5,580.00",
+     "Yes, the invoice shows VAT at 15%, and the expense was posted without it"
+    ],
+    [
+     "Recalculate VAT",
+     "15% of 37,200.00 is 5,580.00",
+     "5,580.00",
+     "Agrees"
+    ],
+    [
+     "Invoice casts",
+     "37,200.00 plus 5,580.00 is 42,780.00",
+     "42,780.00",
+     "Totals agree"
+    ],
+    [
+     "Capital in nature",
+     "January premium",
+     "Premium for the year",
+     "Not tested yet"
+    ],
+    [
+     "In name of company",
+     "Synthetic Tools Ltd",
+     "",
+     "Yes, the invoice names the client"
+    ],
+    [
+     "Classification correct",
+     "Repairs",
+     "Premium for the year",
+     "Not tested yet"
+    ],
+    [
+     "Goods or services received",
+     "",
+     "Policy",
+     "Yes"
+    ],
+    [
+     "Approved by the client",
+     "",
+     "L. Pillay",
+     "Yes"
+    ]
+   ]
+  }
+ ],
+ "company": "Synthetic Tools Ltd"
+}

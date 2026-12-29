@@ -825,6 +825,8 @@ let groupActorName = '';
     return n < 0 ? `<span class="neg">(${digits}<span class="hang">)</span></span>` : digits;
   }
 
+  const hasAmount = (value) => value !== "" && value != null && isFinite(Number(value));
+
   function moneyCell(value) {
     const n = Number(value);
     if (value === "" || value == null || !isFinite(n)) return value == null ? "" : esc(value);
@@ -1678,7 +1680,7 @@ let groupActorName = '';
   function renderMainContent() {
     const main = document.getElementById("mainContent");
     if (!main) return;
-    keepPlace ||= KIT.createKeeper(main, ".wp-detail-body, .table-scroll, .home-timeline, .home-context");
+    keepPlace ||= KIT.createKeeper(main, ".wp-detail-body, .table-scroll, .wp750-threewrap, .home-timeline, .home-context");
     const view = [state.activeEngagementId, activeTab, wpSelectedKey, activeLeadSheet, activeLeadSheetSheet, wizard.step].join("|");
     keepPlace(view, () => {
       onEdit = null;
@@ -1823,7 +1825,7 @@ let groupActorName = '';
   }, true);
 
   // A sealed file opens as it was signed: everything can be read, and nothing can be typed.
-  const READING_CONTROLS = "[data-wp-select], [data-wp-sheet], [data-wp-class], [data-lead], [data-go], [data-closeout-tab], #wpIndexSearch, #wpDetailExport, #btnExportWpXlsx, #btnRollForward, [data-review-action], summary";
+  const READING_CONTROLS = "[data-wp-select], [data-occ-all], [data-wp-sheet], [data-wp-class], [data-lead], [data-go], [data-closeout-tab], #wpIndexSearch, #wpDetailExport, #btnExportWpXlsx, #btnRollForward, [data-review-action], summary";
   function lockForReading(main) {
     main.querySelectorAll("input, select, textarea, button").forEach((el) => {
       if (el.matches(READING_CONTROLS)) return;
@@ -2638,6 +2640,7 @@ let groupActorName = '';
       if (!sec) return "";
       if (sec.code === "700") return el("Kind").value;
       const typed = el("Paper").value.trim();
+      if (typed === paperText(sec, `${sec.code}.40`)) return `${sec.code}.40`; // The other numbering drops the nought.
       const shown = schemeRefForArea(sec.areaId || sec.code);
       return shown && typed.toUpperCase().startsWith(`${shown.toUpperCase()}.`) ? sec.code + typed.slice(shown.length) : typed;
     };
@@ -4968,21 +4971,21 @@ let groupActorName = '';
               <option value="Agreed-upon procedures"></option>
             </datalist>
           </div>
-          <div class="field"><label for="profContinuance">New or returning client</label>
+          <div class="field"><label for="profContinuance">Continuance or acceptance</label>
             <select class="select-input" id="profContinuance" data-profile-field="continuanceOrAcceptance" style="width:100%">
               ${["", "New acceptance", "Continuance"].map((v) => `<option value="${esc(v)}" ${prof.continuanceOrAcceptance === v ? "selected" : ""}>${v || "Select…"}</option>`).join("")}
             </select>
           </div>
-          <div class="field"><label for="profMandate">Why there is an audit</label>
+          <div class="field"><label for="profMandate">Mandate / statutory basis</label>
             <input class="input" id="profMandate" data-profile-field="mandate" value="${esc(prof.mandate || "")}" placeholder="e.g. Companies Act" />
           </div>
-          <div class="field"><label for="profTimetable">Timetable</label>
+          <div class="field"><label for="profTimetable">Timetable / milestones</label>
             <input class="input" id="profTimetable" data-profile-field="timetable" value="${esc(prof.timetable || "")}" placeholder="Fieldwork, review &amp; reporting dates" />
           </div>
-          <div class="field"><label for="profApproval">Evidence of approval</label>
+          <div class="field"><label for="profApproval">Approval evidence</label>
             <input class="input" id="profApproval" data-profile-field="approvalEvidence" value="${esc(prof.approvalEvidence || "")}" placeholder="Signed engagement letter / acceptance minute ref" />
           </div>
-          <div class="field" style="grid-column:1/-1"><label for="profTeam">Team, and who does what</label>
+          <div class="field" style="grid-column:1/-1"><label for="profTeam">Team responsibilities &amp; resourcing</label>
             <textarea class="textarea" id="profTeam" data-profile-field="teamResponsibilities" rows="2" placeholder="Partner, manager, senior, preparers and specialist roles">${esc(prof.teamResponsibilities || "")}</textarea>
           </div>
         </div>
@@ -5093,26 +5096,26 @@ let groupActorName = '';
               badge: `<span class="badge ${/high|significant/i.test(risk.rating) ? "badge-open" : "badge-neutral"}">${esc(risk.rating || "Not rated")}</span>`,
               remove: `<button type="button" class="btn btn-sm" data-del-risk="${idx}">Remove this risk</button>`,
               body: `<div class="inline-form-grid">
-              <div class="field field-wide">${label("description", "What could go wrong, and why")}<textarea class="textarea" rows="2" ${at("description")}>${esc(risk.description || "")}</textarea></div>
+              <div class="field field-wide">${label("description", "Risk: what could go wrong, and why")}<textarea class="textarea" rows="2" ${at("description")}>${esc(risk.description || "")}</textarea></div>
               <div class="field">${label("section", "Working paper")}<select class="select-input" ${at("section")}>
                 ${CAT.SECTIONS.map((x) => `<option value="${x.code}" ${risk.section === x.code ? "selected" : ""}>${esc(schemeRefForArea(x.areaId || x.code))} ${esc(x.name)}</option>`).join("")}</select></div>
               <div class="field">${label("assertion", "Assertion")}<select class="select-input" ${at("assertion")}>
                 ${assertions.map((a) => `<option value="${a.id}" ${risk.assertion === a.id ? "selected" : ""}>${esc(a.label)}</option>`).join("")}</select></div>
-              <div class="field">${label("rating", "How serious")}<select class="select-input" ${at("rating")}>
+              <div class="field">${label("rating", "Rating")}<select class="select-input" ${at("rating")}>
                 ${CAT.RISK_RATINGS.map((r) => `<option ${risk.rating === r ? "selected" : ""}>${r}</option>`).join("")}</select></div>
-              <fieldset class="field field-wide risk-flags"><legend>Is it one of these?</legend>
-                ${flag("fraudOrOverride", "Fraud or management override (ISA 240)")}${flag("estimateUncertainty", "Uncertain estimate (ISA 540)")}${flag("relatedPartyRisk", "Related party (ISA 550)")}</fieldset>
-              <div class="field field-wide">${label("response", "How the audit responds")}<textarea class="textarea" rows="2" ${at("response")}>${esc(risk.response || "")}</textarea></div>
-              <div class="field">${label("controlsReliance", "Rely on the client's controls?")}<select class="select-input" ${at("controlsReliance")}>
-                ${[["Substantive-only", "No, test the figures only"], ["Reliance", "Yes"], ["Mixed", "Partly"]].map(([c, text]) => `<option value="${c}" ${(risk.controlsReliance || "Substantive-only") === c ? "selected" : ""}>${text}</option>`).join("")}</select></div>
-              <div class="field">${label("procedureRef", "Procedure that covers it")}<div class="risk-proc-cell">
+              <fieldset class="field field-wide risk-flags"><legend>Flags</legend>
+                ${flag("fraudOrOverride", "ISA 240 fraud / override")}${flag("estimateUncertainty", "Estimate uncertainty (ISA 540)")}${flag("relatedPartyRisk", "Related party (ISA 550)")}</fieldset>
+              <div class="field field-wide">${label("response", "Response / procedure")}<textarea class="textarea" rows="2" ${at("response")}>${esc(risk.response || "")}</textarea></div>
+              <div class="field">${label("controlsReliance", "Controls reliance")}<select class="select-input" ${at("controlsReliance")}>
+                ${[["Substantive-only", "Substantive-only: test the figures only"], ["Reliance", "Reliance on the control"], ["Mixed", "Mixed"]].map(([c, text]) => `<option value="${c}" ${(risk.controlsReliance || "Substantive-only") === c ? "selected" : ""}>${text}</option>`).join("")}</select></div>
+              <div class="field">${label("procedureRef", "Procedure ref")}<div class="risk-proc-cell">
                   <input class="input" list="riskProcList-${idx}" ${at("procedureRef")} value="${esc(risk.procedureRef || "")}" placeholder="Choose or type a reference" />
                   <datalist id="riskProcList-${idx}">
                     ${listProcs.map(({ sec: pSec, proc }) => `<option value="${esc(proc.ref)}">${esc(pSec.code)} · ${esc(proc.assertionLabel || proc.assertionId || "")}: ${esc(proc.text || "")}</option>`).join("")}
                   </datalist>
                   <button type="button" class="btn btn-sm" data-view-risk-proc="${idx}">Open paper</button></div></div>
-              <div class="field">${label("process", "Business process")}<input class="input" ${at("process")} value="${esc(risk.process || "")}" placeholder="e.g. Sales and receipts" /></div>
-              <div class="field">${label("owner", "Who will do the work")}<input class="input" ${at("owner")} value="${esc(risk.owner || "")}" /></div>
+              <div class="field">${label("process", "Process")}<input class="input" ${at("process")} value="${esc(risk.process || "")}" placeholder="e.g. Sales and receipts" /></div>
+              <div class="field">${label("owner", "Owner")}<input class="input" ${at("owner")} value="${esc(risk.owner || "")}" /></div>
             </div>` });
           }).join("")}` : `<div class="empty-state"><p>No risks yet.</p><p class="card-sub">Start with management override, revenue, related parties and any balance that rests on judgement.</p></div>`}
       </div>
@@ -5140,23 +5143,23 @@ let groupActorName = '';
               attrs: `data-wt-row="${idx}"`,
               remove: `<button type="button" class="btn btn-sm" data-del-wt="${idx}">Remove this walkthrough</button>`,
               body: `<div class="inline-form-grid">
-              <div class="field field-wide">${label("controlObjective", "What the control is meant to do")}<input class="input" ${at("controlObjective")} value="${esc(wt.controlObjective || "")}" placeholder="e.g. No payment leaves without two approvals" /></div>
+              <div class="field field-wide">${label("controlObjective", "Control objective")}<input class="input" ${at("controlObjective")} value="${esc(wt.controlObjective || "")}" placeholder="e.g. No payment leaves without two approvals" /></div>
               <div class="field">${label("section", "Working paper")}<select class="select-input" ${at("section")}>
                 ${CAT.SECTIONS.map((x) => `<option value="${x.code}" ${wt.section === x.code ? "selected" : ""}>${esc(schemeRefForArea(x.areaId || x.code))} ${esc(x.name)}</option>`).join("")}</select></div>
               <div class="field">${label("assertion", "Assertion")}<select class="select-input" ${at("assertion")}>
                 ${assertions.map((a) => `<option value="${a.id}" ${wt.assertion === a.id ? "selected" : ""}>${esc(a.label)}</option>`).join("")}</select></div>
-              ${text("processOwner", "Who runs it at the client")}
-              ${text("transactionRef", "Transaction followed", "e.g. Invoice INV-104")}
-              ${text("system", "System used", "e.g. Sage")}
-              <div class="field">${label("frequency", "How often it runs")}<input class="input" list="wtFreqList" ${at("frequency")} value="${esc(wt.frequency || "")}" placeholder="e.g. Monthly" /></div>
-              <div class="field">${label("designImplemented", "Designed and in place?")}<select class="select-input" ${at("designImplemented")}>
+              ${text("processOwner", "Process owner")}
+              ${text("transactionRef", "Transaction ref", "e.g. Invoice INV-104")}
+              ${text("system", "System", "e.g. Sage")}
+              <div class="field">${label("frequency", "Frequency")}<input class="input" list="wtFreqList" ${at("frequency")} value="${esc(wt.frequency || "")}" placeholder="e.g. Monthly" /></div>
+              <div class="field">${label("designImplemented", "Design &amp; implementation")}<select class="select-input" ${at("designImplemented")}>
                 ${[["Not tested", "Not looked at yet"], ["Effective", "Yes"], ["Failed", "No, it failed"]].map(([v, words]) => `<option value="${v}" ${st.design === v ? "selected" : ""}>${words}</option>`).join("")}</select></div>
-              <div class="field">${label("relianceDecision", "Will the audit rely on it?")}<select class="select-input" ${at("relianceDecision")}>
-                ${[["Substantive-only", "No, test the figures only"], ["Reliance", "Yes"]].map(([v, words]) => `<option value="${v}" ${st.reliance === v ? "selected" : ""}>${words}</option>`).join("")}</select></div>
-              <div class="field">${label("deviations", "Times it did not work")}<input type="number" min="0" class="input" ${at("deviations")} value="${esc(st.deviations)}" /></div>
-              <div class="field field-wide">${label("substantiveRationale", st.substantiveOnly ? "Why testing the figures alone is enough" : "Reasons, and anything that went wrong")}
+              <div class="field">${label("relianceDecision", "Reliance")}<select class="select-input" ${at("relianceDecision")}>
+                ${[["Substantive-only", "Substantive-only: test the figures only"], ["Reliance", "Reliance on the control"]].map(([v, words]) => `<option value="${v}" ${st.reliance === v ? "selected" : ""}>${words}</option>`).join("")}</select></div>
+              <div class="field">${label("deviations", "Deviations")}<input type="number" min="0" class="input" ${at("deviations")} value="${esc(st.deviations)}" /></div>
+              <div class="field field-wide">${label("substantiveRationale", st.substantiveOnly ? "Rationale: why testing the figures alone is enough" : "Rationale / deviations")}
                 <textarea class="textarea" ${at("substantiveRationale")} rows="2">${esc(wt.substantiveRationale || wt.rationale || "")}</textarea></div>
-              <div class="field field-wide">${label("revisedApproach", st.isFailed ? "New approach, now that the control failed (needed)" : "New approach, if the control fails")}
+              <div class="field field-wide">${label("revisedApproach", st.isFailed ? "Revised approach, now that the control failed (needed)" : "Revised approach, if the control fails")}
                 <textarea class="textarea" ${at("revisedApproach")} rows="2">${esc(wt.revisedApproach || "")}</textarea></div>
             </div>` });
           }).join("")}
@@ -5869,16 +5872,13 @@ let groupActorName = '';
   function misstatements(eng) {
     const rows = [];
     const openExcById = new Map();
-    const openExcByAmtSec = new Set();
     const correctedJournalByExcId = new Set();
     const correctedJournalIds = new Set();
     const correctedJournalAmtSec = new Set();
     (eng.exceptions || []).forEach((e) => {
       const st = e.status || "Open";
-      if (!["Adjusted", "Cleared", "Closed", "Resolved"].includes(st)) {
+      if (!["Adjusted", "Cleared", "Closed", "Resolved"].includes(st) || (st !== "Adjusted" && /^(unadjusted|waived)$/i.test(e.disposition || ""))) {
         if (e.id) openExcById.set(String(e.id), e);
-        const amt = Math.round(Math.abs(parseMoney(e.variance) || 0) * 100);
-        if (amt > 0) openExcByAmtSec.add(`${String(e.section || "").toLowerCase()}::${amt}`);
       }
     });
     (eng.journals || []).forEach((j) => {
@@ -5895,8 +5895,7 @@ let groupActorName = '';
       const linkedExcId = String(j.exceptionRef || j.linkedExceptionId || "").trim();
       const excLinkedById = linkedExcId && openExcById.has(linkedExcId);
       const excLinkedByDesc = !excLinkedById && jType === "AUD" && !isCorrected && amount > 0
-        && openExcByAmtSec.has(`${String(j.section || "").toLowerCase()}::${Math.round(amount * 100)}`)
-        && Array.from(openExcById.keys()).some((eid) => String(j.description || j.basis || "").includes(eid));
+        && Array.from(openExcById.keys()).some((eid) => `${j.description || ""} ${j.basis || ""}`.split(/[^A-Za-z0-9-]+/).includes(eid));
       const isDuplicateOfException = !isRcl && !isCorrected && Boolean(excLinkedById || excLinkedByDesc);
       const bucket = isRcl ? "reclassification" : isDuplicateOfException ? "linked_duplicate"
         : isCorrected ? "corrected" : isProjected ? "projected" : "uncorrected";
@@ -5926,8 +5925,9 @@ let groupActorName = '';
     (eng.exceptions || []).forEach((e) => {
       const status = e.status || "Open";
       const dispLower = String(e.disposition || "").toLowerCase();
-      const isAdjusted = status === "Adjusted" || (["Closed", "Resolved"].includes(status) && /adjust|post|journal|correct/i.test(dispLower));
-      const isClearedNoMisstatement = !isAdjusted && ["Cleared", "Closed", "Resolved"].includes(status);
+      const notCorrected = status !== "Adjusted" && /^(unadjusted|waived)$/.test(dispLower);
+      const isAdjusted = status === "Adjusted" || (!notCorrected && ["Closed", "Resolved"].includes(status) && /adjust|post|journal|correct/i.test(dispLower));
+      const isClearedNoMisstatement = !isAdjusted && !notCorrected && ["Cleared", "Closed", "Resolved"].includes(status);
       const isCorrected = isAdjusted;
       const isProjected = !isCorrected && !isClearedNoMisstatement && (
         e.projected === true
@@ -6066,7 +6066,7 @@ let groupActorName = '';
         <div>${esc(mis.conclusion)}</div>
       </div>
       ${includeTable ? (mis.rows.length ? `<div class="table-scroll"><table class="review-table"><thead><tr>
-          <th>Ref</th><th>Source</th><th>Assertion</th><th>Detail</th><th class="num">Amount (${esc(currencySymbolFor(eng))})</th><th>Kind</th><th>Status</th><th>Proof</th></tr></thead><tbody>
+          <th>Ref</th><th>Source</th><th>Assertion</th><th>Detail</th><th class="num">Amount (${esc(currencySymbolFor(eng))})</th><th>Bucket</th><th>Status</th><th>Posting / Evidence Ref</th></tr></thead><tbody>
         ${mis.rows.map((r) => `<tr>
           <td class="ctx-mono">${esc(r.ref)}</td>
           <td>${esc(r.source)}</td>
@@ -6108,26 +6108,26 @@ let groupActorName = '';
           <span id="afsTieOutBadge" class="badge ${tieOutState.cls}">${esc(tieOutVariance === null && tieOutState.cls === "badge-neutral" && (c.afsTieOut.comparativesAgreed || c.afsTieOut.cashFlowAgreed) ? "Agreements recorded" : tieOutState.text)}</span>
         </div>
         <div class="inline-form-grid">
-          <div class="field"><label for="afsAdjustedTbTotal">Trial balance after journals (${esc(currencySymbolFor(eng))})</label>
+          <div class="field"><label for="afsAdjustedTbTotal">Adjusted TB Total (${esc(currencySymbolFor(eng))})</label>
             <input class="input" inputmode="decimal" id="afsAdjustedTbTotal" value="${esc(c.afsTieOut.adjustedTbTotal ?? "")}" placeholder="e.g. 1250000" /></div>
-          <div class="field"><label for="afsStatementTotal">Financial statements (${esc(currencySymbolFor(eng))})</label>
+          <div class="field"><label for="afsStatementTotal">AFS Statement Total (${esc(currencySymbolFor(eng))})</label>
             <input class="input" inputmode="decimal" id="afsStatementTotal" value="${esc(c.afsTieOut.statementTotal ?? "")}" placeholder="e.g. 1250000" /></div>
-          <div class="field"><label for="afsNotesTotal">Notes (${esc(currencySymbolFor(eng))})</label>
+          <div class="field"><label for="afsNotesTotal">Notes Total (${esc(currencySymbolFor(eng))})</label>
             <input class="input" inputmode="decimal" id="afsNotesTotal" value="${esc(c.afsTieOut.notesTotal ?? "")}" placeholder="e.g. 1250000" /></div>
-          <div class="field"><label for="afsTieOutVariance">Difference</label>
+          <div class="field"><label for="afsTieOutVariance">Computed Variance (Adj TB − Statement)</label>
             <input class="input ctx-mono" id="afsTieOutVariance" value="${esc(tieOutVariance === null ? "" : formatMoney(tieOutVariance))}" readonly /></div>
           <div class="field" style="grid-column:1/-1"><label for="afsTbSections">Papers in this total, if not the whole trial balance</label>
             <input class="input" id="afsTbSections" value="${esc((c.afsTieOut.tbSections || []).join(", "))}" placeholder="e.g. 305, 420, 430 for total assets" />
             <p class="field-hint">${eng.adjustedTb
               ? `The app checks the first amount. Total debits after journals are ${esc(formatMoney(eng.adjustedTb.totalDebits, eng))}.`
               : "Import the trial balance to check this total against it."}</p></div>
-          <div class="field" style="grid-column:1/-1"><label for="afsSourceRef">Where the comparison is</label>
+          <div class="field" style="grid-column:1/-1"><label for="afsSourceRef">Tie-out source ref</label>
             <input class="input ctx-mono" id="afsSourceRef" value="${esc(c.afsTieOut.sourceRef || "")}" placeholder="e.g. AFS comparison.xlsx" /></div>
         </div>
         <div style="margin-top:10px">
-          <label class="toggle-row"><span>Last year's figures agree to the signed statements</span>
+          <label class="toggle-row"><span>Prior-year comparatives agreed to signed prior-year AFS</span>
             <input type="checkbox" id="afsComparativesAgreed" ${c.afsTieOut.comparativesAgreed ? "checked" : ""} /></label>
-          <label class="toggle-row"><span>The cash flow statement agrees to the balances and movements</span>
+          <label class="toggle-row"><span>Statement of cash flows agreed to face AFS &amp; movement schedules</span>
             <input type="checkbox" id="afsCashFlowAgreed" ${c.afsTieOut.cashFlowAgreed ? "checked" : ""} /></label>
         </div>
       </div>
@@ -6138,13 +6138,13 @@ let groupActorName = '';
           <button type="button" class="btn btn-sm" id="btnAddEstimate">+ Add estimate</button>
         </div>
         <div class="inline-form-grid">
-          <div class="field" style="grid-column:1/-1"><label for="faSummary">Do the statements make sense, given what the audit found?</label>
+          <div class="field" style="grid-column:1/-1"><label for="faSummary">Final analytical review summary: do the statements make sense, given what the audit found?</label>
             <textarea class="textarea" id="faSummary" rows="2" placeholder="What was compared, and what it showed">${esc(c.finalAnalytics.summary || "")}</textarea></div>
-          <div class="field"><label for="faVariances">Unexpected movements looked into</label>
+          <div class="field"><label for="faVariances">Unusual / unexpected variances investigated</label>
             <input class="input" id="faVariances" value="${esc(c.finalAnalytics.unusualVariances || "")}" placeholder="e.g. GP% movement explained by product mix shift (WP 60.20)" /></div>
-          <div class="field"><label for="faEvidenceRef">Evidence</label>
+          <div class="field"><label for="faEvidenceRef">Final analytics working paper / evidence ref</label>
             <input class="input ctx-mono" id="faEvidenceRef" value="${esc(c.finalAnalytics.evidenceRef || "")}" placeholder="e.g. Final review.xlsx" /></div>
-          <div class="field"><label for="faConclusion">Conclusion</label>
+          <div class="field"><label for="faConclusion">Final analytics conclusion</label>
             <select class="select-input" id="faConclusion" style="width:100%">
               ${(() => {
                 const baseOpts = ["Not yet performed", "Consistent with audit evidence", "All material movements explained", "Requires follow-up"];
@@ -6164,12 +6164,12 @@ let groupActorName = '';
               remove: `<button type="button" class="btn btn-sm" data-del-est="${idx}">Remove this estimate</button>`,
               body: `<div class="inline-form-grid">
                 ${box("item", "Estimate", 'placeholder="e.g. Expected credit losses"')}
-                ${box("managementAmount", `Management's amount (${esc(currencySymbolFor(eng))})`, 'inputmode="decimal"')}
-                ${box("auditExpectation", `Our expectation (${esc(currencySymbolFor(eng))})`, 'inputmode="decimal"')}
-                <div class="field field-wide"><label for="est-${idx}-method">How management worked it out, and the assumptions</label><textarea class="textarea" rows="2" ${at("method")}>${esc(est.method || "")}</textarea></div>
+                ${box("managementAmount", `Management Amount (${esc(currencySymbolFor(eng))})`, 'inputmode="decimal"')}
+                ${box("auditExpectation", `Auditor Expectation (${esc(currencySymbolFor(eng))})`, 'inputmode="decimal"')}
+                <div class="field field-wide"><label for="est-${idx}-method">Method / Assumptions</label><textarea class="textarea" rows="2" ${at("method")}>${esc(est.method || "")}</textarea></div>
                 <div class="field"><label for="est-${idx}-conclusion">Conclusion</label><select class="select-input" ${at("conclusion")}>
                   ${["Undecided", "Reasonable", "Conservative", "Aggressive", "Bias indicator"].map((v) => `<option ${est.conclusion === v ? "selected" : ""}>${v}</option>`).join("")}</select></div>
-                ${box("evidenceRef", "Evidence")}
+                ${box("evidenceRef", "Evidence Ref")}
               </div>` });
           }).join("")}` : `<div class="empty-state" style="margin-top:8px"><p>No estimates yet.</p></div>`}
       </div>
@@ -6186,12 +6186,12 @@ let groupActorName = '';
               badge: `<span class="badge ${undecided ? "badge-draft" : "badge-neutral"}">${esc(ev.adjusting || "Undecided")}</span>`,
               remove: `<button type="button" class="btn btn-sm" data-del-ev="${idx}">Remove this event</button>`,
               body: `<div class="inline-form-grid">
-                <div class="field field-wide"><label for="ev-${idx}-event">What happened</label><textarea class="textarea" rows="2" ${at("event")}>${esc(ev.event || "")}</textarea></div>
+                <div class="field field-wide"><label for="ev-${idx}-event">Event</label><textarea class="textarea" rows="2" ${at("event")}>${esc(ev.event || "")}</textarea></div>
                 <div class="field"><label for="ev-${idx}-date">Date</label><input class="input" type="date" ${at("date")} value="${esc(ev.date || "")}" /></div>
-                <div class="field"><label for="ev-${idx}-adjusting">Does it change the statements?</label><select class="select-input" ${at("adjusting")}>
+                <div class="field"><label for="ev-${idx}-adjusting">Type: does it change the statements?</label><select class="select-input" ${at("adjusting")}>
                   ${[["Undecided", "Not decided yet"], ["Adjusting", "Yes, adjust the figures"], ["Non-adjusting", "No, but consider disclosure"], ["Not relevant", "Not relevant"]].map(([v, words]) => `<option value="${v}" ${ev.adjusting === v ? "selected" : ""}>${words}</option>`).join("")}</select></div>
                 <div class="field"><label for="ev-${idx}-evidence">Evidence</label><input class="input" ${at("evidence")} value="${esc(ev.evidence || "")}" placeholder="Minutes, bank statement, invoice" /></div>
-                <div class="field field-wide"><label for="ev-${idx}-conclusion">Treatment and disclosure</label><textarea class="textarea" rows="2" ${at("conclusion")}>${esc(ev.conclusion || "")}</textarea></div>
+                <div class="field field-wide"><label for="ev-${idx}-conclusion">Conclusion: treatment and disclosure</label><textarea class="textarea" rows="2" ${at("conclusion")}>${esc(ev.conclusion || "")}</textarea></div>
               </div>` });
           }).join("")}` : `<div class="empty-state"><p>No later events recorded.</p><p class="card-sub">Look at minutes, bank statements and management accounts up to the report date.</p></div>`}
       </div>
@@ -6267,14 +6267,14 @@ let groupActorName = '';
             <div class="field"><label for="repOpinionBasis">Basis for opinion</label>
               <textarea class="textarea" id="repOpinionBasis" rows="3" placeholder="Basis for the audit opinion (materiality, uncorrected misstatements, scope, going concern)">${esc(c.reporting.opinionBasis || "")}</textarea></div>
             <div class="grid-2">
-              <div class="field"><label for="repOpinionBy">Decided by</label>
+              <div class="field"><label for="repOpinionBy">Opinion decided by</label>
                 <input class="input" id="repOpinionBy" value="${esc(c.reporting.opinionBy || "")}" placeholder="Engagement partner" /></div>
-              <div class="field"><label for="repOpinionDate">Date decided</label>
+              <div class="field"><label for="repOpinionDate">Opinion date</label>
                 <input class="input" type="date" id="repOpinionDate" value="${esc(c.reporting.opinionDate || "")}" /></div>
             </div>
             <div class="field"><label for="repKam">Key audit matters / emphasis</label>
               <textarea class="textarea" id="repKam" rows="4" placeholder="Only where required by the framework and engagement">${esc(c.reporting.kam || "")}</textarea></div>
-            <div class="field"><label for="repAfsDate">Date the statements were approved</label><input class="input" type="date" id="repAfsDate" value="${esc(c.reporting.afsDate || "")}" /></div>
+            <div class="field"><label for="repAfsDate">AFS approved date</label><input class="input" type="date" id="repAfsDate" value="${esc(c.reporting.afsDate || "")}" /></div>
           </div>
           <div>
             ${CAT.AFS_CHECKLIST.map((item, i) => `<label class="toggle-row"><span>${esc(item)}</span>
@@ -7056,7 +7056,12 @@ let groupActorName = '';
     return `${n.toFixed(1)}%`;
   }
 
+  // The expenses paper says every check in words, so nobody needs a key to read it.
+  const TICK_WORDS = { TB: "Agrees to the trial balance", PYTB: "Agrees to last year's trial balance", AFS: "Agrees to the financial statements", PYAFS: "Agrees to last year's financial statements" };
+  const inWords = () => activeLeadSheet === "750";
+
   function wpTick(letters, ref, colour) {
+    if (inWords()) return `<span class="wp750-said">${esc(TICK_WORDS[letters] || letters)}</span>`;
     return `<span class="wp750-tick"><b>B</b><sup>${esc(letters)}</sup>${ref ? `<span class="wp750-tick-ref"${colour ? ` style="color:${colour}"` : ""}>${esc(ref)}</span>` : ""}</span>`;
   }
 
@@ -7074,7 +7079,8 @@ let groupActorName = '';
     if (!String(doc.invoiceNumber || "").trim()) return false;
     if (!String(doc.supplier || "").trim()) return false;
     if (!(wpNum(doc.excl) > 0)) return false;
-    return vouchingCfg().verifiedTax.includes(String((row.work || {}).vatCorrect || "").trim());
+    const vat = String((row.work || {}).vatCorrect || "").trim();
+    return vouchingCfg().verifiedTax.includes(vat) || /^(exempt|zero-rated|supplier not registered)$/i.test(vat);
   }
 
   function wpAccountList(block, codes) {
@@ -7089,6 +7095,11 @@ let groupActorName = '';
     });
   }
 
+  // The part of an invoice that belongs to the entry, when one invoice covers several.
+  function docShare(doc) {
+    return wpNum(doc && doc.portion !== "" && doc.portion != null ? doc.portion : (doc || {}).excl);
+  }
+
   function wpClassTotals(block, cls) {
     const accounts = cls.accountCodes ? wpAccountList(block, cls.accountCodes) : [];
     const cy = accounts.reduce((s, a) => s + wpNum(a.cy), 0);
@@ -7100,7 +7111,7 @@ let groupActorName = '';
     rows.forEach((row) => {
       ledger += wpNum(row.excl);
       if (wpRowVerified(row)) {
-        verified += wpNum((row.doc || {}).excl);
+        verified += docShare(row.doc);
         documents += 1;
       }
     });
@@ -7126,7 +7137,7 @@ let groupActorName = '';
       (cls.rows || []).forEach((row) => {
         lines += 1;
         if (wpRowVerified(row)) {
-          verified += wpNum((row.doc || {}).excl);
+          verified += docShare(row.doc);
           documents += 1;
         }
       });
@@ -7378,7 +7389,7 @@ let groupActorName = '';
         disclosure: renderWpDisclosure,
         analytical: renderWpAnalytical,
         schedules: renderWpOccurrence,
-        occurrence: renderWpOccurrence,
+        occurrence: (def.workingPapers || []).some((sheet) => sheet.key === "schedules") ? renderWpOccurrenceTest : renderWpOccurrence,
         intercompany: renderWpIntercompany,
         completeness: renderWpCompleteness,
         cutoff: renderWpCutoff,
@@ -7482,9 +7493,9 @@ let groupActorName = '';
         </table>
         <div class="wp750-mat">
           <span class="wp750-mat-label">Materiality</span>
-          <span>OM ${esc(currencySymbolFor(eng))} ${wpMoney(mat.om)}</span>
-          <span>PM ${esc(currencySymbolFor(eng))} ${wpMoney(mat.pm)}</span>
-          <span>CT ${esc(currencySymbolFor(eng))} ${wpMoney(mat.ct)}</span>
+          <span>${inWords() ? "Overall materiality" : "OM"} ${esc(currencySymbolFor(eng))} ${wpMoney(mat.om)}</span>
+          <span>${inWords() ? "Performance materiality" : "PM"} ${esc(currencySymbolFor(eng))} ${wpMoney(mat.pm)}</span>
+          <span>${inWords() ? "Clearly trivial" : "CT"} ${esc(currencySymbolFor(eng))} ${wpMoney(mat.ct)}</span>
           <span class="${mat.confirmed ? "wp750-mat-confirmed badge badge-verified" : "wp750-mat-unconfirmed"}">${mat.confirmed ? "Confirmed" : "Proposed &middot; awaiting Partner confirmation"}</span>
         </div>
       </div>`;
@@ -7637,8 +7648,8 @@ let groupActorName = '';
           </tbody>
           <tfoot>
             <tr class="wp750-total"><td colspan="${oneBranch ? 2 : 3}">${(block.accounts || []).length} accounts per the trial balance</td><td class="num">${wpMoney(totals.accountsCy)}</td><td class="num">${wpMoney(pyTotal)}</td><td class="num"></td><td class="num">${wpTick("TB", leadLabel)}</td></tr>
-            <tr><td colspan="${oneBranch ? 2 : 3}">Rounding to the figure carried to the statements</td><td class="num">${wpMoney(totals.rounding)}</td><td class="num"></td><td class="num"></td><td class="num">&reg;</td></tr>
-            ${displayAdj ? `<tr><td colspan="${oneBranch ? 2 : 3}">Display adjustment (separate from branch/class totals)</td><td class="num">${wpMoney(displayAdj)}</td><td class="num"></td><td class="num"></td><td class="num">&reg;</td></tr>` : ""}
+            <tr><td colspan="${oneBranch ? 2 : 3}">Rounding to the figure carried to the statements</td><td class="num">${wpMoney(totals.rounding)}</td><td class="num"></td><td class="num"></td><td class="num">${inWords() ? `<span class="wp750-said">Recalculated</span>` : "&reg;"}</td></tr>
+            ${displayAdj ? `<tr><td colspan="${oneBranch ? 2 : 3}">Display adjustment (separate from branch/class totals)</td><td class="num">${wpMoney(displayAdj)}</td><td class="num"></td><td class="num"></td><td class="num">${inWords() ? `<span class="wp750-said">Recalculated</span>` : "&reg;"}</td></tr>` : ""}
             <tr class="wp750-total"><td colspan="${oneBranch ? 2 : 3}">${esc(block.totalLabel || leadName || "Lead sheet")} per the annual financial statements</td><td class="num">${wpMoney(totals.total)}</td><td class="num">${wpMoney(afsPy)}</td><td class="num">${wpMoney(wpNum(totals.total) - wpNum(afsPy))}</td><td class="num">${wpTick("AFS", leadLabel)}</td></tr>
           </tfoot>`;
     container.innerHTML = `
@@ -7956,7 +7967,7 @@ let groupActorName = '';
             ${classes
               .map((cls, i) => {
                 const t = wpClassTotals(block, cls);
-                return `<tr><td class="wp750-mono">${i + 1}</td><td>${esc(cls.class)}</td><td class="num">${wpMoney(t.cy)}</td><td class="num">${wpMoney(t.py)}</td><td class="num">${wpMoney(t.cy - t.py)}</td><td class="num">${total ? ((t.cy / total) * 100).toFixed(1) : "0.0"}%</td><td><input class="wp750-input" data-wp-class-disclosure="${esc(cls.ref)}" value="${esc(cls.disclosure || "")}" placeholder="AFS note / disclosure" aria-label="Disclosure ${esc(cls.class)}" /></td></tr>`;
+                return `<tr><td class="wp750-mono">${i + 1}</td><td>${esc(cls.class)}</td><td class="num">${wpMoney(t.cy)}</td><td class="num">${wpMoney(t.py)}</td><td class="num">${wpMoney(t.cy - t.py)}</td><td class="num">${total ? ((t.cy / total) * 100).toFixed(1) : "0.0"}%</td><td><textarea class="wp750-input wp-grow" rows="1" data-wp-class-disclosure="${esc(cls.ref)}" placeholder="AFS note / disclosure" aria-label="Disclosure ${esc(cls.class)}">${esc(cls.disclosure || "")}</textarea></td></tr>`;
               })
               .join("")}
           </tbody>
@@ -8309,13 +8320,13 @@ let groupActorName = '';
       <div class="card wp750-card">
         <h2 class="card-title">Current against prior year by account${block.branchAnalytical ? " and branch" : ""}</h2>
         <div class="table-scroll"><table class="wp750-table">
-          <thead><tr><th>Account</th><th>Account name</th>${oneBranch ? "" : "<th>Branch</th>"}<th class="num">${esc(yearLabel(eng))}</th><th class="num">${esc(yearLabel(eng, -1))}</th><th class="num">Movement</th><th class="num">Movement %</th><th>Above PM?</th><th>Commentary</th></tr></thead>
+          <thead><tr><th>Account</th><th>Account name</th>${oneBranch ? "" : "<th>Branch</th>"}<th class="num">${esc(yearLabel(eng))}</th><th class="num">${esc(yearLabel(eng, -1))}</th><th class="num">Movement ${esc(currencySymbolFor(eng))}</th><th class="num">Movement %</th><th>Above PM?</th><th>Commentary</th></tr></thead>
           <tbody>
             ${(block.accounts || [])
               .map((a) => {
                 const move = wpNum(a.cy) - wpNum(a.py);
                 const abovePm = pmKnown && Math.abs(move) > pm;
-                return `<tr${abovePm ? ' class="wp750-attention"' : ""}><td class="wp750-mono">${esc(a.code)}</td><td>${esc(a.name)}</td>${oneBranch ? "" : `<td>${esc(a.branch || "")}</td>`}<td class="num">${wpMoney(a.cy)}</td><td class="num">${wpMoney(a.py)}</td><td class="num">${wpMoney(move)}</td><td class="num">${wpNum(a.py) ? ((move / Math.abs(wpNum(a.py))) * 100).toFixed(1) + "%" : "n/a"}</td><td>${abovePm ? "Yes" : "No"}</td><td><input class="wp750-input" data-wp-commentary="${esc(a.code)}" value="${esc(commentary[a.code] || "")}" placeholder="commentary" aria-label="Commentary ${esc(a.code)}" /></td></tr>`;
+                return `<tr${abovePm ? ' class="wp750-attention"' : ""}><td class="wp750-mono">${esc(a.code)}</td><td>${esc(a.name)}</td>${oneBranch ? "" : `<td>${esc(a.branch || "")}</td>`}<td class="num">${wpMoney(a.cy)}</td><td class="num">${wpMoney(a.py)}</td><td class="num">${wpMoney(move)}</td><td class="num">${wpNum(a.py) ? ((move / Math.abs(wpNum(a.py))) * 100).toFixed(1) + "%" : "n/a"}</td><td>${abovePm ? "Yes" : "No"}</td><td><textarea class="wp750-input wp-grow" rows="1" data-wp-commentary="${esc(a.code)}" placeholder="commentary" aria-label="Commentary ${esc(a.code)}">${esc(commentary[a.code] || "")}</textarea></td></tr>`;
               })
               .join("")}
           </tbody>
@@ -8350,6 +8361,149 @@ let groupActorName = '';
         </table></div>
       </div>
       ${cls ? wpScheduleHtml(eng, block, def, cls) : ""}`;
+  }
+
+  // Occurrence testing on one sheet: the population, how the items were chosen, and each one in the three tables of a
+  // class schedule with every test under its full name. Below it, what was compared for each item, in words.
+  let openOccurrenceItems = false;
+
+  const SAMPLE_METHODS = {
+    systematic_count: "every nth ledger entry", key_plus_residual: "every large entry, then every nth of the rest",
+    monetary_unit: "by value, so larger entries are more likely", random_seed: "at random, from a recorded starting number", full_population: "every entry",
+  };
+
+  function wpOccurrenceSelection(eng, code) {
+    return (eng.sampleDesigns || []).filter((design) => design && String(design.section || "").trim() === code).map((design) => {
+      const method = SAMPLE_METHODS[design.approvedMethod] || String(design.approvedMethod || "").replace(/_/g, " ");
+      const parts = [`${design.effectiveSize} of ${Number(design.populationCount).toLocaleString("en-US")} entries worth ${formatMoney2(design.eligibleTotal, eng)}, chosen ${method}`];
+      if (design.interval && design.approvedMethod !== "monetary_unit") parts.push(`starting at entry ${design.start} and then every ${design.interval}`);
+      if (design.seed) parts.push(`starting number ${design.seed}`);
+      if (design.keyItemThreshold) parts.push(`every entry of ${formatMoney2(design.keyItemThreshold, eng)} or more is tested (${design.keyItemCount ? `there ${design.keyItemCount === 1 ? "is" : "are"} ${design.keyItemCount}` : "there is none"})`);
+      if (design.excludedCount) parts.push(`${design.excludedCount} left out: ${design.exclusions || "no reason recorded"}`);
+      if (design.replacementReason) parts.push(`replaced an earlier choice: ${design.replacementReason}`);
+      return `${parts.join(", ")}.`;
+    });
+  }
+
+  function occurrenceItemsFor(eng, block) {
+    const cfg = vouchingCfg();
+    return wpTemplatesLib().occurrenceItems(block, { taxRate: taxRateFor(eng) / 100, verifiedTax: cfg.verifiedTax, yearEnd: eng.yearEnd || block.yearEnd });
+  }
+
+  function renderWpOccurrenceTest(container, eng, block, def) {
+    const items = occurrenceItemsFor(eng, block);
+    const classes = block.classes || [];
+    const total = wpNum(block.totalCy);
+    const chosen = wpRound2(items.reduce((sum, item) => sum + wpNum(item.row.excl), 0));
+    const outcomes = wpTemplatesLib().OCCURRENCE_RESULTS.map(([key, words]) => [key, words, items.filter((item) => item.result === key)]).filter(([, , found]) => found.length);
+    const ids = new Set(items.flatMap((item) => [item.row.sampleId, item.row.id]).filter(Boolean));
+    const exceptions = (eng.exceptions || []).filter((ex) => ex && (ids.has(ex.sampleId) || ids.has(ex.sourceRef) || items.some((item) => item.exception === ex.id)));
+    const designs = (eng.sampleDesigns || []).filter((design) => design && String(design.section || "").trim() === activeLeadSheet);
+    const sampledFrom = wpRound2(designs.reduce((sum, design) => sum + wpNum(design.eligibleTotal), 0));
+    const sampledEntries = designs.reduce((sum, design) => sum + wpNum(design.populationCount) - wpNum(design.excludedCount), 0);
+    const share = (part) => (total ? `${((part / total) * 100).toFixed(1)}%` : "");
+    const entries = classes.reduce((sum, cls) => sum + wpClassGlLines(eng, cls).length, 0);
+    const tax = /vat/i.test(taxLabelFor(eng)) ? "VAT" : taxLabelFor(eng);
+    const testsOf = (item) => wpTemplatesLib().occurrenceTests(item, { taxRate: taxRateFor(eng) / 100, taxLabel: tax, company: eng.clientName });
+    const resultWords = new Map(wpTemplatesLib().OCCURRENCE_RESULTS);
+    const numbered = classes.flatMap((cls) => items.filter((item) => item.cls === cls)).map((item, at) => ({ ...item, number: at + 1 }));
+    const columns = 28;
+    const body = classes.map((cls) => {
+      const own = numbered.filter((item) => item.cls === cls);
+      if (!own.length) return "";
+      const balance = wpClassTotals(block, cls);
+      const tested = own.reduce((sum, item) => sum + wpNum(item.row.excl), 0);
+      return `<tr class="occ-class"><th scope="colgroup" colspan="${columns}"><span>${esc(cls.class)}: ${own.length} of ${wpClassGlLines(eng, cls).length} entries, ${wpMoney(tested)} of ${wpMoney(balance.cy)}${balance.cy ? ` (${((tested / balance.cy) * 100).toFixed(1)}%)` : ""}</span></th></tr>
+        ${own.map((item) => {
+          const { row, doc, work, number } = item;
+          const id = esc(row.id);
+          const said = Object.fromEntries(testsOf(item).map((test) => [test.test, test.result]));
+          const waiting = item.result === "none" ? "Does not apply" : "Not tested";
+          const cell = (kind, key, value, label, extra = "") => `<td class="${/\bnum\b/.test(extra) ? "num" : ""} ${key === "date" || key === "vatCorrect" ? "wp750-sep" : ""}"><input class="wp750-input ${/\bnum\b/.test(extra) ? "num" : ""}" data-wp-${kind}="${key}" data-wp-row="${id}" value="${esc(value ?? "")}" aria-label="${esc(label)}, item ${number}" ${extra.replace(/\bnum\b/, 'inputmode="decimal"')} /></td>`;
+          const prose = (kind, key, value, label, hint) => `<td><textarea class="wp750-input wp-grow" rows="1" data-wp-${kind}="${key}" data-wp-row="${id}" placeholder="${esc(hint)}" aria-label="${esc(label)}, item ${number}">${esc(value || "")}</textarea></td>`;
+          const asks = item.queries.length > 0;
+          return `<tr class="occ-item" data-occ-row="${id}">
+            <th scope="row" class="occ-first"><strong>${number}</strong> <span class="occ-ref">${esc(row.glRef)}</span></th>
+            <td>${esc(row.date)}</td><td>${esc(row.description)}</td><td>${esc(row.allocation)}</td><td class="num">${wpMoney(row.excl)}</td><td class="num">${wpMoney(row.vat)}</td><td class="num">${wpMoney(row.incl)}</td>
+            ${cell("doc", "date", doc.date, "Invoice date, as year-month-day", `placeholder="${item.result === "none" ? "No invoice" : "2025-03-01"}"`)}
+            ${prose("doc", "invoiceNumber", doc.invoiceNumber, "Invoice number", item.result === "none" ? "No invoice" : "not held")}
+            ${prose("doc", "supplier", doc.supplier, "Supplier", item.result === "none" ? "No invoice" : "not held")}
+            ${prose("doc", "description", doc.description, "What the invoice is for", item.result === "none" ? "No invoice" : "not held")}
+            ${cell("doc", "excl", doc.excl, `Invoice amount excluding ${tax}`, "num")}${cell("doc", "vat", doc.vat, `${tax} on the invoice`, "num")}${cell("doc", "incl", doc.incl, `Invoice amount including ${tax}`, "num")}${cell("doc", "portion", doc.portion, `The part of the invoice for this entry, excluding ${tax}`, `num placeholder="${doc.excl === "" || doc.excl == null ? "" : "All of it"}"`)}
+            <td class="num ${item.difference ? "wp750-differs" : ""}">${item.difference === null ? "" : wpMoney(item.difference)}</td>
+            ${cell("work", "vatCorrect", work.vatCorrect, `${tax} treated correctly`, `list="occVat" placeholder="${waiting}"`)}
+            <td>${esc(said[`Recalculate ${tax}`])}${/^(Agrees|Differs)/.test(said[`Recalculate ${tax}`] || "") ? `<small>${esc(testsOf(item)[3].file)}</small>` : ""}</td>
+            ${cell("work", "casts", work.casts, "Invoice casts", `list="wp-cast-list" placeholder="${waiting}"`)}
+            ${cell("work", "capital", work.capital, "Capital in nature", `list="wp-yesno-list" placeholder="${waiting}"`)}
+            ${cell("work", "companyName", work.companyName, "In name of company", `list="wp-yesno-list" placeholder="${waiting}"`)}
+            ${cell("work", "classification", work.classification, "Classification correct", `list="wp-class-list" placeholder="${waiting}"`)}
+            <td class="wp750-sep"><input class="wp750-input" data-wp-work="period" data-wp-row="${id}" value="${esc(work.period || "")}" list="occPeriod" placeholder="${esc(said["In this financial year"])}" aria-label="The year it belongs to, item ${number}" /></td>
+            ${prose("work", "received", work.received, "Goods or services received", "What shows it")}
+            ${prose("work", "approvedBy", work.approvedBy, "Approved by the client", "Who approved it")}
+            ${cell("doc", "evidenceRef", doc.evidenceRef, "Evidence", `list="occEvidence" placeholder="Choose a document"`)}
+            <td class="${item.open ? "occ-query" : ""}"><strong>${esc(resultWords.get(item.result))}</strong>${item.exception ? `<small>${esc(item.exception)}</small>` : ""}</td>
+            ${asks ? "<td>See the line below</td>" : prose("work", "answer", work.answer, "Notes", "Anything to add")}</tr>
+            ${asks ? `<tr class="occ-note" data-occ-ask="${id}"><td colspan="${columns}"><div class="occ-ask">
+              <p class="${item.open ? "occ-query" : ""}"><strong>To ask:</strong> ${esc(item.queries.join(" "))}</p>
+              <label class="field"><span>What the client said, and what you did about it</span><textarea class="textarea wp-grow" rows="1" data-wp-work="answer" data-wp-row="${id}">${esc(work.answer || "")}</textarea></label>
+              ${row.sampleId ? `<div class="occ-exception"><label class="field"><span>Exception, if it is an error</span><select class="select-input" data-occ-exception="${id}"><option value="">None</option>${(eng.exceptions || []).map((ex) => `<option value="${esc(ex.id)}" ${item.exception === ex.id ? "selected" : ""}>${esc(ex.id)} ${esc(String(ex.actual || "").slice(0, 60))}</option>`).join("")}</select></label><button type="button" class="btn btn-sm" data-sample-exception>Add an exception</button></div>` : ""}
+            </div></td></tr>` : ""}`;
+        }).join("")}`;
+    }).join("");
+    const itemBlocks = numbered.map((item) => `<details class="occ-tests" ${openOccurrenceItems ? "open" : ""}><summary><strong>${item.number}. ${esc(item.row.glRef || item.row.description)}</strong>, ${wpMoney(item.row.excl)}. ${esc(resultWords.get(item.result))}${item.exception ? ` (${esc(item.exception)})` : ""}</summary>
+      <table class="file-table"><thead><tr><th>Test</th><th>What the ledger or the file says</th><th>${item.result === "none" ? "What was seen instead of an invoice" : `What the document says${item.doc.supplier ? `: ${esc(item.doc.supplier)}, ${esc(item.doc.invoiceNumber)}` : ""}`}</th><th>Result</th></tr></thead>
+      <tbody>${testsOf(item).map((test) => `<tr><th scope="row">${esc(test.test)}</th><td>${esc(test.file)}</td><td>${esc(test.document)}</td><td class="${/^(No, (?!it is an expense)|Differs|Not settled)/.test(test.result) ? "occ-query" : ""}">${esc(test.result)}</td></tr>`).join("")}
+        <tr><th scope="row">Evidence</th><td colspan="3">${esc(item.doc.evidenceRef || "Not recorded")}</td></tr>
+        ${item.queries.length || item.answer ? `<tr><th scope="row">${item.queries.length ? "Asked and answered" : "Note"}</th><td colspan="3">${esc(item.queries.join(" "))} ${esc(item.answer)}</td></tr>` : ""}</tbody></table></details>`).join("");
+    const untested = classes.filter((cls) => !items.some((item) => item.cls === cls) && Math.abs(wpClassTotals(block, cls).cy) > 0.005);
+    const selection = wpOccurrenceSelection(eng, activeLeadSheet);
+    container.innerHTML = `
+      ${wpHeader(eng, block, def, null)}
+      <div class="card wp750-card occ">
+        <h2 class="card-title">Occurrence testing</h2>
+        <p class="card-sub">Did each expense in the ledger really happen, and does it belong to this client? Each entry chosen is agreed to an invoice that did not come from the ledger, and to something that shows the goods or services arrived.</p>
+        <table class="file-table occ-facts"><tbody>
+          <tr><th scope="row">Population</th><td>${entries ? `${entries.toLocaleString("en-US")} ledger entries` : "The ledger is not brought in yet"}</td><td class="num">${wpMoney(total)}</td><td></td></tr>
+          ${sampledFrom && Math.abs(sampledFrom - total) > 0.005 ? `<tr><th scope="row">Sampled from</th><td>${sampledEntries.toLocaleString("en-US")} of these entries</td><td class="num">${wpMoney(sampledFrom)}</td><td></td></tr>` : ""}
+          <tr><th scope="row">Items chosen</th><td>${items.length}</td><td class="num">${wpMoney(chosen)}</td><td class="num">${chosen && sampledFrom ? `${((chosen / sampledFrom) * 100).toFixed(1)}% of what was sampled` : share(chosen)}</td></tr>
+          ${outcomes.map(([key, words, found]) => `<tr class="occ-part ${key === "query" ? "is-exceeded" : ""}"><th scope="row">${esc(words)}</th><td>${found.length}</td><td class="num">${wpMoney(found.reduce((sum, item) => sum + wpNum(item.row.excl), 0))}</td><td></td></tr>`).join("")}
+        </tbody></table>
+        <p><strong>How the items were chosen.</strong> ${selection.length ? selection.map(esc).join(" ") : "No sample is saved for this section."}</p>
+        ${items.length ? `<div class="wp750-threewrap occ-wrap" role="region" aria-label="Items tested: general ledger, supporting document and work done" tabindex="0"><table class="wp750-table wp750-3t occ-table">
+          <thead><tr class="wp750-caption-row"><th colspan="7"><span>1. General ledger</span></th><th colspan="8" class="wp750-sep">2. Supporting document</th><th></th><th colspan="6" class="wp750-sep">3. Work done</th><th colspan="6" class="wp750-sep">4. More work done</th></tr>
+            <tr><th class="occ-first">Item and GL reference</th><th>Date</th><th>Description</th><th>Allocation</th><th class="num">Excl ${esc(tax)}</th><th class="num">${esc(tax)}</th><th class="num">Incl ${esc(tax)}</th>
+              <th class="wp750-sep">Date</th><th>Invoice number</th><th>Supplier</th><th>Description</th><th class="num">Excl ${esc(tax)}</th><th class="num">${esc(tax)}</th><th class="num">Incl ${esc(tax)}</th><th class="num">Part for this entry, excl ${esc(tax)}</th><th class="num">Difference excl ${esc(tax)}</th>
+              <th class="wp750-sep">${esc(tax)} treated correctly</th><th>Recalculate ${esc(tax)}</th><th>Invoice casts</th><th>Capital in nature</th><th>In name of company</th><th>Classification correct</th>
+              <th class="wp750-sep">In this financial year</th><th>Goods or services received</th><th>Approved by the client</th><th>Evidence</th><th>Result</th><th>Notes</th></tr></thead>
+          <tbody>${body}</tbody>
+          <tfoot><tr class="wp750-total"><th class="occ-first">${items.length} item${items.length === 1 ? "" : "s"}</th><td colspan="3"></td><td class="num">${wpMoney(chosen)}</td><td class="num"></td><td class="num"></td><td colspan="4" class="wp750-sep"></td>
+            ${["excl", "vat", "incl"].map((key) => `<td class="num">${wpMoney(items.reduce((sum, item) => sum + wpNum(item.doc[key]), 0))}</td>`).join("")}<td class="num">${wpMoney(items.reduce((sum, item) => sum + docShare(item.doc), 0))}</td><td class="num">${wpMoney(items.reduce((sum, item) => sum + (item.difference || 0), 0))}</td><td colspan="6" class="wp750-sep"></td><td colspan="6" class="wp750-sep"></td></tr></tfoot>
+        </table></div>
+        <div class="occ-tests-head"><h3 class="card-title">What was tested on each item</h3><button type="button" class="btn btn-sm" data-occ-all>${openOccurrenceItems ? "Close all" : "Open all"}</button></div>
+        ${itemBlocks}` : `<p class="wp750-empty">No items are chosen for this section yet. Choose a sample from the ledger under Data, and each entry is listed here beside its invoice. <button type="button" class="btn btn-sm" data-occ-sample>Go to samples</button></p>`}
+        ${untested.length && items.length ? `<h3 class="card-title">Accounts with no item chosen</h3><table class="file-table occ-cover"><thead><tr><th>Expense</th><th class="num">Current year</th><th>The work that covers it</th></tr></thead><tbody>${untested.map((cls) => `<tr><td>${esc(cls.class)}</td><td class="num">${wpMoney(wpClassTotals(block, cls).cy)}</td><td><textarea class="wp750-input" rows="1" data-wp-field="occ.cover.${esc(cls.ref)}" placeholder="e.g. Recalculated on the asset register" aria-label="The work that covers ${esc(cls.class)}">${esc(wpF(block, `occ.cover.${cls.ref}`))}</textarea></td></tr>`).join("")}</tbody></table>` : ""}
+        ${exceptions.length ? `<h3 class="card-title">Exceptions</h3><table class="file-table"><thead><tr><th>Ref</th><th>What was expected</th><th>What was found</th><th class="num">Amount</th><th>What became of it</th></tr></thead><tbody>${exceptions.map((ex) => `<tr><td class="ref">${esc(ex.id)}</td><td>${esc(ex.expected)}</td><td>${esc(ex.actual)}</td><td class="num">${moneyCell(ex.variance)}</td><td>${esc(exceptionOutcome(eng, ex))}</td></tr>`).join("")}</tbody></table>` : ""}
+        <div class="wp750-conclusion"><h3 class="card-title">Conclusion on occurrence</h3>
+          <textarea class="wp750-textarea" data-wp-block-prop="occurrenceConclusion" rows="4" placeholder="Say whether the expenses tested happened and belong to the client, what the queries came to, and what covers the entries not chosen" aria-label="Conclusion on occurrence">${esc(block.occurrenceConclusion || "")}</textarea></div>
+        <datalist id="occEvidence">${(eng.evidence || []).map((item) => `<option value="${esc(item.ref)}">${esc(item.file || "")}</option>`).join("")}</datalist>
+        ${wpDatList("occPeriod", ["This year", "Last year", "Next year"])}${wpDatList("occVat", [...vouchingCfg().verifiedTax, "Exempt", "Zero-rated", "Supplier not registered"])}${wpDatList("wp-cast-list", vouchingCfg().casts)}${wpDatList("wp-yesno-list", vouchingCfg().yesNo)}${wpDatList("wp-class-list", vouchingCfg().classification)}
+      </div>`;
+    container.querySelector("[data-occ-all]")?.addEventListener("click", () => { openOccurrenceItems = !openOccurrenceItems; renderMainContent(); });
+    container.querySelectorAll("[data-sample-exception]").forEach((button) => button.addEventListener("click", openAddExceptionModal));
+    container.querySelectorAll("[data-occ-exception]").forEach((select) => select.addEventListener("change", () => {
+      const found = wpFindRow(block, select.dataset.occException);
+      if (!found) return;
+      const entry = occurrenceEntry(block, found.row);
+      entry.exceptionRef = select.value;
+      entry.result = select.value ? "Exception" : "";
+      if (!select.value) syncOccurrenceResult(eng, block, found.row);
+      const sec = leadSheetSection(eng, activeLeadSheet);
+      if (sec) sec.leadSheet = block;
+      markPending(eng, "sections");
+      saveState();
+      renderSoon();
+    }));
+    container.querySelector("[data-occ-sample]")?.addEventListener("click", () => document.querySelector('.nav-tab[data-group="data"]')?.click());
   }
 
   function wpScheduleHtml(eng, block, def, cls) {
@@ -8481,7 +8635,7 @@ let groupActorName = '';
           <div><span>Class balance as at ${esc(ye)}</span><strong>${esc(currencySymbolFor(eng))} ${wpMoney(t.cy)}</strong></div>
           <div><span>Table 1 &mdash; general ledger lines held</span><strong>${rows.length ? currencySymbolFor(eng) + " " + wpMoney(t.ledger) : "&ndash;"}</strong></div>
           <div><span>Difference, ledger against the class balance</span><strong class="${rows.length && Math.abs(t.ledger - t.cy) > 0.5 ? "wp750-differs" : ""}">${rows.length ? currencySymbolFor(eng) + " " + wpMoney(t.ledger - t.cy) : "ledger not loaded"}</strong></div>
-          <div><span>Difference, ledger against documents</span><strong>${rows.length ? currencySymbolFor(eng) + " " + wpMoney(t.ledger - rows.reduce((s, r) => s + (r.doc ? wpNum(r.doc.excl) : 0), 0)) : "&ndash;"}</strong></div>
+          <div><span>Difference, ledger against documents</span><strong>${rows.length ? currencySymbolFor(eng) + " " + wpMoney(t.ledger - rows.reduce((s, r) => s + docShare(r.doc), 0)) : "&ndash;"}</strong></div>
         </div>
 
         <div class="wp750-notes">
@@ -8491,13 +8645,13 @@ let groupActorName = '';
 
         <div class="wp750-band">
           <div class="wp750-band-row"><span>Total value as per annual financial statements</span><strong>${wpMoney(t.cy)}</strong><span class="wp750-band-tick">${wpTick("AFS", activeLeadSheet)}</span></div>
-          <div class="wp750-band-row"><span>Value of items verified to supporting documentation</span><strong>${wpMoney(t.verified)}</strong><span class="wp750-band-note">CC &middot; ${t.documents} document${t.documents === 1 ? "" : "s"} captured</span></div>
-          <div class="wp750-band-row wp750-band-pct"><span>% verified</span><strong>${wpPct(t.pct)}</strong><span class="wp750-band-note">&reg; recalculated, not typed</span></div>
+          <div class="wp750-band-row"><span>Value of items verified to supporting documentation</span><strong>${wpMoney(t.verified)}</strong><span class="wp750-band-note">${inWords() ? "Added up" : "CC"} &middot; ${t.documents} document${t.documents === 1 ? "" : "s"} captured</span></div>
+          <div class="wp750-band-row wp750-band-pct"><span>% verified</span><strong>${wpPct(t.pct)}</strong><span class="wp750-band-note">${inWords() ? "Recalculated" : "&reg; recalculated"}, not typed</span></div>
         </div>
 
         <div class="wp750-key">
-          <div class="wp750-block-label">Key</div>
-          <p>${wpTick("TB", wpRef)} agreed to the trial balance, lead sheet ${esc(activeLeadSheet)} &middot; ${wpTick("PYTB", "")} agreed to the prior-year trial balance &middot; ${wpTick("AFS", activeLeadSheet)} agreed to the annual financial statements &middot; CC cast and agreed &middot; &reg; recalculated &middot; Table 3: VAT treated correctly (${esc(vouchingCfg().verifiedTax.join(" / "))}) &middot; recalculate VAT at 15% &middot; invoice casts (excl + VAT = incl) &middot; capital in nature &middot; in name of company &middot; classification correct (Yes, or the difference named).</p>
+          <div class="wp750-block-label">${inWords() ? "What each test means" : "Key"}</div>
+          <p>${inWords() ? "" : `${wpTick("TB", wpRef)} agreed to the trial balance, lead sheet ${esc(activeLeadSheet)} &middot; ${wpTick("PYTB", "")} agreed to the prior-year trial balance &middot; ${wpTick("AFS", activeLeadSheet)} agreed to the annual financial statements &middot; CC cast and agreed &middot; &reg; recalculated &middot; `}Table 3: VAT treated correctly (${esc(vouchingCfg().verifiedTax.join(" / "))}) &middot; recalculate VAT at 15% &middot; invoice casts (excl + VAT = incl) &middot; capital in nature &middot; in name of company &middot; classification correct (Yes, or the difference named).</p>
         </div>
 
         <div class="wp750-conclusion">
@@ -8513,7 +8667,7 @@ let groupActorName = '';
     container.innerHTML = `
       ${wpHeader(eng, block, def, null)}
       <div class="card wp750-card">
-        <h2 class="card-title">Intercompany charges: charge, agreement and the other company's income</h2>
+        <h2 class="card-title">Intercompany charges: charge, agreement, counterparty income</h2>
         <div class="table-scroll"><table class="wp750-table">
           <thead><tr><th>Counterparty / branch</th><th>Account</th><th class="num">Charge per ledger</th><th>Agreement</th><th class="num">Counterparty income</th><th>Agrees</th><th>Arm's length</th><th>Status</th></tr></thead>
           <tbody>
@@ -8535,6 +8689,30 @@ let groupActorName = '';
         <p class="wp750-note">One line per counterparty. The charge is the ledger amount; the agreement reference, the counterparty's income and the arm's-length assessment are recorded when the charge is tested. Nothing is agreed here yet.</p>
       </div>
       ${wpDatList("wp-yesno-list", vouchingCfg().yesNo)}`;
+  }
+
+  // A charge that should come every month shows a gap here when one is missing, and a double when one is posted twice.
+  function wpMonthsHtml(eng, block) {
+    const year = wpTemplatesLib().occurrenceYear(eng.yearEnd || block.yearEnd);
+    const codes = (block.accounts || []).map((a) => [String(a.code || "").trim(), a.name]);
+    const lines = wpGlLines(eng);
+    if (!year || !lines.length) return "";
+    const keys = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(Number(year[1].slice(0, 4)), Number(year[1].slice(5, 7)) - 12 + i, 1)).toISOString().slice(0, 7));
+    const byCode = new Map(codes.map(([code]) => [code, new Map()]));
+    lines.forEach((line) => {
+      const months = byCode.get(String(line.accountCode || "").trim());
+      const key = String(line.date || "").slice(0, 7);
+      if (months) months.set(key, (months.get(key) || 0) + wpGlAmount(line));
+    });
+    const whole = (value) => Math.round(value).toLocaleString("en-US");
+    return `<div class="card wp750-card"><h2 class="card-title">Month by month</h2>
+      <p class="card-sub">What the ledger holds for each month, in whole ${esc(currencyCodeFor(eng))}. A gap or a double in a cost that comes every month is a question for the client.</p>
+      <div class="table-scroll"><table class="wp750-table cmp-months"><thead><tr><th>Account</th>${keys.map((key) => `<th class="num">${new Date(`${key}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" })}</th>`).join("")}<th class="num">Months</th></tr></thead>
+      <tbody>${codes.map(([code, name]) => {
+        const months = byCode.get(code);
+        return `<tr><td>${esc(code)}<small>${esc(name)}</small></td>${keys.map((key) => `<td class="num ${months.has(key) ? "" : "is-gap"}">${months.has(key) ? whole(months.get(key)) : "&ndash;"}</td>`).join("")}<td class="num"><strong>${keys.filter((key) => months.has(key)).length}</strong></td></tr>`;
+      }).join("")}</tbody></table></div>
+      <label class="proc-field"><span>What the months show</span><textarea class="textarea" rows="3" data-wp-field="cmp.months" placeholder="Which costs come every month, whether all twelve are there, and why the others are not monthly">${esc(wpF(block, "cmp.months"))}</textarea></label></div>`;
   }
 
   function renderWpCompleteness(container, eng, block, def) {
@@ -8596,6 +8774,7 @@ let groupActorName = '';
         </table></div>
         <p class="wp750-note">The population is every trial balance account on this lead sheet. Ledger lines held is pulled from the imported general ledger (or the TB-GL reconciliation) and compared with the trial balance before audit adjustments; type over it to record a manual ledger total. Any non-zero difference remains visible.</p>
       </div>
+      ${wpMonthsHtml(eng, block)}
       ${!def.workingPapers.some((w) => w.key === "cutoff")
         ? `<div class="card wp750-card">
         <h2 class="card-title">Cut-off</h2>
@@ -8613,7 +8792,7 @@ let groupActorName = '';
                     <td><input class="wp750-input wp750-mono wp750-wdate" type="date" data-wp-acct-cutoff="earliestDate" data-wp-acct-code="${esc(a.code)}" value="${esc(co.earliestDate || "")}" aria-label="Earliest date ${esc(a.code)}" /></td>
                     <td><input class="wp750-input wp750-mono wp750-wdate" type="date" data-wp-acct-cutoff="latestDate" data-wp-acct-code="${esc(a.code)}" value="${esc(co.latestDate || "")}" aria-label="Latest date ${esc(a.code)}" /></td>
                     <td class="num"><input class="wp750-input num" inputmode="numeric" data-wp-acct-cutoff="afterYeCount" data-wp-acct-code="${esc(a.code)}" value="${esc(co.afterYeCount || "")}" placeholder="0" aria-label="Dated after year end ${esc(a.code)}" /></td>
-                    <td><input class="wp750-input" data-wp-acct-cutoff="finding" data-wp-acct-code="${esc(a.code)}" value="${esc(co.finding || "")}" placeholder="To be completed" aria-label="Finding ${esc(a.code)}" /></td>
+                    <td><textarea class="wp750-input wp-grow" rows="1" data-wp-acct-cutoff="finding" data-wp-acct-code="${esc(a.code)}" placeholder="To be completed" aria-label="Finding ${esc(a.code)}">${esc(co.finding || "")}</textarea></td>
                   </tr>`;
                 }
               )
@@ -8646,7 +8825,7 @@ let groupActorName = '';
                     <td><input class="wp750-input wp750-mono wp750-wdate" type="date" data-wp-acct-cutoff="earliestDate" data-wp-acct-code="${esc(a.code)}" value="${esc(co.earliestDate || "")}" aria-label="Earliest date ${esc(a.code)}" /></td>
                     <td><input class="wp750-input wp750-mono wp750-wdate" type="date" data-wp-acct-cutoff="latestDate" data-wp-acct-code="${esc(a.code)}" value="${esc(co.latestDate || "")}" aria-label="Latest date ${esc(a.code)}" /></td>
                     <td class="num"><input class="wp750-input num" inputmode="numeric" data-wp-acct-cutoff="afterYeCount" data-wp-acct-code="${esc(a.code)}" value="${esc(co.afterYeCount || "")}" placeholder="0" aria-label="Dated after year end ${esc(a.code)}" /></td>
-                    <td><input class="wp750-input" data-wp-acct-cutoff="finding" data-wp-acct-code="${esc(a.code)}" value="${esc(co.finding || "")}" placeholder="To be completed" aria-label="Finding ${esc(a.code)}" /></td>
+                    <td><textarea class="wp750-input wp-grow" rows="1" data-wp-acct-cutoff="finding" data-wp-acct-code="${esc(a.code)}" placeholder="To be completed" aria-label="Finding ${esc(a.code)}">${esc(co.finding || "")}</textarea></td>
                   </tr>`;
                 }
               )
@@ -8687,9 +8866,9 @@ let groupActorName = '';
           <tbody>
             ${matters.length
               ? matters.map((m, idx) => `<tr>
-                <td><input class="wp750-input" data-wp-matter-field="matter" data-wp-matter-idx="${idx}" value="${esc(m.matter || "")}" placeholder="Matter" /></td>
+                <td><textarea class="wp750-input wp-grow" rows="1" data-wp-matter-field="matter" data-wp-matter-idx="${idx}" placeholder="Matter">${esc(m.matter || "")}</textarea></td>
                 <td class="num"><input class="wp750-input num" inputmode="decimal" data-wp-matter-field="amount" data-wp-matter-idx="${idx}" value="${m.amount === "" || m.amount == null ? "" : esc(m.amount)}" placeholder="0.00" /></td>
-                <td><input class="wp750-input" data-wp-matter-field="why" data-wp-matter-idx="${idx}" value="${esc(m.why || "")}" placeholder="Reason carried" /></td>
+                <td><textarea class="wp750-input wp-grow" rows="1" data-wp-matter-field="why" data-wp-matter-idx="${idx}" placeholder="Reason carried">${esc(m.why || "")}</textarea></td>
                 <td><input class="wp750-input" data-wp-matter-field="status" data-wp-matter-idx="${idx}" value="${esc(m.status || "Open")}" placeholder="Open / Cleared" /></td>
                 <td><button type="button" class="btn btn-sm" data-wp-matter-del="${idx}">Remove</button></td>
               </tr>`).join("")
@@ -8728,7 +8907,7 @@ let groupActorName = '';
     container.innerHTML = `
       ${wpHeader(eng, block, def, null)}
       <div class="card wp750-card">
-        <h2 class="card-title">Classification findings carried from ${esc((def.workingPapers.find((w) => w.key === "schedules") || {}).ref || "")}</h2>
+        <h2 class="card-title">Classification findings carried from ${esc((def.workingPapers.find((w) => w.key === "occurrence" || w.key === "schedules") || {}).ref || "")}</h2>
         <div class="table-scroll"><table class="wp750-table">
           <thead><tr><th>Schedule</th><th>Date</th><th>Description</th><th class="num">Amount</th><th>Finding</th><th>Cleared?</th></tr></thead>
           <tbody>
@@ -8755,9 +8934,9 @@ let groupActorName = '';
           <tbody>
             ${matters.length
               ? matters.map((m, idx) => `<tr>
-                <td><input class="wp750-input" data-wp-matter-field="matter" data-wp-matter-idx="${idx}" value="${esc(m.matter || "")}" placeholder="Matter" /></td>
+                <td><textarea class="wp750-input wp-grow" rows="1" data-wp-matter-field="matter" data-wp-matter-idx="${idx}" placeholder="Matter">${esc(m.matter || "")}</textarea></td>
                 <td class="num"><input class="wp750-input num" inputmode="decimal" data-wp-matter-field="amount" data-wp-matter-idx="${idx}" value="${m.amount === "" || m.amount == null ? "" : esc(m.amount)}" placeholder="0.00" /></td>
-                <td><input class="wp750-input" data-wp-matter-field="to" data-wp-matter-idx="${idx}" value="${esc(m.to || "")}" placeholder="Note / statement" /></td>
+                <td><textarea class="wp750-input wp-grow" rows="1" data-wp-matter-field="to" data-wp-matter-idx="${idx}" placeholder="Note / statement">${esc(m.to || "")}</textarea></td>
                 <td><input class="wp750-input" data-wp-matter-field="status" data-wp-matter-idx="${idx}" value="${esc(m.status || "Open")}" placeholder="Open / Cleared" /></td>
                 <td><button type="button" class="btn btn-sm" data-wp-matter-del="${idx}">Remove</button></td>
               </tr>`).join("")
@@ -8777,8 +8956,8 @@ let groupActorName = '';
         <textarea class="wp750-textarea wp750-conclusion-text" data-wp-overall rows="8" placeholder="Recorded when the working papers are complete" aria-label="Section conclusion">${esc(block.conclusion || "")}</textarea>
         <div class="wp750-band" style="margin-top:14px">
           <div class="wp750-band-row"><span>Total value as per annual financial statements</span><strong>${wpMoney(totals.total)}</strong><span class="wp750-band-tick">${wpTick("AFS", activeLeadSheet)}</span></div>
-          <div class="wp750-band-row"><span>Value of items verified to supporting documentation</span><strong>${wpMoney(totals.verified)}</strong><span class="wp750-band-note">CC &middot; ${totals.documents} document${totals.documents === 1 ? "" : "s"} captured</span></div>
-          <div class="wp750-band-row wp750-band-pct"><span>% verified</span><strong>${wpPct(totals.pct)}</strong><span class="wp750-band-note">&reg; recalculated, not typed</span></div>
+          <div class="wp750-band-row"><span>Value of items verified to supporting documentation</span><strong>${wpMoney(totals.verified)}</strong><span class="wp750-band-note">${inWords() ? "Added up" : "CC"} &middot; ${totals.documents} document${totals.documents === 1 ? "" : "s"} captured</span></div>
+          <div class="wp750-band-row wp750-band-pct"><span>% verified</span><strong>${wpPct(totals.pct)}</strong><span class="wp750-band-note">${inWords() ? "Recalculated" : "&reg; recalculated"}, not typed</span></div>
         </div>
         <div class="wp750-note-block">
           <div class="wp750-block-label">Open items</div>
@@ -8801,7 +8980,7 @@ let groupActorName = '';
   }
 
   function wpFieldInput(block, key, placeholder, cls) {
-    return `<input class="wp750-input ${cls || ""}" data-wp-field="${esc(key)}" value="${esc(wpF(block, key))}" placeholder="${esc(placeholder || "")}" aria-label="${esc(key)}" />`;
+    return `<textarea class="wp750-input wp-grow ${cls || ""}" rows="1" data-wp-field="${esc(key)}" placeholder="${esc(placeholder || "")}" aria-label="${esc(key)}">${esc(wpF(block, key))}</textarea>`;
   }
 
   function wpNumInput(block, key, placeholder) {
@@ -9378,7 +9557,7 @@ let groupActorName = '';
         ${wpWorkPaperTitle(def, "turnover_recon", "Turnover reconciliation",
           "All revenue received must be declared to the tax authority as standard-rated, zero-rated or exempt. Indirect tax returns are reconciled to the annual financial statements and all reconciling items are documented.")}
         <div class="table-scroll"><table class="wp750-table">
-          <thead><tr><th>VAT period</th><th class="num">Sales</th><th class="num">Exempt</th><th class="num">VAT</th><th class="num">Total excl VAT</th><th>Return seen</th></tr></thead>
+          <thead><tr><th>VAT period</th><th class="num">Sales</th><th class="num">Exempt</th><th class="num">Output VAT</th><th class="num">Total sales excl VAT</th><th>Indirect tax return seen</th></tr></thead>
           <tbody>
             ${periods
               .map((p) => {
@@ -9407,6 +9586,28 @@ let groupActorName = '';
       if (row) return { cls, row };
     }
     return null;
+  }
+
+  function occurrenceEntry(block, row) {
+    if (!block.testingRows || (Array.isArray(block.testingRows) && !block.testingRows.length)) block.testingRows = {};
+    let entry = testingRow(block, row.sampleId);
+    if (!entry) {
+      entry = { sampleId: row.sampleId, section: activeLeadSheet, reference: row.glRef || "", amount: row.excl, doc: {}, result: "", evidenceRef: "", exceptionRef: "", notes: "" };
+      if (Array.isArray(block.testingRows)) block.testingRows.push(entry); else block.testingRows[row.sampleId] = entry;
+    }
+    return entry;
+  }
+
+  // The work page lists the same items with one result each. What is filled in beside the invoice is carried there, so
+  // nothing is typed twice. A result somebody chose there as an exception or other work is left alone.
+  function syncOccurrenceResult(eng, block, row) {
+    if (!row.sampleId || activeLeadSheetSheet !== "occurrence") return;
+    const item = occurrenceItemsFor(eng, block).find((one) => one.row === row);
+    if (!item) return;
+    const entry = occurrenceEntry(block, row);
+    entry.doc = { ...entry.doc, amount: wpTemplatesLib().documentShare(row.doc) ?? entry.doc?.amount ?? "", evidenceRef: row.doc?.evidenceRef || entry.doc?.evidenceRef || "" };
+    entry.evidenceRef = row.doc?.evidenceRef || entry.evidenceRef || "";
+    if (["", "Verified"].includes(entry.result || "")) entry.result = item.proven && entry.evidenceRef ? "Verified" : item.open || item.gap ? "" : entry.result || "";
   }
 
   function wpBind(container, eng, block) {
@@ -9452,16 +9653,27 @@ let groupActorName = '';
         const found = wpFindRow(block, input.getAttribute("data-wp-row"));
         if (!found) return;
         const field = input.getAttribute("data-wp-doc");
-        const value = input.value.trim();
+        let value = input.value.trim();
+        if (field === "date") {
+          const parts = /^(\d{4})[-/. ](\d{1,2})[-/. ](\d{1,2})$/.exec(value);
+          if (parts) value = `${parts[1]}-${parts[2].padStart(2, "0")}-${parts[3].padStart(2, "0")}`;
+          else if (/^\d{1,2}[-/. ]\d{1,2}[-/. ]\d{2,4}$/.test(value)) {  // 03/01/2025 is March to some and January to others.
+            input.value = found.row.doc?.date || "";
+            toast("Type the date with the year first, for example 2025-03-01.");
+            input.focus();
+            return;
+          }
+        }
         commit(() => {
           const row = found.row;
           if (!row.doc) row.doc = { date: "", invoiceNumber: "", supplier: "", description: "", excl: "", vat: "", incl: "" };
-          row.doc[field] = ["excl", "vat", "incl"].includes(field) ? (value === "" ? "" : wpNum(value)) : value;
+          row.doc[field] = ["excl", "vat", "incl", "portion"].includes(field) ? (value === "" ? "" : wpNum(value)) : value;
           if (["excl", "vat"].includes(field) && row.doc.excl !== "" && row.doc.vat !== "") {
             row.doc.incl = Math.round((wpNum(row.doc.excl) + wpNum(row.doc.vat)) * 100) / 100;
           }
+          syncOccurrenceResult(eng, block, row);
         });
-        toast("Document captured on " + found.cls.ref + ".");
+        toast(`Saved for ${found.cls.class || found.cls.ref}.`);
       });
     });
     container.querySelectorAll("[data-wp-work]").forEach((input) => {
@@ -9472,6 +9684,7 @@ let groupActorName = '';
         commit(() => {
           found.row.work = found.row.work || {};
           found.row.work[field] = input.value.trim();
+          syncOccurrenceResult(eng, block, found.row);
         });
       });
     });
@@ -9993,7 +10206,7 @@ let groupActorName = '';
               : `<table class="review-table">
                   <thead>
                     <tr>
-                      <th>Number</th><th>Paper</th><th>Source</th><th>Expected and found</th><th class="num">Difference (${esc(currencySymbolFor(eng))})</th><th>Owner</th><th>Treatment</th><th>Status</th><th>How it was cleared</th>
+                      <th>ID</th><th>Section &amp; Assertion</th><th>Source Ref</th><th>Expected vs Actual</th><th class="num">Variance (${esc(currencySymbolFor(eng))})</th><th>Owner</th><th>Disposition</th><th>Status</th><th>Clearance / Retest</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -10015,6 +10228,7 @@ let groupActorName = '';
                               ? `<button type="button" class="btn btn-sm" data-clear-ex="${idx}">Clear</button>`
                               : `<div style="font-size:11.5px">
                                   ${ex.clearedEvidence ? `<div class="ctx-mono"><strong>Ref:</strong> ${esc(ex.clearedEvidence)}</div>` : ""}
+                                  ${ex.outcome ? `<div>${esc(exceptionOutcome(eng, ex))}</div>` : ""}
                                   <div style="color:var(--text-muted)">${esc(ex.retestNote || ex.clearedNote || "Closed")}</div>
                                 </div>`
                           }
@@ -10043,7 +10257,7 @@ let groupActorName = '';
               : `<table class="review-table journals-table">
                   <thead>
                     <tr>
-                      <th>Number</th><th>Type</th><th>Assertion</th><th>Debit</th><th>Credit</th><th class="num">Amount (${esc(currencySymbolFor(eng))})</th><th>Owner</th><th>Basis</th><th>Proof of posting</th><th>Description</th><th>Status</th><th></th>
+                      <th>Ref</th><th>Type</th><th>Assertion</th><th>Debit Account</th><th>Credit Account</th><th class="num">Amount (${esc(currencySymbolFor(eng))})</th><th>Owner</th><th>Basis</th><th>Posting Evidence Ref</th><th>Description</th><th>Status</th><th></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -10875,6 +11089,28 @@ let groupActorName = '';
     });
   }
 
+  const EXCEPTION_OUTCOMES = {
+    "No error": "It was not an error after all",
+    Corrected: "The client corrected it",
+    "Not corrected": "The client did not correct it. Count it as uncorrected",
+    "Clearly trivial": "Not corrected, and below clearly trivial",
+  };
+
+  // What an exception came to, and what correcting it would do to profit when a journal says so. wp_export.py says the same.
+  function exceptionOutcome(eng, ex) {
+    const named = new RegExp(`(^|[^A-Za-z0-9])${String(ex.id || "").replace(/[^A-Za-z0-9-]/g, "")}($|[^A-Za-z0-9])`, "i");
+    const jnl = ex.id && (eng.journals || []).find((row) => String(row.type || "").toUpperCase() === "AUD" && (row.exceptionRef === ex.id || named.test(`${row.description || ""} ${row.basis || ""}`)));
+    if (/^(unadjusted|waived)$/i.test(ex.disposition || "")) {
+      if (!jnl) return "Not corrected";
+      const up = jnl.crStmt === "PL" && jnl.drStmt !== "PL" ? "higher" : jnl.drStmt === "PL" && jnl.crStmt !== "PL" ? "lower" : "";
+      return `Not corrected. ${up ? `If corrected, profit would be ${wpMoney(jnl.amount)} ${up}` : "The correction would be"}: debit ${jnl.drAccount}, credit ${jnl.crAccount} (${jnl.id})`;
+    }
+    if (ex.status === "Adjusted") return `Corrected${jnl ? ` (${jnl.id})` : ""}`;
+    if (ex.outcome === "Clearly trivial") return "Not corrected, below clearly trivial";
+    if (ex.outcome === "No error") return "Not an error";
+    return ex.status || "Open";
+  }
+
   function openClearExceptionModal(eng, index) {
     const ex = eng.exceptions[index];
     if (!ex) return;
@@ -10888,6 +11124,8 @@ let groupActorName = '';
         <p><strong>${esc(paperName(ex.section))}</strong>, ${esc(ex.assertion)}<br><span class="card-sub">${esc(ex.sourceRef)} · ${esc(ex.expected)} vs ${esc(ex.actual)}</span></p>
         <div class="field"><label for="exEvidence">Evidence that settled it</label>
           <input class="input ctx-mono" id="exEvidence" placeholder="e.g. INV-2026-089 p2, or 05_Evidence/EXC-0003-credit-note.pdf" required></div>
+        <div class="field"><label for="exOutcome">What became of the difference</label>
+          <select class="select-input" id="exOutcome" style="width:100%"><option value="">Choose one</option>${Object.entries(EXCEPTION_OUTCOMES).map(([value, words]) => `<option value="${esc(value)}">${esc(words)}</option>`).join("")}</select></div>
         <div class="field"><label for="exNote">What was tested again, and the result</label>
           <input class="input" id="exNote" placeholder="e.g. Retested item &amp; verified credit note CN-114 posted on 12 Aug 2026" required></div>
         <div class="field"><label for="exActor">Cleared by</label>
@@ -10907,7 +11145,17 @@ let groupActorName = '';
         toastProblem(evidence ? "Say what was tested again, and the result." : "Enter the evidence that settled it.", evidence ? "exNote" : "exEvidence");
         return;
       }
-      ex.status = "Cleared";
+      const outcome = document.getElementById("exOutcome").value;
+      if (!outcome) { toastProblem("Choose what became of the difference.", "exOutcome"); return; }
+      const trivial = parseMoney(eng.materiality?.ct) || 0;
+      if (outcome === "Clearly trivial" && Math.abs(parseMoney(ex.variance) || 0) > trivial) {
+        toastProblem(`This difference is above clearly trivial (${formatMoney(trivial, eng)}). Choose Not corrected.`, "exOutcome");
+        return;
+      }
+      ex.outcome = outcome;
+      if (outcome === "Not corrected") ex.disposition = "Unadjusted";
+      if (outcome === "Clearly trivial") ex.disposition = "OVR";
+      ex.status = { "No error": "Cleared", Corrected: "Adjusted" }[outcome] || "Closed";
       ex.clearedEvidence = evidence;
       ex.retestNote = retestNote;
       ex.clearedBy = actor;
@@ -12215,7 +12463,7 @@ let groupActorName = '';
     const standards = [...(area.isaRefs || []), ...(area.accountingRefs || [])];
     return `<aside class="file-margin" aria-label="About this paper">
       <section><h2>Signatures</h2><dl>${signed.map(([key, label]) => `<div><dt>${label}</dt><dd class="${wpSignoffText(eng, key) ? "" : "is-blank"}">${esc(wpSignoffText(eng, key)) || "Not yet"}</dd></div>`).join("")}</dl></section>
-      <section><h2>Left on this paper</h2>${gaps.length ? `<ul>${gaps[0].text.split(", ").map((part) => `<li>${esc(part)}</li>`).join("")}</ul>` : "<p>Nothing.</p>"}</section>
+      <section><h2>Left on this paper</h2>${gaps.length ? `<ul>${gaps[0].text.split(", ").map((part) => `<li>${esc(part)}</li>`).join("")}</ul>` : "<p>Nothing left to do.</p>"}</section>
       <section><h2>Materiality</h2><dl class="figures"><div><dt>Overall</dt><dd>${esc(formatMoney(m.om, eng))}</dd></div><div><dt>Performance</dt><dd>${esc(formatMoney(m.pm, eng))}</dd></div><div><dt>Trivial</dt><dd>${esc(formatMoney(m.ct, eng))}</dd></div></dl></section>
       ${standards.length ? `<section><h2>Standards</h2><p>${esc(standards.join(", "))}</p></section>` : ""}</aside>`;
   }

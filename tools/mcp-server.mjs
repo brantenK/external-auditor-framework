@@ -59,8 +59,8 @@ const RELEASE_DIR = path.resolve(HERE, "..");
 // as the fallback for an account without a selected sample. Existing classes,
 // captured document fields and work-done checks are preserved.
 
-const MCP_DOC_FIELDS = ["date", "invoiceNumber", "supplier", "description", "excl", "vat", "incl"];
-const MCP_WORK_FIELDS = ["vatCorrect", "casts", "capital", "companyName", "classification"];
+const MCP_DOC_FIELDS = ["date", "invoiceNumber", "supplier", "description", "excl", "vat", "incl", "portion", "evidenceRef"];
+const MCP_WORK_FIELDS = ["vatCorrect", "casts", "capital", "companyName", "classification", "received", "approvedBy", "period", "answer"];
 
 function mcpNum(value) {
   const n = Number(value);
@@ -310,7 +310,7 @@ function mcpApplyVouching(lead, eng, updates) {
       for (const f of MCP_DOC_FIELDS) {
         if (upd.doc[f] === undefined) continue;
         const v = upd.doc[f];
-        row.doc[f] = ["excl", "vat", "incl"].includes(f) ? (v === "" || v === null ? "" : mcpNum(v)) : String(v == null ? "" : v).trim();
+        row.doc[f] = ["excl", "vat", "incl", "portion"].includes(f) ? (v === "" || v === null ? "" : mcpNum(v)) : String(v == null ? "" : v).trim();
       }
       if ((upd.doc.excl !== undefined || upd.doc.vat !== undefined) && upd.doc.incl === undefined
         && row.doc.excl !== "" && row.doc.vat !== "") {
@@ -926,7 +926,7 @@ export const MCP_TOOLS = [
         leadSheet: { type: "object" },
         vouching: {
           type: "array",
-          description: "750.40 substantive vouching entries. Each identifies a ledger line by rowId, sampleId or sourceRow and records doc { date, invoiceNumber, supplier, description, excl, vat, incl } and/or work { vatCorrect, casts, capital, companyName, classification }. Expense classes are derived from the lead sheet accounts first when missing.",
+          description: "750.40 substantive vouching entries. Each identifies a ledger line by rowId, sampleId or sourceRow and records doc { date, invoiceNumber, supplier, description, excl, vat, incl, portion (the part of the invoice for this entry before tax, when it covers several), evidenceRef } and/or work { vatCorrect, casts, capital, companyName, classification, received (what shows the goods or services were received), approvedBy, answer (what the client said to a query on the item) }. Expense classes are derived from the lead sheet accounts first when missing.",
           items: { type: "object" },
         },
         accounts: { type: "array", items: { type: "object" } },

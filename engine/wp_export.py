@@ -88,6 +88,7 @@ LEGEND_ROWS = (
     ("V^BANK", "Vouched to the bank statement", ""),
     ("V^DOC", "Vouched to another supporting document, named on the line", ""),
     ("O^CONF", "Confirmation obtained from a third party", ""),
+    ("O^REC", "Third-party record observed or obtained", ""),
     ("I^INS", "Inspected the asset, record or document", ""),
     ("A^REV", "Analytical procedure performed", ""),
     ("E^ENQ", "Enquiry made of management or staff", ""),
@@ -99,16 +100,28 @@ LEGEND_ROWS = (
 )
 
 
+# The expenses paper says each tick in words, so nobody needs a key to read it.
+TICK_WORDS = {
+    "B^TB": "Agrees to the trial balance", "B^PYTB": "Agrees to last year's trial balance", "B^GL": "Agrees to the ledger", "B^AFS": "Agrees to the financial statements",
+    "V^CINV": "Agrees to the invoice", "V^CN": "Agrees to the credit note", "V^DN": "Agrees to the delivery note", "V^AGR": "Agrees to the contract",
+    "V^BANK": "Agrees to the bank statement", "V^DOC": "Agrees to the document named", "O^CONF": "Confirmed by a third party", "O^REC": "Third-party record obtained", "I^INS": "Inspected",
+    "A^REV": "Analysed", "E^ENQ": "Asked management", "P^DONE": "Performed as described", "^": "Added up", "^CC": "Added up both ways", "®": "Recalculated", "m": "Below clearly trivial"}
+WORD_LABELS = {"CY tick": "Current year checked", "PY tick": "Prior year checked", "Ledger tick": "Ledger checked", "Doc tick": "Document checked", "Tick": "Kind of check",
+               "Above PM": "Above performance materiality"}
+IN_WORDS = {"750"}
+
+
 def _build_legends_sheet(wb: Workbook, firm_name: str = "", used: set[str] | None = None) -> None:
     ws = wb.create_sheet("Legends")
     sheet = PaperSheet(ws, [16, 14, 58, 44, 16], "Legends")
     prefix = f"{firm_name.strip().upper()} — " if firm_name and firm_name.strip() else ""
     sheet.title(f"{prefix}TICKMARK AND STATUS LEGENDS", "")
     sheet.gap()
-    sheet.table(
-        [Column("Tickmark", "tick"), Column("Written as"), Column("Meaning"), Column("Where it is used"), Column("In this workbook")],
-        [[Tick(tick), tick, meaning, where or "On the item or procedure tested", "Yes" if tick in (used or ()) else "-"]
-         for tick, meaning, where in LEGEND_ROWS])
+    if sheet.tick_words is None:
+        sheet.table(
+            [Column("Tickmark", "tick"), Column("Written as"), Column("Meaning"), Column("Where it is used"), Column("In this workbook")],
+            [[Tick(tick), tick, meaning, where or "On the item or procedure tested", "Yes" if tick in (used or ()) else "-"]
+             for tick, meaning, where in LEGEND_ROWS])
     sheet.gap()
     sheet.banner("STATUS AND ADJUSTMENT KEY")
     sheet.table(
@@ -123,7 +136,7 @@ def _build_legends_sheet(wb: Workbook, firm_name: str = "", used: set[str] | Non
             ["Recorded", "Schedule result", "A register or assessment with no two amounts to compare", "Read the entries", "-"],
             ["Exception", "Work status", "Difference identified and logged in the exceptions register", "Resolve before sign-off", "-"],
             ["N/A", "Work status", "Not applicable to this engagement or section", "Document the reason", "-"],
-            ["OVR", "Adjustment type", "Difference below clearly trivial", "Not adjusted; summary only", "Below CT"],
+            ["OVR", "Adjustment type", "Difference below clearly trivial", "Not adjusted; summary only", "Below clearly trivial"],
             ["RCL", "Adjustment type", "Reclassification within the same statement only", "Never P&L to BS", "Same statement"],
             ["AUD", "Adjustment type", "Audit adjustment", "Post to the AFS or carry to the misstatement summary", "-"],
         ])
@@ -238,17 +251,21 @@ def _resolve_testing_rows(eng: dict, aliases: set[str], section: dict) -> list[d
         voucher = vouched.get(sample_key) or {}
         if not recorded(doc) and recorded(voucher.get("doc")):  # Captured on the 750.40 schedule.
             doc = voucher["doc"]
+        elif recorded(voucher.get("doc")):  # The sample holds the amount and the schedule the rest.
+            doc = {**voucher["doc"], **{key: value for key, value in doc.items() if recorded(value)}}
         excs = sample.get("exceptions") or []
-        evidence_ref = capture.get("evidenceRef") or doc.get("evidenceRef") or sample.get("evidenceRef")
+        evidence_ref = capture.get("evidenceRef") or capture.get("alternativeSupport") or doc.get("evidenceRef") or sample.get("evidenceRef")
         number = doc.get("docNumber") or doc.get("invoiceNumber")
         refs = (number, evidence_ref or doc.get("ref") or doc.get("docRef"))
         ledger_amount = to_float(sample.get("amount"), None)
-        figures = [value for value in (to_float(doc.get(key), None) for key in ("excl", "incl", "amount")) if value is not None]
+        figures = [value for value in (to_float(doc.get(key), None) for key in ("portion", "excl", "incl", "amount")) if value is not None]
+        # The figure on the same footing as the ledger: the one that agrees, or else the amount before tax that the schedule compares.
         doc_amount = next((value for value in figures if ledger_amount is not None and abs(value - ledger_amount) <= 0.005), None)
-        if doc_amount is None:
-            doc_amount = next((value for value in (to_float(doc.get(key), None) for key in ("incl", "excl", "amount")) if value is not None), None)
+        if doc_amount is None and figures:
+            before_tax = next((value for value in (to_float((voucher.get("doc") or {}).get(key), None) for key in ("portion", "excl")) if value is not None), None)
+            doc_amount = before_tax if before_tax is not None else min(figures, key=lambda value: abs(value - ledger_amount)) if ledger_amount is not None else figures[-1]
         result = capture.get("result", sample.get("result"))
-        notes = capture.get("notes", "") if captured else work.get("notes", "")
+        notes = capture.get("notes") or capture.get("alternativeReason") or "" if captured else work.get("notes", "")
         exception_ref = capture.get("exceptionRef", "") if captured else ""
         exception_ref = exception_ref or (", ".join(str(x) for x in excs) if isinstance(excs, list) else str(excs))
         agrees = doc_amount is not None and ledger_amount is not None and abs(doc_amount - ledger_amount) <= 0.005
@@ -279,14 +296,39 @@ def _resolve_testing_rows(eng: dict, aliases: set[str], section: dict) -> list[d
     return rows
 
 
+def exception_outcome(eng: dict, exc: dict) -> str:
+    """What an exception came to, and what correcting it would do to profit when a journal says so. app.js says the same."""
+    number = str(exc.get("id") or "")
+    named = re.compile(rf"(?<![A-Za-z0-9]){re.escape(number)}(?![A-Za-z0-9])", re.I) if number else None
+    journal = next((row for row in eng.get("journals") or [] if isinstance(row, dict) and named and str(row.get("type") or "").upper() == "AUD"
+                    and (row.get("exceptionRef") == number or named.search(f"{row.get('description') or ''} {row.get('basis') or ''}"))), None)
+    if str(exc.get("disposition") or "").casefold() in {"unadjusted", "waived"}:
+        if not journal:
+            return "Not corrected"
+        debit, credit = journal.get("drStmt"), journal.get("crStmt")
+        way = "higher" if credit == "PL" and debit != "PL" else "lower" if debit == "PL" and credit != "PL" else ""
+        effect = f"If corrected, profit would be {format_money_text(journal.get('amount'))} {way}" if way else "The correction would be"
+        return f"Not corrected. {effect}: debit {plain(journal.get('drAccount'))}, credit {plain(journal.get('crAccount'))} ({journal.get('id')})"
+    if exc.get("status") == "Adjusted":
+        return "Corrected" + (f" ({journal.get('id')})" if journal else "")
+    return {"Clearly trivial": "Not corrected, below clearly trivial", "No error": "Not an error"}.get(str(exc.get("outcome") or "")) or plain(exc.get("status")) or "Open"
+
+
+def _journal_reason(row: dict) -> str:
+    """The kind of error is kept in ``basis`` by the screen, and older files keep the reason there."""
+    basis, words = plain(row.get("basis")), plain(row.get("description"))
+    return words or basis if basis.casefold() in {"", "factual", "judgmental", "judgemental", "projected"} else basis
+
+
 def _exception_columns(eng: dict):
     amounts = {str(item.get("id")): item for item in (eng.get("misstatementSummary") or {}).get("items") or []
                if isinstance(item, dict) and item.get("source") == "exception"}
 
     def build(exceptions: list[dict]) -> tuple[list[Column], list[list]]:
+        exceptions = sorted(exceptions, key=lambda exc: str(exc.get("id") or ""))
         columns = [Column("Exception", width=14), Column("What was found", width=44, span=3), Column("Amount", "money", total=True),
-                   Column("Source", width=16, span=2), Column("Assertion"), Column("Treatment"), Column("Status"),
-                   Column("How it was cleared", width=40, span=3)]
+                   Column("Source", width=16, span=2), Column("Assertion"), Column("Disposition: what became of it", width=30, span=2),
+                   Column("Cleared evidence and retest", width=43, span=3)]
         rows = []
         for exc in exceptions:
             item = amounts.get(str(exc.get("id"))) or {}
@@ -296,13 +338,12 @@ def _exception_columns(eng: dict):
                 amount = actual - expected if expected is not None and actual is not None else item.get("amount") or None
             found = [plain(exc.get("description") or exc.get("title"))]
             found += [f"{label}: {plain(exc.get(key))}" for label, key in (("Expected", "expected"), ("Actual", "actual")) if recorded(exc.get(key))]
-            cleared = [f"Evidence: {plain(exc.get('clearedEvidence'))}" if recorded(exc.get("clearedEvidence")) else "", plain(exc.get("clearedNote")),
+            cleared = [f"Evidence: {plain(exc.get('clearedEvidence'))}" if recorded(exc.get("clearedEvidence")) else "", plain(exc.get("retestNote") or exc.get("clearedNote")),
                        f"By {plain(exc.get('clearedBy'))}, {short_date(exc.get('clearedAt'))}".rstrip(", ") if recorded(exc.get("clearedBy")) else ""]
             rows.append([
                 exc.get("id"), "\n".join(filter(None, found)) or "No description recorded", amount if amount is not None else "Not recorded",
                 exc.get("sourceRef") or exc.get("sampleId"), exc.get("assertion"),
-                " / ".join(dict.fromkeys(filter(None, (plain(exc.get("disposition")), plain(exc.get("classification") or exc.get("type") or item.get("classification")))))),
-                exc.get("status"), "\n".join(filter(None, cleared)) or ("Not yet cleared" if exc.get("status") in (None, "", "Open") else ""),
+                exception_outcome(eng, exc), "\n".join(filter(None, cleared)) or ("Not yet cleared" if exc.get("status") in (None, "", "Open") else ""),
             ])
         return columns, rows
     return build
@@ -416,7 +457,7 @@ def export_working_paper_xlsx(
 
     def header(paper_ref: str, prepared_by: str, performed_by: str) -> list[tuple[str, Any]]:
         return [
-            ("Client name", client_name), ("Prepared by", prepared_by), ("Performed by", performed_by),
+            ("Client name", client_name), ("Prepared by", prepared_by), *([("Performed by", performed_by)] if performed_by or not prepared_by else []),
             ("Year end", year_end), ("First review", signed.get("reviewed", "")), ("Final review", signed.get("final", "")),
             ("Section", f"{ref_text} — {section_name}"), ("WP reference", paper_ref), ("Framework", framework),
         ]
@@ -425,17 +466,23 @@ def export_working_paper_xlsx(
     taken = {"legends", "ledger tie-out", "misstatements"}
     main_sheet = _sheet_name(f"WP {code}", taken)
     for paper in papers:
-        paper.sheet = _sheet_name(paper.ref, taken)
+        paper.sheet = _sheet_name(paper.sheet_title or paper.ref, taken)
     paper_sheets = {ref.casefold(): paper.sheet for paper in papers for ref in (paper.ref, paper.other_ref) if ref}
 
     wb = Workbook()
     ws = wb.active
     ws.title = main_sheet
+    if str(code).strip() in IN_WORDS:
+        wb.tick_words, wb.word_labels = TICK_WORDS, WORD_LABELS
     sheet = PaperSheet(ws, [16, 30, 15, 15, 15, 11, 15, 12, 15, 13, 14, 30, 13], ref_text)
     width = sheet.cols
     sheet.title(banner, f"Working paper {ref_text} — {section_name}")
     sheet.pairs(header(ref_text, prepared, performed), across=3)
-    sheet.pairs([("Materiality", _materiality_note(eng, template_mode=template_mode))])
+    materiality = _materiality_note(eng, template_mode=template_mode)
+    if sheet.tick_words is not None:
+        for short, words in (("OM ", "Overall "), ("| PM ", "| Performance "), ("| CT ", "| Clearly trivial ")):
+            materiality = materiality.replace(short, words, 1)
+    sheet.pairs([("Materiality", materiality)])
     for text in section_warnings:
         sheet.note(text, warn=True)
 
@@ -527,7 +574,7 @@ def export_working_paper_xlsx(
         if untied:
             sheet.note(f"Not agreed to the trial balance: {', '.join(untied)}. Resolve before relying on this lead sheet.", warn=True)
         elif accounts and not tb and not imported:
-            sheet.note("These balances were not compared with a trial balance, so they carry no tick.", warn=True)
+            sheet.note("These balances were not compared with a trial balance, so nothing shows that they agree.", warn=True)
     elif section.get("linkedTo") or lead.get("linkedTo"):
         sheet.note(f"This section has no accounts of its own. Its balances are on lead sheet {section.get('linkedTo') or lead.get('linkedTo')}.")
     else:
@@ -577,7 +624,7 @@ def export_working_paper_xlsx(
             outcome.append(f"Alternative procedure: {plain(proc.get('alternativeReason'))}")
         if not done and recorded(proc.get("naReason")):
             outcome.append(f"Not applicable: {plain(proc['naReason'])}")
-        assertion = proc.get("assertionLabel") or labels.get(proc.get("assertionId")) or proc.get("assertionId") or proc.get("assertion")
+        assertion = "All" if proc.get("assertionId") == "_lead" else proc.get("assertionLabel") or labels.get(proc.get("assertionId")) or proc.get("assertionId") or proc.get("assertion")
         wording = plain(proc.get("description") or proc.get("title") or proc.get("text"))
         if recorded(proc.get("risk")):
             wording += f"\nRisk: {plain(proc['risk'])}"
@@ -587,10 +634,11 @@ def export_working_paper_xlsx(
                 outcome.append(on_this_sheet[schedule.casefold()])
             elif schedule.casefold() in unrecorded:
                 outcome.append(f"Nothing is recorded on {schedule}")
-        body.append([proc.get("ref") or proc.get("id"), wording, Link(schedule, paper_sheets[schedule.casefold()]) if schedule.casefold() in paper_sheets else schedule,
+        body.append([proc.get("ref") or proc.get("id"), wording,
                      "All" if str(assertion or "") == "_lead" else humanize(assertion) if assertion and str(assertion).islower() else assertion,
+                     Link(schedule, paper_sheets[schedule.casefold()]) if schedule.casefold() in paper_sheets else schedule,
                      status, reference, "; ".join(filter(None, outcome)), tick(procedure_tick(proc)) if done else ""])
-    columns = [Column("Ref"), Column("Procedure", span=5), Column("Schedule"), Column("Assertion", span=2), Column("Status"), Column("Evidence"), Column("Result"), Column("Tick", "tick")]
+    columns = [Column("Ref"), Column("Procedure", span=3), Column("Assertion"), Column("Schedule"), Column("Status"), Column("Evidence"), Column("What was done and found", span=4), Column("Tick", "tick")]
     if body or template_mode:
         placed = sheet.table(columns, body or [[""] * 8 for _ in range(3)])
         first, last, status_col = placed["first"], placed["last"], placed["letters"]["Status"]
@@ -617,7 +665,8 @@ def export_working_paper_xlsx(
         ], body, total="Total tested", totals={"Ledger tick": Tick("^"), "Variance": Formula('=IF(COUNT(J{first}:J{last})=0,"",SUM(J{first}:J{last}))')})
         total_row = placed["total"]
         if lead_total:
-            sheet.pairs([("Balance per lead sheet", Formula(f"=E{lead_total}")), ("Not tested in detail", Formula(f"=ABS(E{lead_total})-ABS(E{total_row})"))], across=2)
+            sheet.pairs([("Balance per lead sheet", Formula(f"=E{lead_total}")), ("Not tested in detail", Formula(f"=ABS(E{lead_total})-ABS(E{total_row})")),
+                         ("Tested coverage vs lead sheet", Formula(f'=IF(E{lead_total}=0,"n/a",TEXT(ABS(E{total_row})/ABS(E{lead_total}),"0.0%"))'))], across=2)
         for row in testing:
             evidence_cited.update(part.strip() for part in str(row["docRef"]).split("/"))
     else:
@@ -644,7 +693,7 @@ def export_working_paper_xlsx(
     sheet.banner("7. EXCEPTIONS")
     if exceptions or template_mode:
         columns, body = build_exceptions(exceptions)
-        sheet.table(columns, body or [["", "", None, "", "", "", "", ""] for _ in range(2)], total="Total exceptions")
+        sheet.table(columns, body or [["", "", None, "", "", "", ""] for _ in range(2)], total="Total exceptions")
         evidence_cited.update(plain(row.get("clearedEvidence")) for row in exceptions)
     else:
         sheet.note("No exceptions were raised on this section.")
@@ -656,7 +705,7 @@ def export_working_paper_xlsx(
     if journals:
         sheet.table([Column("Journal"), Column("Reason", span=2), Column("Type"), Column("Amount", "money"), Column("Status"), Column("Debit", span=2),
                      Column("Credit", span=2), Column("Evidence"), Column("Effect on this lead sheet", span=2)],
-                    [[row.get("id"), plain(row.get("basis") or row.get("description")), row.get("type"),
+                    [[row.get("id"), _journal_reason(row), row.get("type"),
                       row.get("amount") if recorded(row.get("amount")) else row.get("drAmount"), row.get("status"), row.get("drAccount"), row.get("crAccount"),
                       row.get("postingEvidenceRef"), "Included in the Journals column" if str(row.get("id")) in journal_refs else "Not posted, so not in the balances above"]
                      for row in journals])
@@ -686,7 +735,7 @@ def export_working_paper_xlsx(
             sheet.gap()
             sheet.banner("10. EVIDENCE REFERRED TO")
             sheet.table([Column("Ref"), Column("Title", span=3), Column("File", span=5), Column("Indexed"), Column("SHA-256 (start)", span=3)],
-                        [[row.get("ref"), row.get("title") or row.get("description") or row.get("note") or row.get("type"), row.get("file") or row.get("externalLocator"),
+                        [[row.get("ref"), row.get("title") or row.get("description") or row.get("note") or Path(str(row.get("file") or row.get("type") or "")).stem, row.get("file") or row.get("externalLocator"),
                           short_date(row.get("indexedAt") or row.get("addedAt") or row.get("date")), str(row.get("sha256") or "")[:24]] for row in index])
 
     for paper in papers:
@@ -728,7 +777,7 @@ def _ledger_sheet(wb, rows: list[dict], header, banner: str, main_sheet: str, wa
 
 
 def _misstatement_sheet(wb, eng: dict, summary: dict, header, banner: str, main_sheet: str, warnings: list[str]) -> None:
-    sheet = PaperSheet(wb.create_sheet("Misstatements"), [16, 24, 48, 16, 18, 16, 20, 14], "Misstatements")
+    sheet = PaperSheet(wb.create_sheet("Misstatements"), [14, 22, 40, 14, 16, 12, 16, 44], "Misstatements")
     sheet.title(banner, "Summary of misstatements for the whole file")
     sheet.pairs(header, across=3)
     for text in warnings:
@@ -738,13 +787,14 @@ def _misstatement_sheet(wb, eng: dict, summary: dict, header, banner: str, main_
                  ("Lead sheet", Link(f"See {main_sheet}", main_sheet))])
     sheet.gap()
     exceptions = {str(row.get("id")): row for row in eng.get("exceptions") or [] if isinstance(row, dict)}
+    journals = {str(row.get("id")): row for row in eng.get("journals") or [] if isinstance(row, dict)}
     body = []
     for item in summary["items"]:
         exc = exceptions.get(str(item.get("id")), {})
         found = plain(exc.get("description") or exc.get("title") or exc.get("actual")) or plain(item.get("description"))
         counted = "Counted with " + str(item.get("linkedExceptionId")) if item.get("deduplicated") else ""
-        body.append([item.get("id"), exc.get("section") or "Journal", found, item.get("amount"), humanize(item.get("classification")), item.get("status"),
-                     exc.get("assertion") or item.get("assertion"), counted or "-"])
+        body.append([item.get("id"), exc.get("section") or "Journal", found if exc else _journal_reason(journals.get(str(item.get("id")), {})) or found, item.get("amount"), humanize(item.get("classification")), item.get("status"),
+                     exc.get("assertion") or item.get("assertion"), counted or (exception_outcome(eng, exc) if exc else "-")])
     sheet.table([Column("Ref"), Column("Section"), Column("Description"), Column("Amount", "money"), Column("Classification"), Column("Status"),
                  Column("Assertion"), Column("Note")], body)
     sheet.gap()

@@ -54,13 +54,17 @@ function loadAppHelpers(extraGlobals = {}) {
     extractFn(appSource, "plainAmountText"),
     extractFn(appSource, "parseMoney"),
     extractFn(appSource, "misstatements"),
+    extractFn(appSource, "wpNum"),
+    extractFn(appSource, "figure"),
+    extractFn(appSource, "wpMoney"),
+    extractFn(appSource, "exceptionOutcome"),
     extractFn(appSource, "inferTimelinePhase"),
     extractFn(appSource, "resolveTimelineStepStatus"),
     extractFn(appSource, "sampleStratumLabel"),
     extractFn(appSource, "sampleReferenceLabel"),
     extractFn(appSource, "sampleSourceRowLabel"),
     extractFn(appSource, "sampleEvidenceLabel"),
-    "this.helpers = { currencySymbolFor, formatMoney, formatMoney2, parseMoney, misstatements, inferTimelinePhase, resolveTimelineStepStatus, sampleStratumLabel, sampleReferenceLabel, sampleSourceRowLabel, sampleEvidenceLabel };",
+    "this.helpers = { currencySymbolFor, formatMoney, formatMoney2, parseMoney, misstatements, exceptionOutcome, inferTimelinePhase, resolveTimelineStepStatus, sampleStratumLabel, sampleReferenceLabel, sampleSourceRowLabel, sampleEvidenceLabel };",
   ].join("\n\n");
   const templates = {};
   vm.runInNewContext(fs.readFileSync(path.join(REPO_ROOT, "wp-templates.js"), "utf8"), { window: templates }, { filename: "wp-templates.js" });
@@ -324,4 +328,11 @@ test("amounts saved in an exception are plain text, not page markup", () => {
   assert.ok(drafted, "the drafted exception was not found");
   assert.match(drafted[0], /formatMoney2\(ledgerAmt, eng\)[\s\S]*formatMoney2\(docAmt, eng\)/);
   assert.doesNotMatch(drafted[0], /wpMoney|moneyCell|figure\(/);
+});
+
+test("an error the client did not correct is counted once, with its effect on profit", () => {
+  const { misstatements, exceptionOutcome } = loadAppHelpers();
+  const { outcomes, uncorrected, ...eng } = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "tests", "fixtures", "exception-outcomes.json"), "utf8"));
+  assert.deepEqual(eng.exceptions.map((row) => exceptionOutcome(eng, row)), outcomes);
+  assert.equal(misstatements(eng).uncorrectedPlusProjected, uncorrected);
 });

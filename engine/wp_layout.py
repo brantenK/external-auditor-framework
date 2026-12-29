@@ -249,6 +249,8 @@ class PaperSheet:
         self.widths = widths
         self.cols = len(widths)
         self.row = 1
+        self.tick_words = getattr(ws.parent, "tick_words", None)  # Set when the paper says its ticks in words.
+        self.labels = getattr(ws.parent, "word_labels", None) or {}
         for idx, width in enumerate(widths, start=1):
             ws.column_dimensions[get_column_letter(idx)].width = width
         apply_print_setup(ws, landscape=True)
@@ -409,11 +411,12 @@ class PaperSheet:
                 ws.merge_cells(start_row=self.row, start_column=start, end_row=self.row, end_column=end)
             style_box(ws, self.row, start, end, fill=HEADER_FILL)
             cell = ws.cell(self.row, start)
-            put(cell, column.label)
+            label = self.labels.get(column.label, column.label)
+            put(cell, label)
             cell.font = font(True, 9)
             cell.alignment = Alignment(horizontal={"text": "left", "tick": "center"}.get(column.kind, "right"),
                                        vertical="center", wrap_text=True, indent=0 if column.kind in {"text", "tick"} else 1)
-            lines = max(lines, self._lines(column.label, start, end, 9))
+            lines = max(lines, self._lines(label, start, end, 9))
         self._height(self.row, lines, 21)
         header_row = self.row
         self.row += 1
@@ -460,6 +463,12 @@ class PaperSheet:
         numeric = column.kind in {"money", "count", "percent"}
         text = value
         if isinstance(value, Tick):
+            words = self.tick_words
+            if words is not None:
+                text = "; ".join(words.get(mark, mark) for mark in value.tick.split())
+                put(cell, text or None)
+                cell.alignment = Alignment(vertical="center", wrap_text=True)
+                return self._lines(text, start, end)
             write_tick(cell, value.tick, cross_ref=value.ref)
             return self._lines(f"{value.tick} {value.ref}".strip(), start, end)
         if isinstance(value, Link):

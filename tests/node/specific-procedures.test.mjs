@@ -40,10 +40,23 @@ test("each rewritten area answers every risk listed for it", () => {
   }
 });
 
-test("papers that cover the whole file don't get lead sheet procedures", () => {
+test("every section keeps the three lead steps, and papers that cover the whole file gain three of their own", () => {
   const lead = (code) => catalog.getProceduresForSection(code, []).map((p) => p.text).join(" ");
-  assert.doesNotMatch(lead("A22"), /section population|CY vs PY|on the lead sheet|Compare each balance/);
-  assert.match(lead("347"), /Agree each account on the lead sheet to the trial balance.*Compare each balance with last year/);
+  for (const sec of catalog.SECTIONS) {
+    assert.match(lead(sec.code), /^Obtain the CY Trial Balance and General Ledger; .* Perform analytical review \(CY vs PY movement .* Cast and cross-cast all client schedules/, sec.code);
+    assert.equal(/List the reports, registers, minutes/.test(lead(sec.code)), sec.mode === "file-wide", sec.code);
+  }
+});
+
+test("the procedures an area always had stay in it, ahead of the ones added since", () => {
+  for (const [code, byAssertion] of Object.entries(plain(catalog.PROCEDURES_LIBRARY))) {
+    const sec = catalog.SECTIONS.find((s) => s.code === code || s.casewareRef === code || s.areaId === code);
+    if (!sec) continue;
+    const list = plain(catalog.getProceduresForSection(sec.code, assertionsFor(sec), { yearEnd: "2026-12-31" }));
+    for (const [id, texts] of Object.entries(byAssertion)) {
+      assert.deepEqual(list.filter((p) => p.assertionId === id).slice(0, texts.length).map((p) => p.text), texts, `${code} ${id}`);
+    }
+  }
 });
 
 test("the period decides which edition of the fraud and going concern standards applies", () => {
@@ -106,12 +119,11 @@ test("a section in progress gains the new procedures and keeps all its work", ()
   assert.deepEqual(again.procedures, procedures);
 });
 
-test("the shared lead sheet steps take the plain wording, and one already done isn't asked for twice", () => {
+test("a lead step reworded for a while goes back to its own wording, and one already done isn't asked for twice", () => {
   const assertions = ["existence"];
   const current = plain(catalog.getProceduresForSection("420", assertions, { yearEnd: "2026-12-31" }));
-  assert.ok(current.every((p) => !/CaseWare|CWDoc/.test(p.text)));
   const old = current.map((p) => (p.ref === "L3"
-    ? { ...p, text: "Cast and cross-cast all client schedules and working paper tables, verify formula integrity, and protect CaseWare CWDoc/CWLINK/CWEval links where applicable." } : p));
+    ? { ...p, text: "Add up the client's schedules and this section's papers, down and across. Agree their totals to the lead sheet and follow up any difference." } : p));
   const done = old.map((p) => (p.ref === "L3" ? { ...p, status: "Tested", evidenceRef: "EV-1" } : p));
   const untouched = plain(catalog.updateProcedures({ code: "420", assertions, procedures: old }, { yearEnd: "2026-12-31" }));
   assert.deepEqual(untouched.replaced, ["L3"]);

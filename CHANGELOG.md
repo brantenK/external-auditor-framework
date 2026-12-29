@@ -6,7 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed (working papers)
+- **An invoice that differs from the ledger:** section 5 of the Excel paper could show its amount with VAT beside a ledger amount without. It now shows the amount before VAT, so the variance is the real one. The class schedules also show the invoice's description, the ledger amount including tax and the tax recalculation, as on screen.
+
+### Restored
+- **The original tests and column names on every paper:** the three lead steps have their first wording again in all 30 sections, and the 13 procedures that opening balances, accounting records, related parties and later events started with are back, ahead of the ones added since. The column and field names of the planning, completion, findings and turnover papers are the original ones again, and the Excel paper shows the tested coverage against the lead sheet.
+
 ### Added
+- **An occurrence sheet for expenses:** 750.40 sets each ledger entry chosen beside its invoice, with every test under its full name (VAT treated correctly, Recalculate VAT, Invoice casts, Capital in nature, In name of company, Classification correct, In this financial year, Goods or services received, Approved by the client) and the evidence seen, what had to be asked and how it was answered, the errors found, the accounts with no item, and a conclusion. It questions what an auditor would: another amount, another year, no VAT, VAT that does not work out, one supplier on two kinds of expense, the same invoice twice, no proof of receipt or approval. What is filled in there counts as the result of the sample. An invoice that covers several entries is entered as it stands, with the part that belongs to this one, so its VAT and total are tested on the whole invoice. Dates are typed with the year first, so 03/01/2025 can't be misread. Below the table, each item lists what the ledger says, what the document says and the result of each test. The Excel file has the same sheet. The expenses paper uses no tick symbols or codes that need a key. The invoices by class follow at 750.40-A. An expense of another year is marked as such even when its invoice is dated in this one, and the parts of the sample add up to the whole, an item with no invoice included.
+- **What became of an error:** clearing an exception asks whether it was corrected, not corrected, clearly trivial or no error after all. One that was not corrected is counted as uncorrected, with what correcting it would do to profit.
+- **Completeness by month:** the completeness sheet shows each account's ledger total for every month, so a missing or doubled monthly cost stands out, with room for what the months show.
 - **A look of its own:** every screen is set out like a bound audit file. The sheets of a paper are listed under it in the index, signatures and open points stand in the margin, and wide schedules use the whole page. Negative figures are in brackets. Misstatements are a short statement instead of a row of boxes. Dark colours follow the computer's setting. The two typefaces ship with the app under the SIL Open Font License, so nothing is loaded from the internet.
 - **Text is checked for readability:** a new screen test opens every main screen in light colours, dark colours and a narrow window, and fails if any text is too faint or falls outside the window.
 - **Starting the app explains itself:** a missing or old Node.js or Python, a missing Excel package, a port in use and a ZIP that wasn't extracted each get a plain message with the steps to fix it. On Windows the Microsoft Store's Python shortcut is no longer mistaken for Python, and the `py` launcher is used when Python isn't on PATH. The Excel package can be installed from the start-up window, after asking.
@@ -43,6 +52,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Country:** can be chosen for a new file and changed in the engagement profile.
 
 ### Changed
+- **Excel papers are easier to read:** what was done and found has the widest column of the procedures, an account that was not sampled no longer gets an empty sheet, and a journal shows its reason instead of the kind of error.
 - **Quicker with a large ledger:** with 50,000 ledger lines, reading a file before bringing it in takes about half the time, and each save no longer sends the whole ledger to the screen again.
 - **Risks, walkthroughs, estimates and later events** each open as a form that fits a laptop screen. They used to be tables up to twelve columns wide that ran off the side.
 - **Plain words on every screen:** planning, findings, completion, settings, the review checks and the role window say what they mean. What is stored, and every audit control, is unchanged.
@@ -63,6 +73,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **New schedule status Recorded:** registers and assessments with no two amounts to compare, such as a share register, read **Recorded** when their entries are complete. They used to read Agreed.
 
 ### Fixed
+- **An error the client did not correct stays in the total:** once its exception was cleared, a journal that was proposed or waived dropped out of the uncorrected misstatements in the Excel files and the checks before sign-off, while the screen still counted it. Both now count it.
 - **An approval can't be dated in the future:** where a sign-off, review check or materiality confirmation says where it is recorded, a date that has not happened yet is refused with the reason. A year-end or period named in the same text is allowed.
 - **Turnover reconciliation doubled the difference:** revenue carried as a credit was subtracted as a negative, so tax returns that agreed showed twice the revenue as unexplained. Revenue is now compared as the statements show it.
 - A sample outside revenue can't be recorded as agreed when the document shows another amount.

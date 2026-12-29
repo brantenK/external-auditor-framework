@@ -8,6 +8,7 @@ recorded is printed: a field this module doesn't know goes in a table under its 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 import re
 from typing import Any
 
@@ -55,6 +56,7 @@ class Paper:
     exceptions: list = field(default_factory=list)
     items: set = field(default_factory=set)
     sheet: str = ""
+    sheet_title: str = ""
 
 
 # --- What belongs to a section ----------------------------------------------
@@ -431,13 +433,16 @@ def vouching_papers(lead: dict, eng: dict, context: dict) -> list[Paper]:
     accounts = {str(row.get("code") or row.get("accountCode") or "").strip(): row for row in lead.get("accounts") or [] if isinstance(row, dict)}
     rate = to_float(context.get("taxRate"), None)
     verified_words = {str(word).casefold() for word in context.get("verifiedTax") or ("Tax shown", "No tax shown")}
+    # The occurrence sheet carries these, so they are not repeated here.
+    keys = {row.get("key") for row in context.get("workingPapers") or [] if isinstance(row, dict)}
+    told = {"received", "approvedBy", "answer", "period", "description"} if {"occurrence", "schedules"} <= keys else set()
     papers = []
     for cls in lead.get("classes") or []:
         if not isinstance(cls, dict):
             continue
         rows = [row for row in cls.get("rows") or [] if isinstance(row, dict)]
         worked = [row for row in rows if recorded(row.get("doc")) or recorded(row.get("work")) or row.get("origin") == "sample"]
-        if not worked and not any(recorded(cls.get(key)) for key in ("notes", "conclusion", "disclosure")):
+        if not worked and not any(recorded(cls.get(key)) for key in ("notes", "conclusion")):  # Where it is disclosed is on the disclosure summary.
             continue
         codes = [str(code).strip() for code in cls.get("accountCodes") or [cls.get("accountCode")] if str(code or "").strip()]
         own = [accounts[code] for code in codes if code in accounts]
@@ -458,31 +463,36 @@ def vouching_papers(lead: dict, eng: dict, context: dict) -> list[Paper]:
                 for code in codes if code in accounts], total="Class total"))
         columns = [
             Column("Item", width=13), Column("Date", width=11), Column("Ledger ref", width=14), Column("Description", width=24),
-            Column("Ledger excl. tax", "money", width=13, total=True), Column("Ledger tax", "money", width=11, total=True),
-            Column("Doc date", width=11), Column("Invoice number", width=13), Column("Supplier", width=18),
+            Column("Ledger excl. tax", "money", width=13, total=True), Column("Ledger tax", "money", width=11, total=True), Column("Ledger incl. tax", "money", width=13, total=True),
+            Column("Doc date", width=11), Column("Invoice number", width=13), Column("Supplier", width=18), Column("Doc description", width=22),
             Column("Doc excl. tax", "money", width=13, total=True), Column("Doc tax", "money", width=11, total=True),
-            Column("Doc incl. tax", "money", width=13, total=True), Column("Difference", "money", width=12, total=True), Column("Tick", "tick", width=9),
-            *[Column(label, width=13) for _, label in _CHECK_LABELS], Column("Evidence / notes", width=20),
+            Column("Doc incl. tax", "money", width=13, total=True), Column("Part for this entry", "money", width=13, total=True), Column("Difference", "money", width=12, total=True), Column("Tick", "tick", width=9),
+            Column(_CHECK_LABELS[0][1], width=13), Column("Recalculate tax", width=15), *[Column(label, width=13) for _, label in _CHECK_LABELS[1:]], Column("Evidence / notes", width=20),
         ]
         body, supported = [], 0
         for row in worked:
             doc = row.get("doc") if isinstance(row.get("doc"), dict) else {}
             work = row.get("work") if isinstance(row.get("work"), dict) else {}
-            ledger, amount = to_float(row.get("excl"), None), to_float(doc.get("excl"), None)
-            agreed = (ledger is not None and amount is not None and abs(ledger - amount) <= 0.005 and recorded(doc.get("invoiceNumber"))
-                      and str(work.get("vatCorrect") or "").strip().casefold() in verified_words)
+            ledger, amount, own = to_float(row.get("excl"), None), to_float(doc.get("excl"), None), document_share(doc)
+            agreed = (ledger is not None and own is not None and abs(ledger - own) <= 0.005 and recorded(doc.get("invoiceNumber"))
+                      and (str(work.get("vatCorrect") or "").strip().casefold() in verified_words
+                           or re.fullmatch(r"exempt|zero-rated|supplier not registered", str(work.get("vatCorrect") or "").strip(), re.I) is not None))
             supported += agreed
             ticks = ["V^CINV"] if agreed else []
             tax = to_float(doc.get("vat"), None)
             if agreed and rate and tax and abs(tax - round(amount * rate, 2)) <= 0.02:
                 ticks.append("®")
-            rest = _leftover(doc, {"date", "invoiceNumber", "supplier", "excl", "vat", "incl", "evidenceRef"})
-            rest_work = _leftover(work, {key for key, _ in _CHECK_LABELS} | {"evidenceRef"})
+            rest = _leftover(doc, {"date", "invoiceNumber", "supplier", "description", "excl", "vat", "incl", "portion", "evidenceRef"} | told)
+            rest_work = _leftover(work, {key for key, _ in _CHECK_LABELS} | {"evidenceRef"} | told)
+            checks = [work.get(key) or ("No invoice" if not recorded(doc.get("invoiceNumber")) and recorded(work) else "Not recorded") for key, _ in _CHECK_LABELS]
+            wanted = round(amount * rate + 1e-9, 2) if rate and amount is not None else None
+            recalculated = ("Does not apply" if amount is None or _EXEMPT_VAT.search(plain(work.get("vatCorrect"))) else "Not recorded" if tax is None or wanted is None
+                            else "Agrees" if abs(tax - wanted) <= 0.02 else f"Differs by {abs(tax - wanted):,.2f}")
             body.append([
-                row.get("sampleId") or row.get("id"), row.get("date"), row.get("glRef"), row.get("description"), row.get("excl"), row.get("vat"),
-                doc.get("date"), doc.get("invoiceNumber"), doc.get("supplier"), doc.get("excl"), doc.get("vat"), doc.get("incl"),
-                Formula('=IF(COUNT({Ledger excl. tax},{Doc excl. tax})=2,ROUND({Ledger excl. tax}-{Doc excl. tax},2),"")'),
-                Tick(" ".join(ticks)) if ticks else "", *[work.get(key) or "Not recorded" for key, _ in _CHECK_LABELS],
+                row.get("sampleId") or row.get("id"), row.get("date"), row.get("glRef"), row.get("description"), row.get("excl"), row.get("vat"), row.get("incl"),
+                doc.get("date"), doc.get("invoiceNumber"), doc.get("supplier"), doc.get("description"), doc.get("excl"), doc.get("vat"), doc.get("incl"), own,
+                Formula('=IF(COUNT({Ledger excl. tax},{Part for this entry})=2,ROUND({Ledger excl. tax}-{Part for this entry},2),"")'),
+                Tick(" ".join(ticks)) if ticks else "", *checks[:1], recalculated, *checks[1:],
                 "; ".join(filter(None, [plain(doc.get("evidenceRef") or work.get("evidenceRef") or row.get("evidenceRef")), rest, rest_work])),
             ])
         if body:
@@ -490,11 +500,277 @@ def vouching_papers(lead: dict, eng: dict, context: dict) -> list[Paper]:
             if len(rows) > len(worked):
                 note += f" {len(rows) - len(worked)} other ledger lines are loaded for this class and were not tested."
             if any("®" in cell.tick for line in body for cell in line if isinstance(cell, Tick)):
-                note += f" ® means the tax was recalculated at {rate:.0%}."
+                note += f" The tax was recalculated at {rate:.0%} where the check says so."
             paper.tables.append(Table("ITEMS VOUCHED", columns, body, total="Total vouched", note=note,
-                                      groups=[("GENERAL LEDGER", 6), ("SUPPORTING DOCUMENT", 6), ("WORK DONE", 8)]))
+                                      groups=[("GENERAL LEDGER", 7), ("SUPPORTING DOCUMENT", 8), ("WORK DONE", 10)]))
         papers.append(paper)
     return papers
+
+
+# --- 750.40 occurrence testing ----------------------------------------------------
+
+# The same marks and queries as occurrenceItems in wp-templates.js, so the screen and the workbook always say the same.
+OCCURRENCE_RESULTS = (
+    ("ok", "Agreed without exception"), ("period", "Belongs to another year"), ("amount", "Invoice shows another amount"),
+    ("none", "No invoice, supported another way"), ("other", "Another error"), ("query", "Queries without an answer"), ("todo", "Not tested yet"))
+_RESULT_MEANS = {
+    "Agreed without exception": "Same amount as the invoice, for this year, in the client's name, with proof of receipt",
+    "Belongs to another year": "It happened, but it is in the wrong year. See the exception",
+    "Invoice shows another amount": "It happened, but was posted at another amount. See the exception",
+    "No invoice, supported another way": "See the answer under Queries and answers",
+    "Queries without an answer": "Neither answered nor recorded as an exception",
+}
+_EXEMPT_VAT = re.compile(r"exempt|zero|n/a|not registered", re.I)
+
+
+def _iso(value: Any) -> date | None:
+    try:
+        return date.fromisoformat(plain(value))
+    except ValueError:
+        return None
+
+
+def document_share(doc: dict) -> float | None:
+    """What an invoice comes to for one entry: its amount before tax, or the part of it that belongs to the entry."""
+    part = to_float(doc.get("portion"), None)
+    return part if part is not None else to_float(doc.get("excl"), None)
+
+
+def _tax_treatment(item: dict, rate: float, tax: str) -> str:
+    """Whether the tax on an invoice was treated correctly, and why. The words of taxTreatment in wp-templates.js."""
+    row, doc, work = item["row"], item["doc"], item["work"]
+    vat, shown, excl = plain(work.get("vatCorrect")), to_float(doc.get("vat"), None), to_float(doc.get("excl"), None)
+    if not vat:
+        return "Not tested yet"
+    if _EXEMPT_VAT.search(vat):
+        if shown:
+            return f"No, the invoice shows {tax} of {shown:,.2f} although the answer is {vat.lower()}"
+        return (f"Yes, the supplier is not registered for {tax} and charged none" if "not registered" in vat.lower()
+                else f"Yes, the supply is {vat.lower()}, so no {tax} is charged")
+    if vat.lower() == "tax shown" and shown and rate and excl is not None:
+        due = round(excl * rate + 1e-9, 2)
+        if abs(shown - due) > 0.02:
+            return f"No, the invoice shows {tax} of {shown:,.2f} and {rate * 100:g}% is {due:,.2f}"
+        kept = item["gap"] is not None and abs(item["gap"]) <= 0.005 and not to_float(row.get("vat"), 0.0)
+        return f"Yes, the invoice shows {tax} at {rate * 100:g}%{', and the expense was posted without it' if kept else ''}"
+    if vat.lower() == "no tax shown":
+        return f"Not settled, the invoice shows no {tax}{'. See the answer' if plain(work.get('answer')) else ' and the reason is not recorded'}"
+    return f"Not settled: {vat.lower()}"
+
+
+def occurrence_items(lead: dict, year_end: Any, rate: float | None, verified: Any = None) -> list[dict]:
+    """Every item chosen for testing, with its marks and what the auditor still has to ask about."""
+    words = {str(word).casefold() for word in verified or ("Tax shown", "No tax shown")}
+    end = _iso(str(year_end or "")[:10])
+    first_day = end + timedelta(days=1) if end else None
+    start = first_day.replace(year=first_day.year - 1) if first_day else None
+    holder = lead.get("testingRows")
+    tested = {str(row.get("sampleId")): row for row in holder if isinstance(row, dict)} if isinstance(holder, list) else holder if isinstance(holder, dict) else {}
+    items: list[dict] = []
+    for cls in lead.get("classes") or []:
+        for row in (cls.get("rows") or []) if isinstance(cls, dict) else []:
+            if not isinstance(row, dict) or not (row.get("origin") == "sample" or recorded(row.get("doc")) or recorded(row.get("work"))):
+                continue
+            other = tested.get(str(row.get("sampleId"))) if row.get("sampleId") else None
+            other = other if isinstance(other, dict) else {}
+            doc = dict(row["doc"]) if isinstance(row.get("doc"), dict) else {}
+            if to_float(doc.get("excl"), None) is None and isinstance(other.get("doc"), dict):
+                doc["excl"] = to_float(other["doc"].get("amount"), None)
+            doc["evidenceRef"] = doc.get("evidenceRef") or other.get("evidenceRef") or other.get("alternativeSupport")
+            items.append({"cls": cls, "row": row, "doc": doc, "work": row["work"] if isinstance(row.get("work"), dict) else {},
+                          "exception": plain(other.get("exceptionRef"))})
+
+    def key(text: Any) -> str:
+        return re.sub(r"[^a-z0-9]+", " ", plain(text).lower()).strip()
+
+    def answer(value: Any) -> bool | None:
+        return None if not plain(value) else not re.match(r"no\b", plain(value), re.I)
+
+    for item in items:
+        row, doc, work, cls = item["row"], item["doc"], item["work"], item["cls"]
+        seen = bool(plain(doc.get("invoiceNumber")) and plain(doc.get("supplier")))
+        amount, ledger = to_float(doc.get("excl"), None), to_float(row.get("excl"), 0.0) or 0.0
+        own = document_share(doc)
+        gap = None if own is None else round(own - ledger, 2)
+        day, posted, vat = _iso(doc.get("date")), _iso(row.get("date")), plain(work.get("vatCorrect"))
+        period = plain(work.get("period"))
+        in_year = start <= day <= end if day and end else None
+        item["gap"] = gap
+        item["marks"] = {
+            "invoice": True if seen else None, "amount": None if gap is None else abs(gap) <= 0.005,
+            "year": period.lower().startswith("this") if period else in_year,
+            "company": answer(work.get("companyName")), "received": answer(work.get("received")), "approved": answer(work.get("approvedBy")),
+            "tax": vat.casefold() in words or bool(_EXEMPT_VAT.search(vat)) if vat else None}
+        queries = []
+        if not seen and any(str(work.get(name) or "").strip() for name in ("received", "approvedBy", "answer")):
+            queries.append("There is no invoice, so something else has to support the entry.")
+        if gap is not None and abs(gap) > 0.005:
+            queries.append(f"The invoice is {abs(gap):,.2f} {'less' if gap < 0 else 'more'} than the ledger.")
+        if period and not period.lower().startswith("this"):
+            queries.append(f"The expense belongs to {period.lower()}.")
+        if in_year is False:
+            queries.append(f"The invoice is dated {day}, outside the financial year.")
+        elif day and posted and abs((day - posted).days) > 31:
+            queries.append(f"The invoice is dated {abs((day - posted).days)} days from the ledger entry.")
+        tax = to_float(doc.get("vat"), None)
+        if rate and amount is not None and tax is not None:
+            due = round(amount * rate + 1e-9, 2)
+            if not tax and amount and not _EXEMPT_VAT.search(vat):
+                queries.append("The invoice shows no VAT. Find out why.")
+            elif tax and abs(tax - due) > 0.02:
+                queries.append(f"VAT on the invoice is {tax:,.2f}, and {rate * 100:g}% is {due:,.2f}.")
+        supplier = key(doc.get("supplier"))
+        elsewhere = list(dict.fromkeys(plain(o["cls"].get("class") or o["cls"].get("ref")) for o in items
+                                       if o["cls"] is not cls and key(o["doc"].get("supplier")) == supplier)) if supplier else []
+        if elsewhere:
+            queries.append(f"{plain(doc.get('supplier'))} is also the supplier for {' and '.join(elsewhere)}. Check that it sells both.")
+        if seen and any(o is not item and key(o["doc"].get("supplier")) == supplier and key(o["doc"].get("invoiceNumber")) == key(doc.get("invoiceNumber")) for o in items):
+            queries.append("The same invoice supports another item.")
+        for mark, text in (("company", "The invoice is not made out to the client."), ("received", "Nothing shows that the goods or services were received."),
+                           ("approved", "The client did not approve the invoice.")):
+            if item["marks"][mark] is False:
+                queries.append(text)
+        if re.match(r"yes\b", plain(work.get("capital")), re.I):
+            queries.append("This may be an asset, not an expense.")
+        kind = plain(work.get("classification"))
+        if kind and not re.match(r"yes\b", kind, re.I):
+            queries.append(f"Classification: {kind}.")
+        item["queries"], item["answer"] = queries, plain(work.get("answer"))
+        item["open"] = bool(queries) and not item["answer"] and not item["exception"]
+        item["proven"] = all(item["marks"][mark] is True for mark in ("invoice", "amount", "year", "company", "received")) and not item["open"] and not item["exception"]
+        no_invoice = not seen and bool(queries)
+        item["difference"] = -ledger if gap is None and no_invoice else gap
+        item["result"] = ("query" if item["open"] else "none" if no_invoice else "period" if item["marks"]["year"] is False else "amount" if gap
+                          else "ok" if item["proven"] else "other" if item["exception"] else "todo")
+    return items
+
+
+def _amount(value: Any) -> str:
+    number = to_float(value, None)
+    return "" if number is None else f"{number:,.2f}" if number >= 0 else f"({-number:,.2f})"
+
+
+def occurrence_tests(item: dict, rate: float | None, company: Any = "", tax: str = "VAT") -> list[tuple[str, str, str, str]]:
+    """Every test done on one item, in the words of occurrenceTests in wp-templates.js."""
+    row, doc, work, cls = item["row"], item["doc"], item["work"], item["cls"]
+    rate = rate or 0.0
+    blank = "Does not apply, there is no invoice" if item["result"] == "none" else "Not tested yet"
+
+    def starts(value: Any, word: str) -> bool:
+        return re.match(rf"{word}\b", plain(value), re.I) is not None
+
+    vat, period = plain(work.get("vatCorrect")), plain(work.get("period"))
+    excl, shown = to_float(doc.get("excl"), None), to_float(doc.get("vat"), None)
+    priced = excl is not None and shown is not None
+    due, gap, marks = round((excl or 0.0) * rate + 1e-9, 2), item["gap"], item["marks"]
+    recalculated = (f"Does not apply, {vat.lower()}" if _EXEMPT_VAT.search(vat) else blank if not rate or not priced
+                    else "Agrees" if abs(shown - due) <= 0.02 else f"Differs by {abs(shown - due):,.2f}")
+    return [
+        ("In this financial year", plain(row.get("date")), plain(doc.get("date")),
+         blank if marks["year"] is None else "Yes" if marks["year"] else f"No, it belongs to {period.lower()}" if period else "No, the date is outside the year"),
+        (f"Amount excluding {tax}", _amount(row.get("excl")), f"{_amount(doc.get('portion'))} of the {_amount(excl)} on the invoice" if to_float(doc.get("portion"), None) is not None else _amount(excl),
+         blank if gap is None else "Agrees" if abs(gap) <= 0.005 else f"Differs, the invoice is {abs(gap):,.2f} {'less' if gap < 0 else 'more'}"),
+        (f"{tax} treated correctly", _amount(row.get("vat")) or f"The ledger line has no {tax}", _amount(shown), blank if item["result"] == "none" else _tax_treatment(item, rate, tax)),
+        (f"Recalculate {tax}", f"{rate * 100:g}% of {_amount(excl)} is {due:,.2f}" if rate and excl is not None else "", _amount(shown), recalculated),
+        ("Invoice casts", f"{_amount(excl)} plus {_amount(shown)} is {excl + shown:,.2f}" if priced else "", _amount(doc.get("incl")), plain(work.get("casts")) or blank),
+        ("Capital in nature", plain(row.get("description")), plain(doc.get("description")),
+         "No, it is an expense" if starts(work.get("capital"), "no") else "Yes, it may be an asset" if starts(work.get("capital"), "yes") else plain(work.get("capital")) or blank),
+        ("In name of company", plain(company), "",
+         "Yes, the invoice names the client" if starts(work.get("companyName"), "yes") else "No, the invoice names somebody else" if starts(work.get("companyName"), "no")
+         else plain(work.get("companyName")) or blank),
+        ("Classification correct", plain(cls.get("class") or cls.get("ref")), plain(doc.get("description")),
+         "Yes, it is in the right account" if starts(work.get("classification"), "yes") else plain(work.get("classification")) or blank),
+        ("Goods or services received", "", "" if starts(work.get("received"), "no") else plain(work.get("received")),
+         "Not tested yet" if marks["received"] is None else "Yes" if marks["received"] else "No, nothing shows it"),
+        ("Approved by the client", "", "" if starts(work.get("approvedBy"), "no") else plain(work.get("approvedBy")),
+         "Not tested yet" if marks["approved"] is None else "Yes" if marks["approved"] else "No"),
+    ]
+
+
+def occurrence_papers(lead: dict, eng: dict, context: dict, section: dict | None = None) -> list[Paper]:
+    listed = [row for row in context.get("workingPapers") or [] if isinstance(row, dict)]
+    info = next((row for row in listed if row.get("key") == "occurrence"), None)
+    if not info or not any(row.get("key") == "schedules" for row in listed):
+        return []
+    items = occurrence_items(lead, eng.get("yearEnd") or lead.get("yearEnd"), to_float(context.get("taxRate"), None), context.get("verifiedTax"))
+    conclusion = plain(lead.get("occurrenceConclusion"))
+    fields = lead.get("fields") if isinstance(lead.get("fields"), dict) else {}
+    cover = {key[10:]: plain(value) for key, value in fields.items() if key.startswith("occ.cover.") and recorded(value)}
+    if not items and not conclusion and not cover:
+        return []
+    balance = to_float(lead.get("totalCy"), None)
+    if balance is None:
+        balance = sum(to_float(row.get("cy"), 0.0) for row in lead.get("accounts") or [] if isinstance(row, dict))
+    chosen = sum(to_float(item["row"].get("excl"), 0.0) for item in items)
+    unanswered = [item for item in items if item["open"]]
+    codes = {str(row.get("code") or row.get("accountCode") or "").strip() for row in lead.get("accounts") or [] if isinstance(row, dict)}
+    entries = sum(1 for line in eng.get("glLines") or [] if isinstance(line, dict) and str(line.get("accountCode") or "").strip() in codes)
+    aliases = {str(lead.get("code") or "").strip(), str((section or {}).get("code") or "").strip()} - {""}
+    designs = [row for row in eng.get("sampleDesigns") or [] if isinstance(row, dict) and str(row.get("section") or "").strip() in aliases]
+    sampled = round(sum(to_float(row.get("eligibleTotal"), 0.0) or 0.0 for row in designs), 2)
+    sampled_entries = sum(int((to_float(row.get("populationCount"), 0) or 0) - (to_float(row.get("excludedCount"), 0) or 0)) for row in designs)
+    paper = Paper(ref=str(info.get("ref") or "750.40"), other_ref=str(info.get("internationalRef") or ""), name=str(info.get("name") or "Occurrence testing"),
+                  purpose="Test that each expense chosen from the ledger really happened and belongs to this client, by agreeing it to an invoice that did not "
+                          "come from the ledger and to something that shows the goods or services arrived.",
+                  conclusion=conclusion, sheet_title="Occurrence testing",
+                  items={str(value) for item in items for value in (item["row"].get("sampleId"), item["row"].get("id"), item["exception"]) if value})
+    outcomes = [(label, [item for item in items if item["result"] == key]) for key, label in OCCURRENCE_RESULTS]
+    paper.result = "; ".join(f"{len(found)} {label[0].lower() + label[1:]}" for label, found in outcomes if found)
+    paper.tables.append(Table("Population and coverage", [
+        Column("What", width=26, span=5), Column("Entries", "count"), Column("Value", "money"), Column("Of the balance", "percent"), Column("What it is", width=60, span=20)], [
+        ["Expenses in the ledger for these accounts", entries or None, balance, None, "Every entry on the accounts of this lead sheet"],
+        *([["Sampled from", sampled_entries, sampled, None, "The accounts the sample was chosen from. The others are listed below, with the work that covers them"]] if sampled and abs(sampled - balance) > 0.005 else []),
+        ["Chosen for testing", len(items), chosen, Formula(f"=IF({balance!r}=0,\"n/a\",{{Value}}/{balance!r})"),
+         f"{chosen / sampled:.1%} of what was sampled" if sampled else ""],
+        *[["   " + label, len(found), sum(to_float(item["row"].get("excl"), 0.0) for item in found), None, _RESULT_MEANS.get(label, "")] for label, found in outcomes if found]],
+        note="How the items were chosen is in section 3 of the main sheet."))
+    rate = to_float(context.get("taxRate"), None)
+    company, tax = eng.get("clientName"), plain(eng.get("indirectTaxLabel")) or "VAT"
+    tax = "VAT" if "vat" in tax.casefold() else tax
+    body, tested, asked, used = [], [], [], set()
+    labels = dict(OCCURRENCE_RESULTS)
+    for number, item in enumerate(items, start=1):
+        row, doc = item["row"], item["doc"]
+        used.add(id(item["cls"]))
+        tests = occurrence_tests(item, rate, company, tax)
+        said = {test: result for test, _, _, result in tests}
+        outcome = labels[item["result"]] + (f" ({item['exception']})" if item["exception"] else "")
+        body.append([number, plain(item["cls"].get("class") or item["cls"].get("ref")), row.get("date"), row.get("glRef"), row.get("description"),
+                     row.get("excl"), row.get("vat"), row.get("incl"),
+                     doc.get("date"), doc.get("invoiceNumber") or ("No invoice" if item["result"] == "none" else None), doc.get("supplier"), doc.get("description"),
+                     doc.get("excl"), doc.get("vat"), doc.get("incl"), document_share(doc),
+                     Formula('=IF(COUNT({Ledger excl. tax},{Part for this entry})=2,ROUND({Part for this entry}-{Ledger excl. tax},2),"")') if item["result"] != "none" else Formula("=-{Ledger excl. tax}"),
+                     plain(item["work"].get("vatCorrect")) or said[f"{tax} treated correctly"], said[f"Recalculate {tax}"], said["Invoice casts"], said["Capital in nature"], said["In name of company"], said["Classification correct"],
+                     said["In this financial year"], plain(item["work"].get("received")) or said["Goods or services received"], plain(item["work"].get("approvedBy")) or said["Approved by the client"],
+                     doc.get("evidenceRef") or "Not recorded", outcome])
+        for at, (test, file, document, result) in enumerate(tests):
+            tested.append([number if not at else "", plain(row.get("glRef")) if not at else "", test, file or "-", document or "-", result])
+        if item["queries"] or item["answer"]:
+            asked.append([number, "\n".join(item["queries"]) or "Nothing", item["answer"] or ("See the exception" if item["exception"] else "Not yet answered"), item["exception"] or "-"])
+    if body:
+        money = {"kind": "money", "width": 13, "total": True}
+        paper.tables.append(Table("Items tested", [
+            Column("No.", width=6), Column("Expense", width=20), Column("Date", width=11), Column("Ledger ref", width=15), Column("Description", width=24),
+            Column("Ledger excl. tax", **money), Column("Ledger tax", **money), Column("Ledger incl. tax", **money),
+            Column("Doc date", width=11), Column("Invoice number", width=13), Column("Supplier", width=20), Column("Doc description", width=22),
+            Column("Doc excl. tax", **money), Column("Doc tax", **money), Column("Doc incl. tax", **money), Column("Part for this entry", **money), Column("Difference", **money),
+            Column("Tax treated correctly", width=15), Column("Recalculate tax", width=15), Column("Invoice casts", width=14), Column("Capital in nature", width=14),
+            Column("In name of company", width=15), Column("Classification correct", width=16),
+            Column("In this financial year", width=16), Column("Goods or services received", width=26), Column("Approved by the client", width=20),
+            Column("Evidence", width=22), Column("Result", width=26)], body, total="Total",
+            groups=[("GENERAL LEDGER", 8), ("SUPPORTING DOCUMENT", 8), ("", 1), ("WORK DONE", 6), ("MORE WORK DONE", 5)]))
+        paper.tables.append(Table("What was tested on each item", [
+            Column("No.", width=6), Column("Ledger ref", width=20), Column("Test", width=26, span=2), Column("What the ledger or the file says", width=60, span=4),
+            Column("What the document says", width=60, span=4), Column("Result", width=60, span=16)], tested))
+        paper.tables.append(Table("Queries and answers", [
+            Column("No.", width=6), Column("What had to be asked", width=40, span=6), Column("What the client said, and what was done", width=50, span=8),
+            Column("Exception", width=14, span=13)], asked) if asked else Table("Queries and answers", [Column("Result", span=8)], [["No item needed a query."]]))
+    left = [cls for cls in lead.get("classes") or [] if isinstance(cls, dict)
+            and (cover.get(str(cls.get("ref"))) or id(cls) not in used and abs(to_float(cls.get("amountCy"), 0.0) or 0.0) > 0.005)]
+    if left:
+        paper.tables.append(Table("Accounts with no item chosen", [Column("Expense", width=30, span=5), Column("Current year", "money", total=True), Column("The work that covers it", width=60, span=22)],
+                                  [[plain(cls.get("class") or cls.get("ref")), cls.get("amountCy"), cover.get(str(cls.get("ref"))) or "Not recorded"] for cls in left], total="Total"))
+    return [paper]
 
 
 # --- The fixed papers under 700, 720 and 750 ------------------------------------
@@ -523,7 +799,29 @@ class _Fields:
         return value if recorded(value) else None
 
     def left(self) -> dict:
-        return {key: value for key, value in self.values.items() if key not in self.used and recorded(value)}
+        return {key: value for key, value in self.values.items() if key not in self.used and not key.startswith("occ.cover.") and recorded(value)}
+
+
+def _months_table(accounts: list[dict], eng: dict) -> Table | None:
+    end = _iso(str(eng.get("yearEnd") or "")[:10])
+    lines = [line for line in eng.get("glLines") or [] if isinstance(line, dict)]
+    if not end or not lines:
+        return None
+    keys = [divmod(end.year * 12 + end.month - 1 - back, 12) for back in range(11, -1, -1)]
+    keys = [f"{year}-{month + 1:02d}" for year, month in keys]
+    held: dict[str, dict[str, float]] = {}
+    for line in lines:
+        months = held.setdefault(str(line.get("accountCode") or "").strip(), {})
+        key = str(line.get("date") or "")[:7]
+        months[key] = months.get(key, 0.0) + (to_float(line.get("debit"), 0.0) or 0.0) - (to_float(line.get("credit"), 0.0) or 0.0)
+    names = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+    rows = []
+    for row in accounts:
+        code = str(row.get("code") or row.get("accountCode") or "").strip()
+        months = held.get(code, {})
+        rows.append([code, row.get("name") or row.get("accountName"), *[round(months[key], 2) if key in months else "-" for key in keys], sum(key in months for key in keys)])
+    return Table("MONTH BY MONTH, FROM THE LEDGER", [Column("Account", width=12), Column("Name", width=26),
+                 *[Column(names[int(key[5:]) - 1], "money", width=11.5) for key in keys], Column("Months with an entry", "count", width=10)], rows)
 
 
 def _by_period(fields: _Fields, prefix: str, periods: tuple, names: tuple) -> list[list]:
@@ -608,12 +906,17 @@ def fixed_papers(code: str, lead: dict, eng: dict, context: dict) -> list[Paper]
         Column("Difference", "money", total=True), Column("Status", width=14),
     ], [[row.get("code") or row.get("accountCode"), row.get("name"), row.get("unadjusted") if row.get("unadjusted") not in (None, "") else row.get("cy"),
          row.get("ledger"), Formula("={Trial balance}-{Ledger}"), row.get("status")] for row in typed], total="Total") if typed else None
+    months_note = fields.get("cmp.months")
+    months_table = _months_table(accounts, eng) if months_note or typed else None
+    if months_table and months_note:
+        months_table.note = f"What the months show: {plain(months_note)}"
     purpose = "Tie the ledger population to the trial balance, and test that entries are in the right period."
     if "cutoff" in listed:
-        paper("completeness", "Completeness", purpose, [ledger_table])
+        paper("completeness", "Completeness", "Show that the expenses are complete: each account agrees to the ledger, and a cost that comes every month is there every month.",
+              [ledger_table, months_table])
         paper("cutoff", "Cut-off", "Test that entries around the year end are in the right period.", [cutoff_table])
     else:
-        paper("completeness", "Completeness and cut-off", purpose, [ledger_table, cutoff_table])
+        paper("completeness", "Completeness and cut-off", purpose, [ledger_table, months_table, cutoff_table])
 
     matters = [row for row in lead.get("matters") or [] if isinstance(row, dict)]
     matters_table = Table("MATTERS CARRIED FORWARD", [
@@ -734,13 +1037,14 @@ def section_papers(eng: dict, section: dict, context: dict) -> tuple[list[Paper]
             papers.append(catalogue_paper(key, schedule, info))
     code = str(section.get("code") or "").strip()
     papers += fixed_papers(code, lead, eng, context)
+    papers += occurrence_papers(lead, eng, context, section)
     papers += vouching_papers(lead, eng, context)
     papers.sort(key=lambda paper: [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", paper.ref)])
     listed = {paper.ref for paper in papers}
     blank += [str(ref) for ref in context.get("catalogueRefs") or [] if ref not in listed]
     for paper in papers:
         paper.exceptions = [row for row in eng.get("exceptions") or [] if isinstance(row, dict)
-                            and ({str(row.get("sourceRef")), str(row.get("sampleId"))} & paper.items or any(re.search(rf"(?<![\w.]){re.escape(paper.ref)}(?![\w.])", plain(row.get(name)))
+                            and ({str(row.get("sourceRef")), str(row.get("sampleId")), str(row.get("id"))} & paper.items or any(re.search(rf"(?<![\w.]){re.escape(paper.ref)}(?![\w.])", plain(row.get(name)))
                                     for name in ("paper", "section", "sourceRef")))]
     return papers, sorted(set(blank) - listed)
 
@@ -803,7 +1107,11 @@ def render(wb, paper: Paper, header: list[tuple[str, Any]], title: str, main_she
         sheet.gap()
         sheet.banner("EXCEPTIONS RAISED FROM THIS PAPER")
         columns, rows = exception_rows(paper.exceptions)
-        sheet.table(_fit(columns, len(widths)), rows)
+        _fit(columns, len(widths))
+        while (short := columns[-1]).span < len(widths) and sum(widths[-short.span:]) < 30 and max(column.span for column in columns[:-1]) > 1:
+            max(columns[:-1], key=lambda column: column.span).span -= 1  # The last columns of a wide sheet can be narrow.
+            short.span += 1
+        sheet.table(columns, rows)
     sheet.gap()
     sheet.banner("CONCLUSION")
     items = [("Notes", paper.notes)] if paper.notes else []

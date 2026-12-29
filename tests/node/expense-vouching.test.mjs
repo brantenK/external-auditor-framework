@@ -34,12 +34,12 @@ const FUNCTIONS = [
   "taxRateFor", "wpAccountField", "normalizeLeadAccount", "normalizeLeadSheetBlock",
   "wpNum", "figure", "wpMoney", "wpPct", "wpTick", "wpDatList", "vouchingCfg",
   "wpRecalcVat", "wpRowVerified", "wpAccountList", "wpClassTotals", "wpTotals",
-  "wpIsExpenseLead", "wpAccountCode", "wpAccountName", "wpGlLines", "wpSourceRowKey", "wpFindGlLine",
+  "wpIsExpenseLead", "wpAccountCode", "wpAccountName", "wpGlLines", "wpMonthsHtml", "currencyCodeFor", "wpF", "wpSourceRowKey", "wpFindGlLine",
   "wpRound2", "wpGlAmount", "wpGlVat", "wpLedgerRowFromGl", "wpSectionSamples", "wpSampleAccountCode",
   "wpHasCaptured", "wpSampleLedgerRow", "wpGlLedgerRow", "wpRowKeys", "wpClassLetter", "wpClassAccountCodes",
   "wpSyncExpenseClasses", "wpClassGlLines", "wpClassStatus", "wpPerformanceMateriality",
   "wpLedgerForAccount", "wpCompletenessTb",
-  "yearLabel", "renderWpAnalytical", "renderWpCompleteness", "renderWpOccurrence", "wpScheduleHtml", "renderWpConclusion",
+  "docShare", "yearLabel", "renderWpAnalytical", "renderWpCompleteness", "renderWpOccurrence", "wpScheduleHtml", "renderWpConclusion",
 ];
 
 function load() {
@@ -47,6 +47,7 @@ function load() {
   const code = [
     curMapMatch ? curMapMatch[0] : "const CURRENCY_SYMBOLS = {};",
     "let activeLeadSheet = '750'; let activeLeadSheetClass = '';",
+    /const TICK_WORDS = \{.*?\};/s.exec(appSource)[0], "const inWords = () => activeLeadSheet === '750';",
     "function wpHeader() { return ''; }",
     "function effectiveInitials() { return 'AUD'; }",
     "const CAT = catalog.EAF_CATALOG || catalog;",

@@ -128,7 +128,7 @@ export default async function audit() {
       if (focused) throw new Error("Tab lost the cursor: focus went back to the page.");
     });
     await step("keyboard through a vouching row", async () => {
-      await page.click('[data-wp-sheet="schedules"], [data-wp-sheet="occurrence"]');
+      await page.click('[data-wp-sheet="schedules"]');
       const box = page.locator("[data-wp-doc]").first();
       await box.focus();
       await page.keyboard.type("2026-03-01");

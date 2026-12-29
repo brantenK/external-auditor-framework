@@ -408,6 +408,15 @@ class EngineCoreTests(unittest.TestCase):
         self.assertEqual(journal_item.get("linkedExceptionId"), "EX-1")
         self.assertTrue(journal_item.get("deduplicated"))
 
+    def test_a_cleared_exception_does_not_hide_a_journal_nobody_posted(self) -> None:
+        exceptions = [{"id": "EXC-0001", "section": "OPEX", "status": "Cleared", "variance": 28000}]
+        waived = {"id": "AUD01", "type": "AUD", "amount": 28000, "status": "Waived", "description": "Last year's audit fee, EXC-0001"}
+        summary = ae.misstatement_summary(self._misstatement_eng(exceptions, [waived]))
+        self.assertEqual(summary["totalUncorrected"], 28000.0)
+        posted = {**waived, "id": "AUD02", "status": "Posted"}
+        summary = ae.misstatement_summary(self._misstatement_eng(exceptions, [waived, posted]))
+        self.assertEqual((summary["totalUncorrected"], summary["corrected"]), (0.0, 28000.0))
+
     def test_misstatement_dedup_honors_explicit_exception_ref(self) -> None:
         eng = self._misstatement_eng(
             exceptions=[
