@@ -7,7 +7,7 @@ export default async function workbook() {
   const app = await startApp();
   const ui = await openBrowser("workbook", { papers: "sheet" });
   const { page, step, shot, time } = ui;
-  const { nav, saved, start, bringIn, workbook: open, cell } = screens(ui, app);
+  const { saved, start, bringIn, workbook: open, cell } = screens(ui, app);
   const said = () => page.$eval(".wb-message", (el) => el.textContent);
   const kept = async () => {
     const listed = await app.api("/api/engagements");
@@ -40,6 +40,10 @@ export default async function workbook() {
       await page.keyboard.type("5");
       if (!/worked out/.test(await said())) throw new Error(`Typing on a total says: ${await said()}`);
       await shot("a total and its formula");
+    });
+    await step("the box with the cell's name goes to a cell", async () => {
+      await cell("B2");
+      if (await page.inputValue(".wb-formula") !== "Winelands Repairs (Pty) Ltd") throw new Error("B2 did not open.");
     });
     await step("fill in a procedure with the keyboard", async () => {
       await choose(/^Planned$/);
@@ -102,10 +106,9 @@ export default async function workbook() {
       await type("=1200*12");
       await page.locator(".wb-tab", { hasText: "Cut-off" }).click();
       await choose(/^Repairs/i);
-      const row = (await page.inputValue(".wb-name")).replace(/\D/g, "");
       const at = await page.evaluate(() => { const heads = [...document.querySelectorAll(".wb-cells .wb-cell")].find((el) => /earliest/i.test(el.textContent)); return heads ? Number(heads.getAttribute("aria-colindex")) : 0; });
       if (!at) throw new Error("The cut-off sheet has no column for the earliest date.");
-      await cell(`${String.fromCharCode(64 + at)}${row}`);
+      await right(at - 1);
       await type("03/01/2027");
       if (!/year first/.test(await said())) throw new Error(`It says: ${await said()}`);
       await page.keyboard.press("Escape");
@@ -126,8 +129,7 @@ export default async function workbook() {
       await choose(/^None recorded$/);
       await type("Ask for the roof guarantee");
       await page.reload();
-      await nav("workpapers");
-      await page.waitForSelector(".wb-cells .wb-cell", { timeout: 30000 });
+      await open("750", "Lead sheet");
       await page.waitForFunction(() => [...document.querySelectorAll(".wb-cells .wb-cell")].some((el) => /roof guarantee/.test(el.textContent)), null, { timeout: 15000 });
     });
     await step("every section opens as a workbook", async () => {

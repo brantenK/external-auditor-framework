@@ -101,7 +101,7 @@ LEGEND_ROWS = (
 )
 
 
-# The expenses paper says each tick in words, so nobody needs a key to read it.
+# Every paper says its ticks in words, so nobody needs a key to read it.
 TICK_WORDS = {
     "B^TB": "Agrees to the trial balance", "B^PYTB": "Agrees to last year's trial balance", "B^GL": "Agrees to the ledger", "B^AFS": "Agrees to the financial statements",
     "V^CINV": "Agrees to the invoice", "V^CN": "Agrees to the credit note", "V^DN": "Agrees to the delivery note", "V^AGR": "Agrees to the contract",
@@ -109,7 +109,7 @@ TICK_WORDS = {
     "A^REV": "Analysed", "E^ENQ": "Asked management", "P^DONE": "Performed as described", "^": "Added up", "^CC": "Added up both ways", "®": "Recalculated", "m": "Below clearly trivial"}
 WORD_LABELS = {"CY tick": "Current year checked", "PY tick": "Prior year checked", "Ledger tick": "Ledger checked", "Doc tick": "Document checked", "Tick": "Kind of check",
                "Above PM": "Above performance materiality"}
-IN_WORDS = {"750"}
+IN_WORDS = True
 
 
 def _build_legends_sheet(wb: Workbook, firm_name: str = "", used: set[str] | None = None) -> None:
@@ -505,7 +505,7 @@ def build_working_paper(
     if live:
         wb.live = Live()
         wb.live.keys[main_sheet] = "lead"
-    if str(code).strip() in IN_WORDS:
+    if IN_WORDS:
         wb.tick_words, wb.word_labels = TICK_WORDS, WORD_LABELS
     sheet = PaperSheet(ws, [16, 30, 15, 15, 15, 11, 15, 12, 15, 13, 14, 30, 13], ref_text)
     width = sheet.cols

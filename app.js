@@ -7057,13 +7057,11 @@ let groupActorName = '';
     return `${n.toFixed(1)}%`;
   }
 
-  // The expenses paper says every check in words, so nobody needs a key to read it.
+  // Every paper says its checks in words, so nobody needs a key to read it.
   const TICK_WORDS = { TB: "Agrees to the trial balance", PYTB: "Agrees to last year's trial balance", AFS: "Agrees to the financial statements", PYAFS: "Agrees to last year's financial statements" };
-  const inWords = () => activeLeadSheet === "750";
 
-  function wpTick(letters, ref, colour) {
-    if (inWords()) return `<span class="wp750-said">${esc(TICK_WORDS[letters] || letters)}</span>`;
-    return `<span class="wp750-tick"><b>B</b><sup>${esc(letters)}</sup>${ref ? `<span class="wp750-tick-ref"${colour ? ` style="color:${colour}"` : ""}>${esc(ref)}</span>` : ""}</span>`;
+  function wpTick(letters) {
+    return `<span class="wp750-said">${esc(TICK_WORDS[letters] || letters)}</span>`;
   }
 
   function wpDatList(id, values) {
@@ -7494,9 +7492,9 @@ let groupActorName = '';
         </table>
         <div class="wp750-mat">
           <span class="wp750-mat-label">Materiality</span>
-          <span>${inWords() ? "Overall materiality" : "OM"} ${esc(currencySymbolFor(eng))} ${wpMoney(mat.om)}</span>
-          <span>${inWords() ? "Performance materiality" : "PM"} ${esc(currencySymbolFor(eng))} ${wpMoney(mat.pm)}</span>
-          <span>${inWords() ? "Clearly trivial" : "CT"} ${esc(currencySymbolFor(eng))} ${wpMoney(mat.ct)}</span>
+          <span>Overall materiality ${esc(currencySymbolFor(eng))} ${wpMoney(mat.om)}</span>
+          <span>Performance materiality ${esc(currencySymbolFor(eng))} ${wpMoney(mat.pm)}</span>
+          <span>Clearly trivial ${esc(currencySymbolFor(eng))} ${wpMoney(mat.ct)}</span>
           <span class="${mat.confirmed ? "wp750-mat-confirmed badge badge-verified" : "wp750-mat-unconfirmed"}">${mat.confirmed ? "Confirmed" : "Proposed &middot; awaiting Partner confirmation"}</span>
         </div>
       </div>`;
@@ -8881,13 +8879,13 @@ let groupActorName = '';
 
         <div class="wp750-band">
           <div class="wp750-band-row"><span>Total value as per annual financial statements</span><strong>${wpMoney(t.cy)}</strong><span class="wp750-band-tick">${wpTick("AFS", activeLeadSheet)}</span></div>
-          <div class="wp750-band-row"><span>Value of items verified to supporting documentation</span><strong>${wpMoney(t.verified)}</strong><span class="wp750-band-note">${inWords() ? "Added up" : "CC"} &middot; ${t.documents} document${t.documents === 1 ? "" : "s"} captured</span></div>
-          <div class="wp750-band-row wp750-band-pct"><span>% verified</span><strong>${wpPct(t.pct)}</strong><span class="wp750-band-note">${inWords() ? "Recalculated" : "&reg; recalculated"}, not typed</span></div>
+          <div class="wp750-band-row"><span>Value of items verified to supporting documentation</span><strong>${wpMoney(t.verified)}</strong><span class="wp750-band-note">Added up &middot; ${t.documents} document${t.documents === 1 ? "" : "s"} captured</span></div>
+          <div class="wp750-band-row wp750-band-pct"><span>% verified</span><strong>${wpPct(t.pct)}</strong><span class="wp750-band-note">Recalculated, not typed</span></div>
         </div>
 
         <div class="wp750-key">
-          <div class="wp750-block-label">${inWords() ? "What each test means" : "Key"}</div>
-          <p>${inWords() ? "" : `${wpTick("TB", wpRef)} agreed to the trial balance, lead sheet ${esc(activeLeadSheet)} &middot; ${wpTick("PYTB", "")} agreed to the prior-year trial balance &middot; ${wpTick("AFS", activeLeadSheet)} agreed to the annual financial statements &middot; CC cast and agreed &middot; &reg; recalculated &middot; `}Table 3: VAT treated correctly (${esc(vouchingCfg().verifiedTax.join(" / "))}) &middot; recalculate VAT at 15% &middot; invoice casts (excl + VAT = incl) &middot; capital in nature &middot; in name of company &middot; classification correct (Yes, or the difference named).</p>
+          <div class="wp750-block-label">What each test means</div>
+          <p>Table 3: VAT treated correctly (${esc(vouchingCfg().verifiedTax.join(" / "))}) &middot; recalculate VAT at 15% &middot; invoice casts (excl + VAT = incl) &middot; capital in nature &middot; in name of company &middot; classification correct (Yes, or the difference named).</p>
         </div>
 
         <div class="wp750-conclusion">
@@ -9192,8 +9190,8 @@ let groupActorName = '';
         <textarea class="wp750-textarea wp750-conclusion-text" data-wp-overall rows="8" placeholder="Recorded when the working papers are complete" aria-label="Section conclusion">${esc(block.conclusion || "")}</textarea>
         <div class="wp750-band" style="margin-top:14px">
           <div class="wp750-band-row"><span>Total value as per annual financial statements</span><strong>${wpMoney(totals.total)}</strong><span class="wp750-band-tick">${wpTick("AFS", activeLeadSheet)}</span></div>
-          <div class="wp750-band-row"><span>Value of items verified to supporting documentation</span><strong>${wpMoney(totals.verified)}</strong><span class="wp750-band-note">${inWords() ? "Added up" : "CC"} &middot; ${totals.documents} document${totals.documents === 1 ? "" : "s"} captured</span></div>
-          <div class="wp750-band-row wp750-band-pct"><span>% verified</span><strong>${wpPct(totals.pct)}</strong><span class="wp750-band-note">${inWords() ? "Recalculated" : "&reg; recalculated"}, not typed</span></div>
+          <div class="wp750-band-row"><span>Value of items verified to supporting documentation</span><strong>${wpMoney(totals.verified)}</strong><span class="wp750-band-note">Added up &middot; ${totals.documents} document${totals.documents === 1 ? "" : "s"} captured</span></div>
+          <div class="wp750-band-row wp750-band-pct"><span>% verified</span><strong>${wpPct(totals.pct)}</strong><span class="wp750-band-note">Recalculated, not typed</span></div>
         </div>
         <div class="wp750-note-block">
           <div class="wp750-block-label">Open items</div>

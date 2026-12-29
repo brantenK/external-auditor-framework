@@ -1263,7 +1263,7 @@ def render(wb, paper: Paper, header: list[tuple[str, Any]], title: str, main_she
         """Label and value rows. One with nothing in it is on the screen alone, to be typed on."""
         for label, value in pairs:
             sheet.spare = not recorded(value)
-            if live is not None or not sheet.spare:
+            if (live is not None and isinstance(value, Edit)) or not sheet.spare:
                 sheet.pairs([(label, value)])
         sheet.spare = False
     sheet.pairs(items)

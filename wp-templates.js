@@ -101,9 +101,10 @@ const eafWpTemplates = (function () {
     return `${pct.toFixed(1)}%`;
   }
 
-  function wpTick(letters, ref, colour) {
-    const safeRef = ref ? `<span class="wp750-tick-ref"${colour ? ` style="color:${esc(colour)}"` : ""}>${esc(ref)}</span>` : "";
-    return `<span class="wp750-tick"><b>B</b><sup>${esc(letters)}</sup>${safeRef}</span>`;
+  const TICK_WORDS = { TB: "Agrees to the trial balance", PYTB: "Agrees to last year's trial balance", AFS: "Agrees to the financial statements", PYAFS: "Agrees to last year's financial statements", GL: "Agrees to the ledger" };
+
+  function wpTick(letters) {
+    return `<span class="wp750-said">${esc(TICK_WORDS[letters] || letters)}</span>`;
   }
 
   function slugifyField(name) {

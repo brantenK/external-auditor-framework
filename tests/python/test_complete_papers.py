@@ -102,7 +102,7 @@ class CompletePaperTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
 
     def export(self, eng: dict | None = None, code: str = "750", in_words: bool = False, **options):
-        with mock.patch.object(wpe, "IN_WORDS", {code} if in_words else set()):  # The ticks themselves are tested here, so they are left as they are.
+        with mock.patch.object(wpe, "IN_WORDS", in_words):  # The ticks themselves are tested here, so they are left as they are.
             path = wpe.export_working_paper_xlsx(eng or engagement(), code, Path(self.tmp.name) / "paper.xlsx", figures=FIGURES, **options)
         self.assertTrue(wpe.verify_workbook_casts(path)["ok"], wpe.verify_workbook_casts(path))
         return load_workbook(path)
@@ -351,8 +351,8 @@ class CompletePaperTests(unittest.TestCase):
         self.assertEqual(ae._next_year_end("2028-02-29"), "2029-02-28")
         self.assertEqual(ae._next_year_end("2026-06-15"), "2027-06-15")
 
-    def test_the_expenses_paper_needs_no_key(self) -> None:
-        self.assertEqual(wpe.IN_WORDS, {"750"})
+    def test_no_paper_needs_a_key(self) -> None:
+        self.assertIs(wpe.IN_WORDS, True)
         book = self.export(in_words=True, context={"taxRate": 0.15})
         ticks = {ref: str(self.row(book.worksheets[0], ref)[12] or "") for ref in ("O1", "A1", "G1", "C1")}
         self.assertEqual(ticks, {"O1": "Agrees to the invoice", "A1": "Analysed", "G1": "Performed as described", "C1": ""})

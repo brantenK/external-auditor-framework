@@ -244,21 +244,21 @@
         <span class="wb-fx" aria-hidden="true">fx</span>
         <textarea class="wb-formula" rows="1" aria-label="What is in the cell" spellcheck="true"></textarea>
       </div>
-      <div class="wb-tools" role="toolbar" aria-label="On this sheet"></div>
+      <div class="wb-strip"><div class="wb-tools" role="toolbar" aria-label="On this sheet"></div><span class="wb-message" role="status"></span></div>
       <div class="wb-view" tabindex="0" role="grid" aria-label="Working paper" aria-describedby="${id}-help">
         <div class="wb-canvas">
           <div class="wb-letters" aria-hidden="true"><div class="wb-corner"></div></div>
-          <div class="wb-body"><div class="wb-float" aria-hidden="true"></div><div class="wb-numbers" aria-hidden="true"></div><div class="wb-cells" role="rowgroup"></div><div class="wb-range" hidden></div><div class="wb-cursor" hidden><span class="wb-handle"></span></div></div>
+          <div class="wb-body"><div class="wb-float" aria-hidden="true"></div><div class="wb-numbers" aria-hidden="true"></div><div class="wb-side" aria-hidden="true" hidden></div><div class="wb-cells" role="rowgroup"></div><div class="wb-range" hidden></div><div class="wb-cursor" hidden><span class="wb-handle"></span></div></div>
         </div>
       </div>
       <p class="wb-help" id="${id}-help">Move with the arrow keys. Type to fill in a cell, Enter to keep it, Escape to leave it as it was. Control and Page Down opens the next sheet.</p>
       <div class="wb-foot"><div class="wb-turn"><button type="button" data-turn="-1" aria-label="Earlier sheets">&#9666;</button><button type="button" data-turn="1" aria-label="Later sheets">&#9656;</button></div>
         <div class="wb-tabs" role="tablist" aria-label="Sheets"></div>
-        <div class="wb-status"><span class="wb-message" role="status"></span><span class="wb-sum"></span>
+        <div class="wb-status"><span class="wb-sum"></span>
           <span class="wb-zoom"><button type="button" data-zoom="-1" aria-label="Smaller">&minus;</button><button type="button" data-zoom="0" class="wb-zoom-now" aria-label="Fit the sheet to the window"></button><button type="button" data-zoom="1" aria-label="Larger">+</button></span></div></div>
       <ul class="wb-list" role="listbox" hidden></ul>`;
     const $ = (name) => el.querySelector(`.wb-${name}`);
-    const view = $("view"), cellsEl = $("cells"), numbersEl = $("numbers"), lettersEl = $("letters"), bodyEl = $("body"), floatEl = $("float"), cursorEl = $("cursor"), rangeEl = $("range");
+    const view = $("view"), cellsEl = $("cells"), numbersEl = $("numbers"), lettersEl = $("letters"), bodyEl = $("body"), floatEl = $("float"), cursorEl = $("cursor"), rangeEl = $("range"), sideEl = $("side");
     const nameEl = $("name"), formulaEl = $("formula"), listEl = $("list"), messageEl = $("message");
 
     let model = null, sheet = null, lay = null, zoom = 0, scale = 1;
@@ -285,6 +285,7 @@
       $("canvas").style.width = `${GUTTER + width + 40}px`;
       bodyEl.style.height = `${height + 60}px`;
       cellsEl.style.width = `${width}px`;
+      cellsEl.style.height = `${height}px`;
       lettersEl.innerHTML = `<div class="wb-corner"></div>${widths.map((_, at) => `<div class="wb-letter" data-col="${at + 1}" style="left:${GUTTER + x[at]}px;width:${x[at + 1] - x[at]}px">${letter(at + 1)}<span class="wb-grip" data-grip="${at + 1}"></span></div>`).join("")}`;
       $("zoom-now").textContent = `${Math.round(scale * 100)}%`;
       view.setAttribute("aria-rowcount", sheet.rows.length);
@@ -333,7 +334,25 @@
         drawn = [first, last];
       }
       drawHeading();
+      drawSide(force);
       drawCursor();
+    }
+
+    // The first column stays in view on a sheet that is wider than the window.
+    function drawSide(force) {
+      const on = view.scrollLeft > 4 && lay.x[lay.cols] > view.clientWidth;
+      const key = on ? `${sheet.name}:${drawn}:${Math.round(scale * 100)}` : "";
+      sideEl.hidden = !on;
+      el.classList.toggle("is-sideways", on);
+      if (!on || (!force && sideEl.dataset.for === key)) return;
+      sideEl.dataset.for = key;
+      sideEl.style.width = `${lay.x[1]}px`;
+      const rows = [];
+      for (let r = drawn[0]; r <= drawn[1]; r += 1) {
+        const cell = sheet.rows[r][2].find((one) => one.c === 1);
+        rows.push(`<div class="wb-row" style="top:${lay.y[r]}px;height:${lay.y[r + 1] - lay.y[r]}px">${cell ? cellHtml({ ...cell, w: 1 }, r).replace(/ id="[^"]*"/, "").replace(' role="gridcell"', "") : ""}</div>`);
+      }
+      sideEl.innerHTML = rows.join("");
     }
 
     // The headings of the table being read stay in view, as they do for a table in Excel.
@@ -414,7 +433,7 @@
       const top = lay.y[area.r1], bottom = lay.y[area.r2 + 1], left = lay.x[area.c1 - 1], right = Math.min(lay.x[area.c2], left + view.clientWidth - GUTTER - 20);
       if (top - head < view.scrollTop) view.scrollTop = Math.max(0, top - head - 2);
       else if (bottom > view.scrollTop + view.clientHeight - HEAD - 16) view.scrollTop = Math.min(top - 2, bottom - view.clientHeight + HEAD + 18);
-      if (left < view.scrollLeft) view.scrollLeft = left;
+      if (left < view.scrollLeft + (left && lay.x[lay.cols] > view.clientWidth ? lay.x[1] : 0)) view.scrollLeft = Math.max(0, left - (left ? lay.x[1] : 0));
       else if (right > view.scrollLeft + view.clientWidth - GUTTER - 16) view.scrollLeft = right - view.clientWidth + GUTTER + 18;
     }
 
@@ -679,13 +698,19 @@
       // One copied value goes into every cell chosen.
       const single = table.length === 1 && table[0].length === 1;
       const down = single ? where.r2 - where.r1 + 1 : table.length, across = single ? where.c2 - where.c1 + 1 : table[0].length;
+      // Some cells here are joined across columns. A table from this workbook has gaps under them. One from elsewhere
+      // doesn't, so its columns go to the cells one after the other.
+      const starts = [];
+      for (let c = where.c1; c <= lay.cols; c += 1) if ((cellAt(where.r1, c)?.c ?? c) === c) starts.push(c);
+      const gaps = !single && table.some((row) => row.some((text, j) => text !== "" && !starts.includes(where.c1 + j)));
       const changes = [];
       let skipped = 0, wrong = "";
       for (let i = 0; i < down; i += 1) {
         for (let j = 0; j < across; j += 1) {
           const text = single ? table[0][0] : table[i][j];
           if (text === undefined) continue;
-          const c = where.c1 + j, cell = cellAt(where.r1 + i, c);
+          const c = gaps ? starts[j] : where.c1 + j, cell = c ? cellAt(where.r1 + i, c) : null;
+          if (!c) { if (text !== "") skipped += 1; continue; }
           if (cell && cell.c !== c) { if (text !== "") skipped += 1; continue; }
           const spill = cell && cell.e ? null : beyond(where.r1, i, c);
           const target = cell && cell.e ? cell : spill && spill.cell;
@@ -697,7 +722,7 @@
       }
       if (!changes.length) { say(wrong || options.locked(sheet, cellAt(sel.r, sel.c), false), true); return; }
       if (!keep(changes)) return;
-      end = { r: Math.min(lay.rows - 1, where.r1 + down - 1), c: Math.min(lay.cols, where.c1 + across - 1) };
+      end = { r: Math.min(lay.rows - 1, where.r1 + down - 1), c: Math.min(lay.cols, gaps ? starts[Math.min(across, starts.length) - 1] : where.c1 + across - 1) };
       drawCursor();
       say(`Pasted ${changes.length} cell${changes.length === 1 ? "" : "s"}.${skipped ? ` ${skipped} left out${wrong ? `: ${wrong}` : ", because they are not typed here."}` : ""}`, Boolean(skipped));
     }
@@ -781,7 +806,7 @@
       } else if (event.target.closest(".wb-body, .wb-letters")) {
         if (editor && !finish()) { event.preventDefault(); return; }
         if (head) { sel = anchor(0, Number(head.dataset.col)); end = { r: lay.rows - 1, c: Number(head.dataset.col) }; drawCursor(); describe(); } else if (side) { const r = Number(side.dataset.row); sel = anchor(r, 1); end = { r, c: lay.cols }; drawCursor(); describe(); } else if (event.target.closest(".wb-handle")) drag = { kind: "fill", from: area() };
-        else if (event.target.closest(".wb-float")) return;
+        else if (event.target.closest(".wb-float, .wb-side")) return;
         else {
           const { r, c } = spotOf(event);
           select(r, c, event.shiftKey);
