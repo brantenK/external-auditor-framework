@@ -134,7 +134,12 @@ export default async function signoff() {
           await row.locator('[data-proc-field="evidenceRef"]').fill("Client documents");
           await row.locator("[data-proc-status]").selectOption("Tested");
         }
-        if (await page.locator("#wpSectionConclusion").count()) await page.fill("#wpSectionConclusion", "The balance is fairly stated");
+        for (const id of await page.$$eval("#sampleTestsCard tr[data-sample-id]:not(.sample-more)", (els) => els.map((el) => el.dataset.sampleId))) {
+          const row = page.locator(`#sampleTestsCard tr[data-sample-id="${id}"]:not(.sample-more)`);
+          await row.locator('[data-sample-field="evidenceRef"]').fill("Client documents");
+          await row.locator('[data-sample-field="result"]').selectOption("Verified");
+        }
+        await page.fill("#wpSectionConclusion", "The balance is fairly stated");
         await saved();
         await shot(`work done ${code}`);
       }
@@ -159,6 +164,8 @@ export default async function signoff() {
       await page.selectOption("#faConclusion", "Consistent with audit evidence");
       await page.selectOption("#gcConclusion", "No material uncertainty");
       await page.fill("#gcPeriod", "2028-03-31"); await page.fill("#gcEvidence", "Client documents");
+      await page.fill("#repAfsDate", "2027-03-01");
+      await each("[data-afs]", (el) => el.check());
       await page.selectOption("#repOpinion", "Unmodified");
       await page.fill("#repOpinionBasis", "Sufficient evidence, no material misstatement");
       await page.fill("#repOpinionBy", "Thandi Partner"); await page.fill("#repOpinionDate", "2027-03-05");

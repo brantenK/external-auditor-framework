@@ -3432,13 +3432,20 @@ let groupActorName = '';
       if (reason.startsWith("Independence")) return ["planning", "#indConfirmed"];
       if (reason.startsWith("Engagement profile")) return ["planning", "#profEngagementType, [data-profile-field]"];
       if (/materiality/i.test(reason)) return ["setup", "#matOm, #matConfirmedBy"];
+      if (reason.startsWith("Service organisation")) return ["planning", "#serviceOrganisationsCard input"];
+      if (reason.startsWith("Relying on a control")) return ["planning", "#controlTestsCard input, #controlTestsCard textarea"];
       if (/walkthrough|control/i.test(reason)) return ["planning", "[data-wt-row], #btnAddWalkthrough"];
       return ["planning", "#btnAddRisk"];
     }
     if (area === "completion") {
       if (/^RP-\d{2}$/.test(reason)) return ["completion", `[data-rep-status="${reason}"]`];
       if (reason.startsWith("Going concern")) return ["completion", "#gcConclusion"];
+      if (reason.startsWith("AFS approval")) return ["completion", "#repAfsDate"];
       if (reason.startsWith("AFS")) return ["completion", "#afsAdjustedTbTotal"];
+      if (reason.startsWith("Audit opinion")) return ["completion", "#repOpinion"];
+      if (reason.startsWith("Control weakness")) return ["completion", "#controlDeficienciesCard input"];
+      if (/reportable irregularit/i.test(reason)) return ["completion", "#irregularitiesCard select"];
+      if (reason.startsWith("Other information")) return ["completion", "#otherInformationCard input"];
       if (reason.startsWith("Final analytical")) return ["completion", "#faConclusion"];
       if (reason.startsWith("Accounting estimates")) return ["completion", "[data-est-field]"];
       return ["completion", "[data-ev-field], #btnAddEvent"];
@@ -3446,6 +3453,8 @@ let groupActorName = '';
     if (reason === "No audit sections configured") return ["wizard", ""];
     if (/^(TB-to-GL|TB-GL|GL reconciliation|Evidence request)|accounts? .*in no section|not covered/i.test(reason)) return ["data", ""];
     if (/^Journal /.test(reason)) return ["exceptions", ""];
+    const sample = /^Sample .+? \((\S+) [^)]*\):/.exec(reason);
+    if (sample) return ["paper", sample[1]];
     return ["paper", reason.replace(/^Risk .*?(?:: section | in )(\S+).*$/, "$1").split(/[: ]/, 1)[0]];
   }
 
@@ -3469,6 +3478,9 @@ let groupActorName = '';
       "AFS tie-out needs adjusted TB and financial statement totals": "Agree the financial statements to the trial balance",
       "AFS comparatives not agreed": "Agree last year's figures in the financial statements",
       "AFS cash flow statement not agreed": "Agree the cash flow statement",
+      "AFS approval date and reporting checklist": "Enter the date the statements were approved, and finish the reporting checklist",
+      "Audit opinion, basis, sign-off and date": "Record the opinion, its basis, who decided it and when",
+      "Going concern assessment and evidence": "Conclude on going concern, with the period and evidence",
       "Subsequent event treatment and evidence": "Decide how each later event is treated, with evidence",
       "AFS tie-out record is missing or invalid": "Agree the financial statements to the trial balance",
     })[text] || text
@@ -3491,17 +3503,20 @@ let groupActorName = '';
       const to = closeoutTarget("coverage", reason);
       const sec = to[0] === "paper" && leadSheetSection(eng, to[1]);
       if (!sec) { data.push({ text: plainReason(reason), to: to[0] === "paper" ? ["data", ""] : to }); continue; }
-      if (!papers.has(sec.code)) papers.set(sec.code, { sec, open: [], notes: [] });
+      if (!papers.has(sec.code)) papers.set(sec.code, { sec, open: [], notes: [], samples: new Set() });
+      const sample = /^Sample (.+?) \(/.exec(reason);
+      if (sample) { papers.get(sec.code).samples.add(sample[1]); continue; }
       const rest = reason.startsWith(`${to[1]}: `) ? reason.slice(to[1].length + 2) : reason;
       if ((sec.assertions || []).includes(rest) || /^lead schedule procedure .* remains open$/.test(rest)) papers.get(sec.code).open.push(rest);
       else if (/conclusion is blank$/.test(rest)) papers.get(sec.code).notes.push(/^schedule (\S+)/.test(rest) ? `conclude on ${RegExp.$1}` : "write the conclusion");
       else papers.get(sec.code).notes.push(rest);
     }
     add("data", "Client records and evidence", data);
-    add("papers", "Working papers", [...papers.values()].map(({ sec, open, notes }) => {
+    add("papers", "Working papers", [...papers.values()].map(({ sec, open, notes, samples }) => {
       const progress = sectionProgress(sec);
       const left = progress.total - progress.done;
-      const parts = [open.length && left ? `${left} of ${progress.total} procedures to finish` : open.length ? "procedures to finish" : "", ...notes].filter(Boolean);
+      const parts = [open.length && left ? `${left} of ${progress.total} procedures to finish` : open.length ? "procedures to finish" : "",
+        samples.size ? `${samples.size} sample item${samples.size === 1 ? "" : "s"} to test` : "", ...notes].filter(Boolean);
       return { name: `${schemeRefForArea(sec.areaId || sec.code)} ${sec.name || ""}`.trim(), text: parts.slice(0, 3).join(", ") + (parts.length > 3 ? ` and ${parts.length - 3} more` : ""), to: ["paper", sec.code] };
     }));
     const openExceptions = (eng.exceptions || []).filter((row) => !/^(closed|cleared|resolved)$/i.test(String(row.status || "")));
@@ -7471,6 +7486,70 @@ let groupActorName = '';
       : ((leadSheetDef(code) || {}).workingPapers || []);
   }
 
+  // Items chosen for testing on a section, with the document each was agreed to and the result.
+  const SAMPLE_RESULTS = [["", "Not tested yet"], ["Verified", "Agrees to the document"], ["Exception", "Does not agree"], ["Alternative", "No document, other work done"]];
+  const testingRow = (block, id) => (Array.isArray(block?.testingRows) ? block.testingRows.find((row) => row && row.sampleId === id) : block?.testingRows?.[id]) || null;
+
+  function sampleTestsHtml(eng, sec, block) {
+    const samples = sec.code === "700" ? [] : (eng.samples || []).filter((row) => String(row.section || "").trim() === sec.code && row.sampleId);
+    if (!samples.length) return "";
+    const tested = samples.filter((sample) => String(testingRow(block, sample.sampleId)?.result || sample.result || "")).length;
+    return `<div class="card" id="sampleTestsCard">
+      <div class="card-header"><div><h2 class="card-title">Samples to test</h2>
+        <div class="card-sub">${tested} of ${samples.length} tested. Agree each one to a document that did not come from the ledger.</div></div></div>
+      <div class="table-scroll"><table class="review-table sample-tests"><thead><tr><th>Item</th><th class="num">Ledger</th><th class="num">Document</th><th>Evidence</th><th>Result</th><th>Note</th></tr></thead><tbody>
+      ${samples.map((sample) => {
+        const id = sample.sampleId;
+        const row = testingRow(block, id) || {};
+        const result = String(row.result || sample.result || "");
+        const gap = String(row.doc?.amount ?? "").trim() && parseMoney(row.doc.amount) !== null && parseMoney(sample.amount) !== null
+          ? parseMoney(row.doc.amount) - Math.abs(parseMoney(sample.amount)) : 0;
+        const field = (key, value, extra = "") => `<input class="input" data-sample-field="${key}" value="${esc(value ?? "")}" aria-label="${esc({ amount: "Amount on the document", evidenceRef: "Evidence", notes: "Note" }[key] || key)} for ${esc(sample.reference || id)}" ${extra} />`;
+        const more = result === "Exception" ? `<label class="proc-field"><span>Which exception</span><select class="select-input" data-sample-field="exceptionRef">
+              <option value="">Choose the exception</option>${(eng.exceptions || []).map((ex) => `<option value="${esc(ex.id)}" ${row.exceptionRef === ex.id ? "selected" : ""}>${esc(ex.id)} ${esc(String(ex.actual || ex.sourceRef || "").slice(0, 60))}</option>`).join("")}</select></label>
+              <button type="button" class="btn btn-sm" data-sample-exception>Add an exception</button>`
+          : result === "Alternative" ? [["alternativeReason", "What was done instead, and why"], ["alternativeSupport", "Evidence for it"], ["reviewedBy", "Reviewed by"]].map(([key, words]) =>
+            `<label class="proc-field"><span>${words}</span><input class="input" data-sample-field="${key}" value="${esc(row[key] || "")}" ${key === "alternativeSupport" ? 'list="wpEvidenceRefs"' : ""} /></label>`).join("") : "";
+        const wanting = result === "Verified" && !String(row.evidenceRef || "").trim() ? "Add the evidence to finish this one."
+          : result === "Exception" && !row.exceptionRef ? "Choose or add the exception to finish this one."
+          : Math.abs(gap) > 0.005 && result === "Verified" ? `The document differs from the ledger by ${formatMoney2(gap, eng)}.` : "";
+        return `<tr data-sample-id="${esc(id)}"><td><strong>${esc(sample.reference || id)}</strong><div class="card-sub">${esc([sample.date, sample.description].filter(Boolean).join(" · "))}</div></td>
+          <td class="num">${esc(formatMoney2(sample.amount, eng))}</td>
+          <td>${field("amount", row.doc?.amount, 'inputmode="decimal"')}</td>
+          <td>${field("evidenceRef", row.evidenceRef, 'list="wpEvidenceRefs" placeholder="Choose a document"')}</td>
+          <td><select class="select-input" data-sample-field="result" aria-label="Result for ${esc(sample.reference || id)}">${SAMPLE_RESULTS.map(([value, words]) => `<option value="${value}" ${value.toLowerCase() === result.toLowerCase() ? "selected" : ""}>${words}</option>`).join("")}</select></td>
+          <td>${field("notes", row.notes)}</td></tr>
+          ${more || wanting ? `<tr class="sample-more" data-sample-id="${esc(id)}"><td colspan="6">${more}${wanting ? `<p class="proc-note is-waiting" role="status">${esc(wanting)}</p>` : ""}</td></tr>` : ""}`;
+      }).join("")}</tbody></table></div></div>`;
+  }
+
+  function bindSampleTests(container, eng, sec, block) {
+    container.querySelectorAll("[data-sample-field]").forEach((el) => el.addEventListener("change", () => {
+      const id = el.closest("[data-sample-id]").dataset.sampleId;
+      const sample = (eng.samples || []).find((row) => row.sampleId === id);
+      let row = testingRow(block, id);
+      if (!row) {
+        row = { sampleId: id, section: sec.code, reference: sample?.reference || "", amount: sample?.amount ?? "", doc: {}, result: "", evidenceRef: "", exceptionRef: "", notes: "" };
+        if (sample?.paper) row.paper = sample.paper;
+        if (Array.isArray(block.testingRows) && block.testingRows.length) block.testingRows.push(row);
+        else {
+          if (!block.testingRows || Array.isArray(block.testingRows)) block.testingRows = {};
+          block.testingRows[id] = row;
+        }
+      }
+      const key = el.dataset.sampleField;
+      const value = el.value.trim();
+      if (key === "amount") row.doc = { ...row.doc, amount: value === "" ? "" : parseMoney(value) ?? value };
+      else row[key] = value;
+      if (key === "evidenceRef") row.doc = { ...row.doc, evidenceRef: value };
+      if (key === "result") row.alternativeProcedure = value === "Alternative";
+      if (!sec.leadSheet) sec.leadSheet = block;
+      markPending(eng, "sections");
+      renderSoon();
+    }));
+    container.querySelectorAll("[data-sample-exception]").forEach((el) => el.addEventListener("click", openAddExceptionModal));
+  }
+
   function renderPaperWork(container, eng, sec, block) {
     const area = wpFindAreaDef(sec.areaId || sec.code) || wpLegacyLeadAreaDef(sec.code);
     const procedures = Array.isArray(sec.procedures) ? sec.procedures : (sec.procedures = []);
@@ -7518,9 +7597,11 @@ let groupActorName = '';
         ${standard.added.length ? `<div class="banner banner-info proc-add"><div><strong>${standard.added.length} standard procedure${standard.added.length === 1 ? " is" : "s are"} not in this paper yet.</strong> Adding ${standard.added.length === 1 ? "it" : "them"} changes nothing you have done.</div><button type="button" class="btn btn-sm" id="btnAddStandard">Add ${standard.added.length === 1 ? "it" : "them"}</button></div>` : ""}
         ${[...groups].map(([label, items]) => `<h3 class="proc-group-title">${esc(label)}</h3><ol class="proc-list">${items.map(row).join("")}</ol>`).join("")}
       </div>
-      ${sheets.some((sheet) => sheet.key === "conclusion") ? "" : `<div class="card"><label class="card-title" for="wpSectionConclusion">Conclusion on this section</label>
-        <textarea class="textarea" id="wpSectionConclusion" rows="3" placeholder="What the work shows, and whether the balance is fairly stated">${esc((block && block.conclusion) || "")}</textarea></div>`}`;
+      ${sampleTestsHtml(eng, sec, block)}
+      <div class="card"><label class="card-title" for="wpSectionConclusion">Conclusion on this section</label>
+        <textarea class="textarea" id="wpSectionConclusion" rows="3" placeholder="What the work shows, and whether the balance is fairly stated">${esc((block && block.conclusion) || "")}</textarea></div>`;
     if (eng.sealed) return;
+    bindSampleTests(container, eng, sec, block);
     const keep = () => markPending(eng, "sections");
     container.querySelectorAll("[data-proc]").forEach((li) => {
       const proc = procedures[Number(li.dataset.proc)];

@@ -2294,3 +2294,10 @@ th {
 
 .two-lists { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; font-size: 13px; }
 .two-lists ul { margin: 6px 0 0; padding-left: 18px; color: var(--text-muted); line-height: 1.6; }
+
+.sample-tests td { vertical-align: middle; }
+.sample-tests .input, .sample-tests .select-input { width: 100%; min-width: 108px; }
+.sample-tests [data-sample-field="amount"] { text-align: right; font-variant-numeric: tabular-nums; }
+.sample-more td { border-top: 0; padding-top: 0; }
+.sample-more .proc-field { grid-template-columns: 190px minmax(0, 460px); }
+.sample-more .proc-note.is-waiting { margin-left: 0; }
