@@ -15,6 +15,7 @@ import io
 import json
 import sys
 import tempfile
+import unicodedata
 if sys.platform == "win32":
     import msvcrt
 else:
@@ -6494,6 +6495,18 @@ def _entry(record: dict) -> dict:
             ("ref", "section", "type", "file", "sha256", "bytes", "indexedAt", "addedBy", "note")}
 
 
+def _evidence_ref(name: str, taken=()) -> str:
+    """A document's name in the letters a reference can hold, told apart from the ones taken. Same rule as server.mjs."""
+    kind = Path(name).suffix
+    text = unicodedata.normalize("NFKD", Path(name).name[:-len(kind)] if kind else Path(name).name)
+    text = re.sub(r"[^A-Za-z0-9 ._-]+", " ", re.sub("[\u0300-\u036f]", "", text))
+    text = re.sub(r"^[^A-Za-z0-9]+", "", re.sub(r"\s+", " ", text)).strip() or "Document"
+    kind = re.sub(r"[^A-Za-z0-9]", "", kind)
+    tails = [""] + ([f" {kind}"] if kind else []) + [f" {number}" for number in range(2, len(taken) + 3)]
+    references = (text[:80 - len(tail)].strip() + tail for tail in tails)
+    return next(reference for reference in references if reference not in taken)
+
+
 def index_evidence(payload: dict) -> dict:
     child = engagement_dir(payload.get("folder", ""))
     eng = read_engagement(child)
@@ -6505,20 +6518,42 @@ def index_evidence(payload: dict) -> dict:
     actor = _actor(payload.get("actor"))
     index = _evidence_index(child)
     known = {row.get("ref"): row for row in index}
-    added, skipped, changed = [], [], []
+    added, skipped, changed, refused = [], [], [], []
     entries = payload.get("entries")
-    if entries is None and payload.get("scan") is True:
+    scanning = entries is None and payload.get("scan") is True
+    if scanning:
         entries = []
+        taken = set(known)
         evidence_dir = child / "05_Evidence"
         for path in sorted(evidence_dir.rglob("*")):
-            if not path.is_file() or path.name.startswith("~$"):
+            if (not path.is_file() or path.name.startswith(("~$", "."))
+                    or path.name.casefold() in {"thumbs.db", "desktop.ini"}):
                 continue
             relative = path.relative_to(child).as_posix()
             if relative.startswith("05_Evidence/_archive/") or path in {evidence_path(child), requests_path(child)}:
                 continue
-            entries.append({"ref": path.stem, "file": relative, "type": path.suffix.lstrip(".").lower(),
+            # One document that can't be listed is named with its reason, and the others still are.
+            if path.stat().st_size == 0:
+                refused.append({"file": relative, "reason": "The document is empty."})
+                continue
+            digest_value = file_hash(path)
+            listed = [row for row in index if row.get("file") == relative]
+            if listed:
+                if any(row.get("sha256") == digest_value for row in listed):
+                    skipped.append(listed[0].get("ref"))
+                else:
+                    refused.append({"file": relative, "reason": "The document changed after it was listed. "
+                                    "Save the new version under a new name and keep the old one."})
+                continue
+            plain = _evidence_ref(path.name)
+            if known.get(plain, {}).get("sha256") == digest_value:
+                skipped.append(plain)
+                continue
+            reference = _evidence_ref(path.name, taken)
+            taken.add(reference)
+            entries.append({"ref": reference, "file": relative, "type": path.suffix.lstrip(".").lower(),
                             "section": payload.get("section", "")})
-    if not isinstance(entries, list) or not entries:
+    if not isinstance(entries, list) or not (entries or scanning):
         raise EngineError("Send evidence entries, or scan: true to index 05_Evidence.")
     for item in entries:
         if not isinstance(item, dict):
@@ -6599,7 +6634,7 @@ def index_evidence(payload: dict) -> dict:
             "substantiveGeneration": eng.get("substantiveGeneration", 0) + 1,
             "reviewGeneration": eng.get("reviewGeneration", 0) + 1,
         })
-    return {"indexed": len(added), "skipped": len(skipped), "entries": added,
+    return {"indexed": len(added), "skipped": len(skipped), "refused": refused, "entries": added,
             "total": len(index), "path": str(evidence_path(child))}
 
 
