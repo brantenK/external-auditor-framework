@@ -10,6 +10,7 @@
  */
 import http from "node:http";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash, randomUUID } from "node:crypto";
@@ -273,9 +274,9 @@ function assertJsonContentType(req) {
   }
 }
 
-async function readJsonBody(req) {
+async function readJsonBody(req, limit = JSON_LIMIT) {
   assertJsonContentType(req);
-  const raw = await readBody(req, JSON_LIMIT);
+  const raw = await readBody(req, limit);
   if (!raw.length) return {};
   try {
     return JSON.parse(raw.toString("utf8"));
@@ -665,7 +666,8 @@ async function route(req, res) {
 
   // ---- Generic allowlisted engine operations ----
   if (pathname === "/api/op" && req.method === "POST") {
-    const body = await readJsonBody(req);
+    // A sample population can hold tens of thousands of ledger lines.
+    const body = await readJsonBody(req, FILE_LIMIT);
     const allowed = new Set([
       "sync-all", "export-history", "export-allocation", "verify-archive", "log-history", "preview-allocation",
       "save-recons", "reconcile-accounts", "select-sample", "save-samples", "index-evidence",
@@ -1130,6 +1132,90 @@ async function route(req, res) {
       });
       if (outcome.error) return fail(res, outcome.status, outcome.error.code, outcome.error.message, outcome.error);
       return sendJson(res, outcome.status, outcome.body);
+    }
+
+    // Reads a client file and shows what is in it (commit=0), or brings it in and keeps the original.
+    if (rest === "/import" && req.method === "POST") {
+      const q = (key) => String(url.searchParams.get(key) || "").trim();
+      const commit = q("commit") === "1";
+      const name = path.basename(q("name").replace(/\\/g, "/")).replace(/[<>:"|?*\0-\x1f]/g, "_");
+      const ext = path.extname(name).toLowerCase();
+      if (ext === ".xls") {
+        return fail(res, 422, "EFORMAT", "This is an old Excel format. Open the file in Excel, save it as .xlsx or .csv, and choose it again.");
+      }
+      if (![".csv", ".txt", ".xlsx"].includes(ext)) {
+        return fail(res, 422, "EFORMAT", "Choose an Excel (.xlsx) or CSV file. Other kinds of file can't be read as figures.");
+      }
+      const bytes = await readBody(req, FILE_LIMIT);
+      if (!bytes.length) return fail(res, 422, "EEMPTY", "The file is empty.");
+      if (ext === ".xlsx" && bytes.subarray(0, 2).toString("latin1") !== "PK") {
+        return fail(res, 422, "EFORMAT", "This file is named .xlsx but isn't an Excel workbook. Open it in Excel and save it again.");
+      }
+      const locks = commit ? excelLocks(PATHS, meta.folderName) : [];
+      if (locks.length) {
+        return fail(res, 423, "ELOCK", `Close the open workbook and retry. Locked: ${locks.join(", ")}`, { locks });
+      }
+      if (commit && meta.sealed) return fail(res, 423, "ELOCK", "This file is sealed, so nothing can be added to it.");
+      const input = {
+        folder: meta.folderName, kind: q("kind") || "tb", period: q("period"), amountFormat: q("amountFormat"),
+        coverageType: q("coverageType"), coverageNote: q("coverageNote"), currency: meta.currency || undefined,
+        replace: q("replace") === "1", replaceReason: q("replaceReason"), commit,
+      };
+      const stem = path.basename(name, path.extname(name)) || "import";
+      const readAs = ext === ".txt" ? ".csv" : ext;
+      const run = async (source) => runEngine(PATHS, ["--error-format", "json", "stage-import"], { input: JSON.stringify({ ...input, source }) });
+      let result;
+      let keptAs = "";
+      if (!commit) {
+        const temp = fs.mkdtempSync(path.join(os.tmpdir(), "eaf-import-"));
+        try {
+          const file = path.join(temp, stem + readAs);
+          fs.writeFileSync(file, bytes);
+          result = await run(file);
+        } finally {
+          fs.rmSync(temp, { recursive: true, force: true });
+        }
+      } else {
+        result = await withFileLock(PATHS.writeLockFile, async () => {
+          const now = findEngagement(readLive(PATHS.liveFile), meta.id);
+          if (q("rev") && now?.revision !== q("rev")) {
+            throw Object.assign(new Error("The file changed while you were working. Look at the preview again, then bring it in."), { statusCode: 409, code: "EREV" });
+          }
+          const root = path.join(PATHS.dataRoot, meta.folderName, "01_Source_Data");
+          fs.mkdirSync(root, { recursive: true });
+          let target = path.join(root, stem + readAs);
+          for (let n = 2; fs.existsSync(target) && !fs.readFileSync(target).equals(bytes); n += 1) {
+            target = path.join(root, `${stem}-${n}${readAs}`);
+          }
+          const isNew = !fs.existsSync(target);
+          if (isNew) fs.writeFileSync(target, bytes, { flag: "wx" });
+          const outcome = await run(target);
+          if (outcome.code !== 0 && isNew) fs.rmSync(target, { force: true });
+          else keptAs = path.basename(target);
+          return outcome;
+        });
+      }
+      const parsed = parseEngineJson(result.stdout);
+      if (result.code !== 0 || !parsed) {
+        const problem = parseEngineJson(result.stderr);
+        const message = problem?.message || "The file could not be read.";
+        const status = problem?.code === "revision" ? 409 : ["sealed", "locked"].includes(problem?.code) ? 423 : 422;
+        return fail(res, status, "EIMPORT", message);
+      }
+      const { rows = [], path: _path, ...summary } = parsed;
+      if (commit) {
+        const projection = await syncAll(PATHS);
+        appendAudit(PATHS, {
+          actor: q("by") || "App user", role: "preparer", source: "http", engagementId: meta.id, folder: meta.folderName,
+          action: "import.put", fields: [input.kind, keptAs], outcome: "applied", sha256: parsed.fileSha256,
+        });
+        EVENT_HUB.emit("engagement_updated", { engagementId: meta.id, op: "import" });
+        if (projection.code !== 0) return fail(res, 503, "ESYNC", "The file was brought in, but the screen could not refresh. Reload the page.");
+      }
+      return sendJson(res, 200, {
+        ok: parsed.ok !== false, ...stamp(readLive(PATHS.liveFile)),
+        result: { ...summary, keptAs, sample: rows.slice(0, 8) },
+      });
     }
 
     if (rest === "/files" && req.method === "GET") {

@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- **Bring in client records by choosing a file:** Data has one place for the trial balance, the general ledger, last year's trial balance and the customer or supplier ageing. Choose or drop an Excel or CSV file, check the row count, totals and first lines, then bring it in. The original is kept in `01_Source_Data`. Once the trial balance and the ledger are both in, they are compared straight away.
+- **Replacing a wrong or corrected file:** a corrected file for the same period can take the place of the earlier one, with a reason. The earlier one stays on file and in the history. Comparatives carried forward from last year's file can't be replaced.
+- **Samples from the ledger:** choose a section, tick its accounts and pick from their postings, or use a list from the client. The app shows how many items there are and what they add up to. The population used to be typed in as code.
 - **Your work saves itself:** a change is written to the client's file about a second after you stop typing, and the top bar says whether everything is saved. A file with a sign-off on it is the exception, because saving clears the sign-off. If a save is refused, the reason stays on screen and nothing typed is lost. If someone else changed the same thing, you choose which version to keep.
 - **The screens are tested in a real browser:** every change now runs an audit through the screens on Linux and Windows and keeps a picture of each step. The tooling is for development only and is not in the release.
 - **Accounts in no section:** Data & evidence lists every trial balance account that no section covers. Add each one to a lead sheet, or record why it is left out (`planning.accountExclusions` for agents). Accounts left out are listed with their balances and reasons in the close-out pack.

@@ -552,6 +552,36 @@ def imported_gl_lines(child: Path) -> list[dict]:
     return lines
 
 
+def imported_files(child: Path) -> list[dict]:
+    """What has been brought in, one line per committed import batch, for the data screens.
+
+    Attached after the revision is computed, like the ledger lines.
+    """
+    files: list[dict] = []
+    for kind in ("tb", "py", "gl", "subledger"):
+        data = load_json(_batches_path(child, kind), {})
+        for batch in (data.get("batches", []) if isinstance(data, dict) else []):
+            if not isinstance(batch, dict):
+                continue
+            files.append({
+                **{key: batch.get(key) or "" for key in (
+                    "batchId", "sourceName", "period", "coverageType", "coverageNote",
+                    "importedAt", "minDate", "maxDate", "subledgerType")},
+                "kind": kind,
+                "readOnly": bool(batch.get("readOnly")),
+                "rowCount": len(batch.get("rows") or []),
+                "totals": batch.get("totals") if isinstance(batch.get("totals"), dict) else {},
+            })
+    return files
+
+
+def _import_totals(rows: list[dict]) -> dict:
+    """Column totals of an import, so it can be agreed to the client's own totals before it is used."""
+    fields = [field for field in ("debit", "credit", "balance", "total")
+              if any(row.get(field) not in (None, "") for row in rows)]
+    return {field: _money(sum((_decimal(row.get(field) or 0, field) for row in rows), Decimal(0))) for field in fields}
+
+
 def read_engagement(child: Path, identity=None) -> dict:
     eng = load_json(child / "engagement.json", {})
     if identity is None:
@@ -669,6 +699,7 @@ def read_engagement(child: Path, identity=None) -> dict:
     eng["misstatementSummary"] = misstatement_summary(eng)
     eng["adjustedTb"] = adjusted_tb_summary(eng, child)
     eng["glLines"] = imported_gl_lines(child)
+    eng["importedFiles"] = imported_files(child)
     return eng
 
 
@@ -6592,8 +6623,13 @@ def _requested_amount_format(value) -> str:
 def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
                  currency: str = "USD", mapping_version: str = "v1", commit: bool = False, *,
                  csv_text: str = "", coverage_type: str = "", coverage_note: str = "",
-                 revision: str | None = None, amount_format: str = "") -> dict:
-    """Parse, validate, and optionally commit a TB, GL, PY, or subledger import batch."""
+                 revision: str | None = None, amount_format: str = "",
+                 replace: bool = False, replace_reason: str = "") -> dict:
+    """Parse, validate, and optionally commit a TB, GL, PY, or subledger import batch.
+
+    ``replace`` swaps out an earlier batch for the same period, with a reason. The earlier
+    batch stays on file under ``replacedBatches`` and is no longer used.
+    """
     norm_kind = str(kind or "tb").strip().casefold()
     if norm_kind not in VALID_IMPORT_KINDS:
         raise EngineError(f"Unsupported import kind {kind!r}. Choose one of: tb, gl, py, subledger.")
@@ -7051,11 +7087,23 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
             "revision": eng.get("revision", ""),
         }
 
+    replaced: list[dict] = []
+    conflicts_with: list[dict] = []
+    replace_reason = str(replace_reason or "").strip()
     if matching_batch is None:
-        for prev_batch in existing_store["batches"]:
+        for prev_batch in list(existing_store["batches"]):
             if not isinstance(prev_batch, dict):
                 continue
+            carried = str(prev_batch.get("batchId") or "").startswith("PY-RF-")
+            if norm_kind == "py" and replace and not carried:
+                replaced.append(prev_batch)
+                continue
             if norm_kind == "py" and prev_batch.get("readOnly") is True:
+                if not carried:
+                    conflicts_with.append({
+                        "batchId": prev_batch.get("batchId", ""), "sourceName": prev_batch.get("sourceName", ""),
+                        "period": prev_batch.get("period", ""), "importedAt": prev_batch.get("importedAt", ""),
+                    })
                 errors.append({
                     "row": 0,
                     "side": "py",
@@ -7077,7 +7125,14 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
                 curr_codes = {r["accountCode"] for r in parsed_rows if r["accountCode"]}
                 if prev_codes & curr_codes:
                     overlaps = True
+            if overlaps and replace:
+                replaced.append(prev_batch)
+                continue
             if overlaps:
+                conflicts_with.append({
+                    "batchId": prev_batch.get("batchId", ""), "sourceName": prev_batch.get("sourceName", ""),
+                    "period": prev_period, "importedAt": prev_batch.get("importedAt", ""),
+                })
                 errors.append({
                     "row": 0,
                     "side": "period",
@@ -7087,6 +7142,9 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
                     ),
                 })
                 break
+
+    if replaced and commit and not replace_reason:
+        raise EngineError("Say why the earlier import is being replaced.")
 
     if errors:
         if commit:
@@ -7100,6 +7158,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
             "currency": eff_currency,
             "mappingVersion": eff_mapping,
             "errors": errors,
+            "conflictsWith": conflicts_with,
             "rowCount": 0,
             "rows": [],
         }
@@ -7129,6 +7188,8 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
             "columns": sorted(columns),
             "amountFormat": detected_format,
             "rowCount": len(parsed_rows),
+            "totals": _import_totals(parsed_rows),
+            "replaces": [b.get("batchId", "") for b in replaced],
             "rows": parsed_rows,
             "errors": [],
             "warnings": warnings,
@@ -7156,15 +7217,22 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
         "importedAt": now_local(),
         "readOnly": norm_kind == "py",
         "rowCount": len(parsed_rows),
+        "totals": _import_totals(parsed_rows),
         "rows": parsed_rows,
     }
     if misread_batch is not None:
         batch_record["replacesBatchId"] = misread_batch.get("batchId", "")
         batch_record["coverageType"] = coverage_type or misread_batch.get("coverageType", "")
         batch_record["coverageNote"] = coverage_note or misread_batch.get("coverageNote", "")
-    batches = [*existing_store["batches"], batch_record]
+    if replaced:
+        batch_record["replacesBatchId"] = ", ".join(str(b.get("batchId", "")) for b in replaced)
+        batch_record["replaceReason"] = replace_reason
+    batches = [*(b for b in existing_store["batches"] if not any(b is old for old in replaced)), batch_record]
+    retired = [*(existing_store.get("replacedBatches") or []),
+               *({**old, "replacedAt": now_local(), "replacedByBatchId": batch_id, "replaceReason": replace_reason}
+                 for old in replaced)]
     _history_copy(child, "01_Source_Data", batch_file)
-    save_json(batch_file, {"kind": norm_kind, "batches": batches})
+    save_json(batch_file, {"kind": norm_kind, "batches": batches, **({"replacedBatches": retired} if retired else {})})
     entry = append_history(child, {
         "actor": "External Auditor Framework Engine",
         "phase": "01 - Source Data & Imports",
@@ -7172,7 +7240,9 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
         "action": f"Committed validated {norm_kind.upper()} import batch {batch_id}",
         "summary": f"Imported {len(parsed_rows)} row(s) from {source_name} (sha256 {file_sha256[:12]})."
                    + (f" Replaces {misread_batch.get('batchId', '')}, which read the same file with different amounts."
-                      if misread_batch is not None else "") + "".join(f" {warning}" for warning in warnings),
+                      if misread_batch is not None else "")
+                   + (f" Replaces {batch_record['replacesBatchId']}. Reason: {replace_reason}" if replaced else "")
+                   + "".join(f" {warning}" for warning in warnings),
         "sources": [source_name],
         "checks": ["No formulas", "Valid dates and amounts", "Consistent sign conventions", "No overlapping batch"],
         "evidenceStatus": "Attempted",
@@ -8277,7 +8347,7 @@ def run(args):
                 source=source,
                 kind=payload.get("kind", "tb"),
                 period=payload.get("period", ""),
-                currency=payload.get("currency", DEFAULT_CURRENCY),
+                currency=payload.get("currency", ""),
                 mapping_version=payload.get("mappingVersion", payload.get("mapping_version", "v1")),
                 commit=bool(payload.get("commit", False)),
                 csv_text=csv_text,
@@ -8285,6 +8355,8 @@ def run(args):
                 coverage_note=payload.get("coverageNote", ""),
                 revision=payload.get("revision"),
                 amount_format=payload.get("amountFormat", ""),
+                replace=payload.get("replace") is True,
+                replace_reason=payload.get("replaceReason", ""),
             )
         if bool(args.commit or (not args.file and payload.get("commit", False))):
             sync_all(DEFAULT_APP_DIR, DEFAULT_SYNC_DIR)
