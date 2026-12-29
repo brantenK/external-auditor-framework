@@ -322,8 +322,8 @@ def _exception_columns(eng: dict):
 
     def build(exceptions: list[dict]) -> tuple[list[Column], list[list]]:
         columns = [Column("Exception", width=14), Column("What was found", width=44, span=3), Column("Amount", "money", total=True),
-                   Column("Source", width=16, span=2), Column("Assertion"), Column("What became of it", width=30, span=2),
-                   Column("How it was settled", width=43, span=3)]
+                   Column("Source", width=16, span=2), Column("Assertion"), Column("Disposition: what became of it", width=30, span=2),
+                   Column("Cleared evidence and retest", width=43, span=3)]
         rows = []
         for exc in exceptions:
             item = amounts.get(str(exc.get("id"))) or {}
@@ -660,7 +660,8 @@ def export_working_paper_xlsx(
         ], body, total="Total tested", totals={"Ledger tick": Tick("^"), "Variance": Formula('=IF(COUNT(J{first}:J{last})=0,"",SUM(J{first}:J{last}))')})
         total_row = placed["total"]
         if lead_total:
-            sheet.pairs([("Balance per lead sheet", Formula(f"=E{lead_total}")), ("Not tested in detail", Formula(f"=ABS(E{lead_total})-ABS(E{total_row})"))], across=2)
+            sheet.pairs([("Balance per lead sheet", Formula(f"=E{lead_total}")), ("Not tested in detail", Formula(f"=ABS(E{lead_total})-ABS(E{total_row})")),
+                         ("Tested coverage vs lead sheet", Formula(f'=IF(E{lead_total}=0,"n/a",TEXT(ABS(E{total_row})/ABS(E{lead_total}),"0.0%"))'))], across=2)
         for row in testing:
             evidence_cited.update(part.strip() for part in str(row["docRef"]).split("/"))
     else:

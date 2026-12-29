@@ -4971,21 +4971,21 @@ let groupActorName = '';
               <option value="Agreed-upon procedures"></option>
             </datalist>
           </div>
-          <div class="field"><label for="profContinuance">New or returning client</label>
+          <div class="field"><label for="profContinuance">Continuance or acceptance</label>
             <select class="select-input" id="profContinuance" data-profile-field="continuanceOrAcceptance" style="width:100%">
               ${["", "New acceptance", "Continuance"].map((v) => `<option value="${esc(v)}" ${prof.continuanceOrAcceptance === v ? "selected" : ""}>${v || "Select…"}</option>`).join("")}
             </select>
           </div>
-          <div class="field"><label for="profMandate">Why there is an audit</label>
+          <div class="field"><label for="profMandate">Mandate / statutory basis</label>
             <input class="input" id="profMandate" data-profile-field="mandate" value="${esc(prof.mandate || "")}" placeholder="e.g. Companies Act" />
           </div>
-          <div class="field"><label for="profTimetable">Timetable</label>
+          <div class="field"><label for="profTimetable">Timetable / milestones</label>
             <input class="input" id="profTimetable" data-profile-field="timetable" value="${esc(prof.timetable || "")}" placeholder="Fieldwork, review &amp; reporting dates" />
           </div>
-          <div class="field"><label for="profApproval">Evidence of approval</label>
+          <div class="field"><label for="profApproval">Approval evidence</label>
             <input class="input" id="profApproval" data-profile-field="approvalEvidence" value="${esc(prof.approvalEvidence || "")}" placeholder="Signed engagement letter / acceptance minute ref" />
           </div>
-          <div class="field" style="grid-column:1/-1"><label for="profTeam">Team, and who does what</label>
+          <div class="field" style="grid-column:1/-1"><label for="profTeam">Team responsibilities &amp; resourcing</label>
             <textarea class="textarea" id="profTeam" data-profile-field="teamResponsibilities" rows="2" placeholder="Partner, manager, senior, preparers and specialist roles">${esc(prof.teamResponsibilities || "")}</textarea>
           </div>
         </div>
@@ -5096,26 +5096,26 @@ let groupActorName = '';
               badge: `<span class="badge ${/high|significant/i.test(risk.rating) ? "badge-open" : "badge-neutral"}">${esc(risk.rating || "Not rated")}</span>`,
               remove: `<button type="button" class="btn btn-sm" data-del-risk="${idx}">Remove this risk</button>`,
               body: `<div class="inline-form-grid">
-              <div class="field field-wide">${label("description", "What could go wrong, and why")}<textarea class="textarea" rows="2" ${at("description")}>${esc(risk.description || "")}</textarea></div>
+              <div class="field field-wide">${label("description", "Risk: what could go wrong, and why")}<textarea class="textarea" rows="2" ${at("description")}>${esc(risk.description || "")}</textarea></div>
               <div class="field">${label("section", "Working paper")}<select class="select-input" ${at("section")}>
                 ${CAT.SECTIONS.map((x) => `<option value="${x.code}" ${risk.section === x.code ? "selected" : ""}>${esc(schemeRefForArea(x.areaId || x.code))} ${esc(x.name)}</option>`).join("")}</select></div>
               <div class="field">${label("assertion", "Assertion")}<select class="select-input" ${at("assertion")}>
                 ${assertions.map((a) => `<option value="${a.id}" ${risk.assertion === a.id ? "selected" : ""}>${esc(a.label)}</option>`).join("")}</select></div>
-              <div class="field">${label("rating", "How serious")}<select class="select-input" ${at("rating")}>
+              <div class="field">${label("rating", "Rating")}<select class="select-input" ${at("rating")}>
                 ${CAT.RISK_RATINGS.map((r) => `<option ${risk.rating === r ? "selected" : ""}>${r}</option>`).join("")}</select></div>
-              <fieldset class="field field-wide risk-flags"><legend>Is it one of these?</legend>
-                ${flag("fraudOrOverride", "Fraud or management override (ISA 240)")}${flag("estimateUncertainty", "Uncertain estimate (ISA 540)")}${flag("relatedPartyRisk", "Related party (ISA 550)")}</fieldset>
-              <div class="field field-wide">${label("response", "How the audit responds")}<textarea class="textarea" rows="2" ${at("response")}>${esc(risk.response || "")}</textarea></div>
-              <div class="field">${label("controlsReliance", "Rely on the client's controls?")}<select class="select-input" ${at("controlsReliance")}>
-                ${[["Substantive-only", "No, test the figures only"], ["Reliance", "Yes"], ["Mixed", "Partly"]].map(([c, text]) => `<option value="${c}" ${(risk.controlsReliance || "Substantive-only") === c ? "selected" : ""}>${text}</option>`).join("")}</select></div>
-              <div class="field">${label("procedureRef", "Procedure that covers it")}<div class="risk-proc-cell">
+              <fieldset class="field field-wide risk-flags"><legend>Flags</legend>
+                ${flag("fraudOrOverride", "ISA 240 fraud / override")}${flag("estimateUncertainty", "Estimate uncertainty (ISA 540)")}${flag("relatedPartyRisk", "Related party (ISA 550)")}</fieldset>
+              <div class="field field-wide">${label("response", "Response / procedure")}<textarea class="textarea" rows="2" ${at("response")}>${esc(risk.response || "")}</textarea></div>
+              <div class="field">${label("controlsReliance", "Controls reliance")}<select class="select-input" ${at("controlsReliance")}>
+                ${[["Substantive-only", "Substantive-only: test the figures only"], ["Reliance", "Reliance on the control"], ["Mixed", "Mixed"]].map(([c, text]) => `<option value="${c}" ${(risk.controlsReliance || "Substantive-only") === c ? "selected" : ""}>${text}</option>`).join("")}</select></div>
+              <div class="field">${label("procedureRef", "Procedure ref")}<div class="risk-proc-cell">
                   <input class="input" list="riskProcList-${idx}" ${at("procedureRef")} value="${esc(risk.procedureRef || "")}" placeholder="Choose or type a reference" />
                   <datalist id="riskProcList-${idx}">
                     ${listProcs.map(({ sec: pSec, proc }) => `<option value="${esc(proc.ref)}">${esc(pSec.code)} · ${esc(proc.assertionLabel || proc.assertionId || "")}: ${esc(proc.text || "")}</option>`).join("")}
                   </datalist>
                   <button type="button" class="btn btn-sm" data-view-risk-proc="${idx}">Open paper</button></div></div>
-              <div class="field">${label("process", "Business process")}<input class="input" ${at("process")} value="${esc(risk.process || "")}" placeholder="e.g. Sales and receipts" /></div>
-              <div class="field">${label("owner", "Who will do the work")}<input class="input" ${at("owner")} value="${esc(risk.owner || "")}" /></div>
+              <div class="field">${label("process", "Process")}<input class="input" ${at("process")} value="${esc(risk.process || "")}" placeholder="e.g. Sales and receipts" /></div>
+              <div class="field">${label("owner", "Owner")}<input class="input" ${at("owner")} value="${esc(risk.owner || "")}" /></div>
             </div>` });
           }).join("")}` : `<div class="empty-state"><p>No risks yet.</p><p class="card-sub">Start with management override, revenue, related parties and any balance that rests on judgement.</p></div>`}
       </div>
@@ -5143,23 +5143,23 @@ let groupActorName = '';
               attrs: `data-wt-row="${idx}"`,
               remove: `<button type="button" class="btn btn-sm" data-del-wt="${idx}">Remove this walkthrough</button>`,
               body: `<div class="inline-form-grid">
-              <div class="field field-wide">${label("controlObjective", "What the control is meant to do")}<input class="input" ${at("controlObjective")} value="${esc(wt.controlObjective || "")}" placeholder="e.g. No payment leaves without two approvals" /></div>
+              <div class="field field-wide">${label("controlObjective", "Control objective")}<input class="input" ${at("controlObjective")} value="${esc(wt.controlObjective || "")}" placeholder="e.g. No payment leaves without two approvals" /></div>
               <div class="field">${label("section", "Working paper")}<select class="select-input" ${at("section")}>
                 ${CAT.SECTIONS.map((x) => `<option value="${x.code}" ${wt.section === x.code ? "selected" : ""}>${esc(schemeRefForArea(x.areaId || x.code))} ${esc(x.name)}</option>`).join("")}</select></div>
               <div class="field">${label("assertion", "Assertion")}<select class="select-input" ${at("assertion")}>
                 ${assertions.map((a) => `<option value="${a.id}" ${wt.assertion === a.id ? "selected" : ""}>${esc(a.label)}</option>`).join("")}</select></div>
-              ${text("processOwner", "Who runs it at the client")}
-              ${text("transactionRef", "Transaction followed", "e.g. Invoice INV-104")}
-              ${text("system", "System used", "e.g. Sage")}
-              <div class="field">${label("frequency", "How often it runs")}<input class="input" list="wtFreqList" ${at("frequency")} value="${esc(wt.frequency || "")}" placeholder="e.g. Monthly" /></div>
-              <div class="field">${label("designImplemented", "Designed and in place?")}<select class="select-input" ${at("designImplemented")}>
+              ${text("processOwner", "Process owner")}
+              ${text("transactionRef", "Transaction ref", "e.g. Invoice INV-104")}
+              ${text("system", "System", "e.g. Sage")}
+              <div class="field">${label("frequency", "Frequency")}<input class="input" list="wtFreqList" ${at("frequency")} value="${esc(wt.frequency || "")}" placeholder="e.g. Monthly" /></div>
+              <div class="field">${label("designImplemented", "Design &amp; implementation")}<select class="select-input" ${at("designImplemented")}>
                 ${[["Not tested", "Not looked at yet"], ["Effective", "Yes"], ["Failed", "No, it failed"]].map(([v, words]) => `<option value="${v}" ${st.design === v ? "selected" : ""}>${words}</option>`).join("")}</select></div>
-              <div class="field">${label("relianceDecision", "Will the audit rely on it?")}<select class="select-input" ${at("relianceDecision")}>
-                ${[["Substantive-only", "No, test the figures only"], ["Reliance", "Yes"]].map(([v, words]) => `<option value="${v}" ${st.reliance === v ? "selected" : ""}>${words}</option>`).join("")}</select></div>
-              <div class="field">${label("deviations", "Times it did not work")}<input type="number" min="0" class="input" ${at("deviations")} value="${esc(st.deviations)}" /></div>
-              <div class="field field-wide">${label("substantiveRationale", st.substantiveOnly ? "Why testing the figures alone is enough" : "Reasons, and anything that went wrong")}
+              <div class="field">${label("relianceDecision", "Reliance")}<select class="select-input" ${at("relianceDecision")}>
+                ${[["Substantive-only", "Substantive-only: test the figures only"], ["Reliance", "Reliance on the control"]].map(([v, words]) => `<option value="${v}" ${st.reliance === v ? "selected" : ""}>${words}</option>`).join("")}</select></div>
+              <div class="field">${label("deviations", "Deviations")}<input type="number" min="0" class="input" ${at("deviations")} value="${esc(st.deviations)}" /></div>
+              <div class="field field-wide">${label("substantiveRationale", st.substantiveOnly ? "Rationale: why testing the figures alone is enough" : "Rationale / deviations")}
                 <textarea class="textarea" ${at("substantiveRationale")} rows="2">${esc(wt.substantiveRationale || wt.rationale || "")}</textarea></div>
-              <div class="field field-wide">${label("revisedApproach", st.isFailed ? "New approach, now that the control failed (needed)" : "New approach, if the control fails")}
+              <div class="field field-wide">${label("revisedApproach", st.isFailed ? "Revised approach, now that the control failed (needed)" : "Revised approach, if the control fails")}
                 <textarea class="textarea" ${at("revisedApproach")} rows="2">${esc(wt.revisedApproach || "")}</textarea></div>
             </div>` });
           }).join("")}
@@ -6066,7 +6066,7 @@ let groupActorName = '';
         <div>${esc(mis.conclusion)}</div>
       </div>
       ${includeTable ? (mis.rows.length ? `<div class="table-scroll"><table class="review-table"><thead><tr>
-          <th>Ref</th><th>Source</th><th>Assertion</th><th>Detail</th><th class="num">Amount (${esc(currencySymbolFor(eng))})</th><th>Kind</th><th>Status</th><th>Proof</th></tr></thead><tbody>
+          <th>Ref</th><th>Source</th><th>Assertion</th><th>Detail</th><th class="num">Amount (${esc(currencySymbolFor(eng))})</th><th>Bucket</th><th>Status</th><th>Posting / Evidence Ref</th></tr></thead><tbody>
         ${mis.rows.map((r) => `<tr>
           <td class="ctx-mono">${esc(r.ref)}</td>
           <td>${esc(r.source)}</td>
@@ -6108,26 +6108,26 @@ let groupActorName = '';
           <span id="afsTieOutBadge" class="badge ${tieOutState.cls}">${esc(tieOutVariance === null && tieOutState.cls === "badge-neutral" && (c.afsTieOut.comparativesAgreed || c.afsTieOut.cashFlowAgreed) ? "Agreements recorded" : tieOutState.text)}</span>
         </div>
         <div class="inline-form-grid">
-          <div class="field"><label for="afsAdjustedTbTotal">Trial balance after journals (${esc(currencySymbolFor(eng))})</label>
+          <div class="field"><label for="afsAdjustedTbTotal">Adjusted TB Total (${esc(currencySymbolFor(eng))})</label>
             <input class="input" inputmode="decimal" id="afsAdjustedTbTotal" value="${esc(c.afsTieOut.adjustedTbTotal ?? "")}" placeholder="e.g. 1250000" /></div>
-          <div class="field"><label for="afsStatementTotal">Financial statements (${esc(currencySymbolFor(eng))})</label>
+          <div class="field"><label for="afsStatementTotal">AFS Statement Total (${esc(currencySymbolFor(eng))})</label>
             <input class="input" inputmode="decimal" id="afsStatementTotal" value="${esc(c.afsTieOut.statementTotal ?? "")}" placeholder="e.g. 1250000" /></div>
-          <div class="field"><label for="afsNotesTotal">Notes (${esc(currencySymbolFor(eng))})</label>
+          <div class="field"><label for="afsNotesTotal">Notes Total (${esc(currencySymbolFor(eng))})</label>
             <input class="input" inputmode="decimal" id="afsNotesTotal" value="${esc(c.afsTieOut.notesTotal ?? "")}" placeholder="e.g. 1250000" /></div>
-          <div class="field"><label for="afsTieOutVariance">Difference</label>
+          <div class="field"><label for="afsTieOutVariance">Computed Variance (Adj TB − Statement)</label>
             <input class="input ctx-mono" id="afsTieOutVariance" value="${esc(tieOutVariance === null ? "" : formatMoney(tieOutVariance))}" readonly /></div>
           <div class="field" style="grid-column:1/-1"><label for="afsTbSections">Papers in this total, if not the whole trial balance</label>
             <input class="input" id="afsTbSections" value="${esc((c.afsTieOut.tbSections || []).join(", "))}" placeholder="e.g. 305, 420, 430 for total assets" />
             <p class="field-hint">${eng.adjustedTb
               ? `The app checks the first amount. Total debits after journals are ${esc(formatMoney(eng.adjustedTb.totalDebits, eng))}.`
               : "Import the trial balance to check this total against it."}</p></div>
-          <div class="field" style="grid-column:1/-1"><label for="afsSourceRef">Where the comparison is</label>
+          <div class="field" style="grid-column:1/-1"><label for="afsSourceRef">Tie-out source ref</label>
             <input class="input ctx-mono" id="afsSourceRef" value="${esc(c.afsTieOut.sourceRef || "")}" placeholder="e.g. AFS comparison.xlsx" /></div>
         </div>
         <div style="margin-top:10px">
-          <label class="toggle-row"><span>Last year's figures agree to the signed statements</span>
+          <label class="toggle-row"><span>Prior-year comparatives agreed to signed prior-year AFS</span>
             <input type="checkbox" id="afsComparativesAgreed" ${c.afsTieOut.comparativesAgreed ? "checked" : ""} /></label>
-          <label class="toggle-row"><span>The cash flow statement agrees to the balances and movements</span>
+          <label class="toggle-row"><span>Statement of cash flows agreed to face AFS &amp; movement schedules</span>
             <input type="checkbox" id="afsCashFlowAgreed" ${c.afsTieOut.cashFlowAgreed ? "checked" : ""} /></label>
         </div>
       </div>
@@ -6138,13 +6138,13 @@ let groupActorName = '';
           <button type="button" class="btn btn-sm" id="btnAddEstimate">+ Add estimate</button>
         </div>
         <div class="inline-form-grid">
-          <div class="field" style="grid-column:1/-1"><label for="faSummary">Do the statements make sense, given what the audit found?</label>
+          <div class="field" style="grid-column:1/-1"><label for="faSummary">Final analytical review summary: do the statements make sense, given what the audit found?</label>
             <textarea class="textarea" id="faSummary" rows="2" placeholder="What was compared, and what it showed">${esc(c.finalAnalytics.summary || "")}</textarea></div>
-          <div class="field"><label for="faVariances">Unexpected movements looked into</label>
+          <div class="field"><label for="faVariances">Unusual / unexpected variances investigated</label>
             <input class="input" id="faVariances" value="${esc(c.finalAnalytics.unusualVariances || "")}" placeholder="e.g. GP% movement explained by product mix shift (WP 60.20)" /></div>
-          <div class="field"><label for="faEvidenceRef">Evidence</label>
+          <div class="field"><label for="faEvidenceRef">Final analytics working paper / evidence ref</label>
             <input class="input ctx-mono" id="faEvidenceRef" value="${esc(c.finalAnalytics.evidenceRef || "")}" placeholder="e.g. Final review.xlsx" /></div>
-          <div class="field"><label for="faConclusion">Conclusion</label>
+          <div class="field"><label for="faConclusion">Final analytics conclusion</label>
             <select class="select-input" id="faConclusion" style="width:100%">
               ${(() => {
                 const baseOpts = ["Not yet performed", "Consistent with audit evidence", "All material movements explained", "Requires follow-up"];
@@ -6164,12 +6164,12 @@ let groupActorName = '';
               remove: `<button type="button" class="btn btn-sm" data-del-est="${idx}">Remove this estimate</button>`,
               body: `<div class="inline-form-grid">
                 ${box("item", "Estimate", 'placeholder="e.g. Expected credit losses"')}
-                ${box("managementAmount", `Management's amount (${esc(currencySymbolFor(eng))})`, 'inputmode="decimal"')}
-                ${box("auditExpectation", `Our expectation (${esc(currencySymbolFor(eng))})`, 'inputmode="decimal"')}
-                <div class="field field-wide"><label for="est-${idx}-method">How management worked it out, and the assumptions</label><textarea class="textarea" rows="2" ${at("method")}>${esc(est.method || "")}</textarea></div>
+                ${box("managementAmount", `Management Amount (${esc(currencySymbolFor(eng))})`, 'inputmode="decimal"')}
+                ${box("auditExpectation", `Auditor Expectation (${esc(currencySymbolFor(eng))})`, 'inputmode="decimal"')}
+                <div class="field field-wide"><label for="est-${idx}-method">Method / Assumptions</label><textarea class="textarea" rows="2" ${at("method")}>${esc(est.method || "")}</textarea></div>
                 <div class="field"><label for="est-${idx}-conclusion">Conclusion</label><select class="select-input" ${at("conclusion")}>
                   ${["Undecided", "Reasonable", "Conservative", "Aggressive", "Bias indicator"].map((v) => `<option ${est.conclusion === v ? "selected" : ""}>${v}</option>`).join("")}</select></div>
-                ${box("evidenceRef", "Evidence")}
+                ${box("evidenceRef", "Evidence Ref")}
               </div>` });
           }).join("")}` : `<div class="empty-state" style="margin-top:8px"><p>No estimates yet.</p></div>`}
       </div>
@@ -6186,12 +6186,12 @@ let groupActorName = '';
               badge: `<span class="badge ${undecided ? "badge-draft" : "badge-neutral"}">${esc(ev.adjusting || "Undecided")}</span>`,
               remove: `<button type="button" class="btn btn-sm" data-del-ev="${idx}">Remove this event</button>`,
               body: `<div class="inline-form-grid">
-                <div class="field field-wide"><label for="ev-${idx}-event">What happened</label><textarea class="textarea" rows="2" ${at("event")}>${esc(ev.event || "")}</textarea></div>
+                <div class="field field-wide"><label for="ev-${idx}-event">Event</label><textarea class="textarea" rows="2" ${at("event")}>${esc(ev.event || "")}</textarea></div>
                 <div class="field"><label for="ev-${idx}-date">Date</label><input class="input" type="date" ${at("date")} value="${esc(ev.date || "")}" /></div>
-                <div class="field"><label for="ev-${idx}-adjusting">Does it change the statements?</label><select class="select-input" ${at("adjusting")}>
+                <div class="field"><label for="ev-${idx}-adjusting">Type: does it change the statements?</label><select class="select-input" ${at("adjusting")}>
                   ${[["Undecided", "Not decided yet"], ["Adjusting", "Yes, adjust the figures"], ["Non-adjusting", "No, but consider disclosure"], ["Not relevant", "Not relevant"]].map(([v, words]) => `<option value="${v}" ${ev.adjusting === v ? "selected" : ""}>${words}</option>`).join("")}</select></div>
                 <div class="field"><label for="ev-${idx}-evidence">Evidence</label><input class="input" ${at("evidence")} value="${esc(ev.evidence || "")}" placeholder="Minutes, bank statement, invoice" /></div>
-                <div class="field field-wide"><label for="ev-${idx}-conclusion">Treatment and disclosure</label><textarea class="textarea" rows="2" ${at("conclusion")}>${esc(ev.conclusion || "")}</textarea></div>
+                <div class="field field-wide"><label for="ev-${idx}-conclusion">Conclusion: treatment and disclosure</label><textarea class="textarea" rows="2" ${at("conclusion")}>${esc(ev.conclusion || "")}</textarea></div>
               </div>` });
           }).join("")}` : `<div class="empty-state"><p>No later events recorded.</p><p class="card-sub">Look at minutes, bank statements and management accounts up to the report date.</p></div>`}
       </div>
@@ -6267,14 +6267,14 @@ let groupActorName = '';
             <div class="field"><label for="repOpinionBasis">Basis for opinion</label>
               <textarea class="textarea" id="repOpinionBasis" rows="3" placeholder="Basis for the audit opinion (materiality, uncorrected misstatements, scope, going concern)">${esc(c.reporting.opinionBasis || "")}</textarea></div>
             <div class="grid-2">
-              <div class="field"><label for="repOpinionBy">Decided by</label>
+              <div class="field"><label for="repOpinionBy">Opinion decided by</label>
                 <input class="input" id="repOpinionBy" value="${esc(c.reporting.opinionBy || "")}" placeholder="Engagement partner" /></div>
-              <div class="field"><label for="repOpinionDate">Date decided</label>
+              <div class="field"><label for="repOpinionDate">Opinion date</label>
                 <input class="input" type="date" id="repOpinionDate" value="${esc(c.reporting.opinionDate || "")}" /></div>
             </div>
             <div class="field"><label for="repKam">Key audit matters / emphasis</label>
               <textarea class="textarea" id="repKam" rows="4" placeholder="Only where required by the framework and engagement">${esc(c.reporting.kam || "")}</textarea></div>
-            <div class="field"><label for="repAfsDate">Date the statements were approved</label><input class="input" type="date" id="repAfsDate" value="${esc(c.reporting.afsDate || "")}" /></div>
+            <div class="field"><label for="repAfsDate">AFS approved date</label><input class="input" type="date" id="repAfsDate" value="${esc(c.reporting.afsDate || "")}" /></div>
           </div>
           <div>
             ${CAT.AFS_CHECKLIST.map((item, i) => `<label class="toggle-row"><span>${esc(item)}</span>
@@ -8315,7 +8315,7 @@ let groupActorName = '';
       <div class="card wp750-card">
         <h2 class="card-title">Current against prior year by account${block.branchAnalytical ? " and branch" : ""}</h2>
         <div class="table-scroll"><table class="wp750-table">
-          <thead><tr><th>Account</th><th>Account name</th>${oneBranch ? "" : "<th>Branch</th>"}<th class="num">${esc(yearLabel(eng))}</th><th class="num">${esc(yearLabel(eng, -1))}</th><th class="num">Movement</th><th class="num">Movement %</th><th>Above PM?</th><th>Commentary</th></tr></thead>
+          <thead><tr><th>Account</th><th>Account name</th>${oneBranch ? "" : "<th>Branch</th>"}<th class="num">${esc(yearLabel(eng))}</th><th class="num">${esc(yearLabel(eng, -1))}</th><th class="num">Movement ${esc(currencySymbolFor(eng))}</th><th class="num">Movement %</th><th>Above PM?</th><th>Commentary</th></tr></thead>
           <tbody>
             ${(block.accounts || [])
               .map((a) => {
@@ -8662,7 +8662,7 @@ let groupActorName = '';
     container.innerHTML = `
       ${wpHeader(eng, block, def, null)}
       <div class="card wp750-card">
-        <h2 class="card-title">Intercompany charges: charge, agreement and the other company's income</h2>
+        <h2 class="card-title">Intercompany charges: charge, agreement, counterparty income</h2>
         <div class="table-scroll"><table class="wp750-table">
           <thead><tr><th>Counterparty / branch</th><th>Account</th><th class="num">Charge per ledger</th><th>Agreement</th><th class="num">Counterparty income</th><th>Agrees</th><th>Arm's length</th><th>Status</th></tr></thead>
           <tbody>
@@ -9552,7 +9552,7 @@ let groupActorName = '';
         ${wpWorkPaperTitle(def, "turnover_recon", "Turnover reconciliation",
           "All revenue received must be declared to the tax authority as standard-rated, zero-rated or exempt. Indirect tax returns are reconciled to the annual financial statements and all reconciling items are documented.")}
         <div class="table-scroll"><table class="wp750-table">
-          <thead><tr><th>VAT period</th><th class="num">Sales</th><th class="num">Exempt</th><th class="num">VAT</th><th class="num">Total excl VAT</th><th>Return seen</th></tr></thead>
+          <thead><tr><th>VAT period</th><th class="num">Sales</th><th class="num">Exempt</th><th class="num">Output VAT</th><th class="num">Total sales excl VAT</th><th>Indirect tax return seen</th></tr></thead>
           <tbody>
             ${periods
               .map((p) => {
@@ -10191,7 +10191,7 @@ let groupActorName = '';
               : `<table class="review-table">
                   <thead>
                     <tr>
-                      <th>Number</th><th>Paper</th><th>Source</th><th>Expected and found</th><th class="num">Difference (${esc(currencySymbolFor(eng))})</th><th>Owner</th><th>Treatment</th><th>Status</th><th>How it was cleared</th>
+                      <th>ID</th><th>Section &amp; Assertion</th><th>Source Ref</th><th>Expected vs Actual</th><th class="num">Variance (${esc(currencySymbolFor(eng))})</th><th>Owner</th><th>Disposition</th><th>Status</th><th>Clearance / Retest</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -10242,7 +10242,7 @@ let groupActorName = '';
               : `<table class="review-table journals-table">
                   <thead>
                     <tr>
-                      <th>Number</th><th>Type</th><th>Assertion</th><th>Debit</th><th>Credit</th><th class="num">Amount (${esc(currencySymbolFor(eng))})</th><th>Owner</th><th>Basis</th><th>Proof of posting</th><th>Description</th><th>Status</th><th></th>
+                      <th>Ref</th><th>Type</th><th>Assertion</th><th>Debit Account</th><th>Credit Account</th><th class="num">Amount (${esc(currencySymbolFor(eng))})</th><th>Owner</th><th>Basis</th><th>Posting Evidence Ref</th><th>Description</th><th>Status</th><th></th>
                     </tr>
                   </thead>
                   <tbody>

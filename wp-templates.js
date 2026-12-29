@@ -1546,10 +1546,10 @@ const eafWpTemplates = (function () {
                 <td colspan="3">Indirect tax return total ${wpFmtCur(summary.vatTotalSales, _activeCurSym)} less AFS revenue ${wpFmtCur(summary.afsRevenue, _activeCurSym)}</td>
               </tr>
               <tr class="wp750-total">
-                <td>Difference left to explain</td>
+                <td>Unexplained difference (VAT variance less reconciling items)</td>
                 <td class="num ${Math.abs(summary.unexplainedVariance) > 0.005 ? "wp750-differs" : ""}">${wpFmtCur(summary.unexplainedVariance, _activeCurSym)}</td>
                 <td colspan="3" class="${Math.abs(summary.unexplainedVariance) > 0.005 ? "wp750-differs" : ""}">
-                  ${Math.abs(summary.unexplainedVariance) > 0.005 ? "Not explained yet" : "Fully explained by the items above"}
+                  ${Math.abs(summary.unexplainedVariance) > 0.005 ? "Open unexplained variance, investigate before clearance" : "Variance fully explained by listed tax recon items"}
                 </td>
               </tr>
             </tfoot>
@@ -1735,7 +1735,7 @@ const eafWpTemplates = (function () {
       <div class="card wp750-card">
         <div class="wp750-schedule-title">
           <div>
-            <h2 class="card-title">Schedule lines</h2>
+            <h2 class="card-title">Schedule worktable</h2>
             <div class="card-sub">Structured fields from schedule definition (${fields.length} columns). Formulas recalculate automatically.</div>
           </div>
           <button type="button" class="btn btn-sm" data-wp-add-sched-row="1">+ Add row</button>
@@ -1803,7 +1803,7 @@ const eafWpTemplates = (function () {
       <div class="card wp750-card">
         <div class="wp750-schedule-title">
           <div>
-            <h2 class="card-title">Items tested</h2>
+            <h2 class="card-title">Independent 3-block testing and verification</h2>
             <div class="card-sub">1 Ledger / source row &rarr; 2 Supporting document(s) captured independently (proformas &amp; missing docs excluded from verification credit) &rarr; 3 Work done &amp; exception link.</div>
           </div>
           <button type="button" class="btn btn-sm" data-wp-add-test-row="1">+ Add test row</button>
