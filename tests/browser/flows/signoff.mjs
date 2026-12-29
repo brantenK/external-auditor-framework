@@ -172,6 +172,7 @@ export default async function signoff() {
     const sign = async (action) => {
       await page.click(`[data-review-action="${action}"]`);
       await page.fill("#reviewReference", "Read the whole file");
+      if (!await page.inputValue("#reviewApprovalSource")) await page.fill("#reviewApprovalSource", "Signed memo of 2 March 2027");
       await page.click("#reviewForm [type=submit]");
       await page.waitForFunction(() => document.getElementById("modalBackdrop").classList.contains("hidden"), null, { timeout: 30000 })
         .catch(async () => { throw new Error(await text("#modalCard")); });

@@ -3705,8 +3705,8 @@ let groupActorName = '';
           <div class="inline-form-grid" style="margin-top:8px">
             <div class="field"><label for="reviewActor">Your name</label>
               <input class="input" id="reviewActor" value="${esc(effectiveActor(""))}" placeholder="Full name or initials" required /></div>
-            <div class="field"><label for="reviewApprovalSource">Where the approval is recorded${["reviewed","final","reopen","seal","unseal","recover-archive"].includes(action) ? "" : " (optional)"}</label>
-              <input class="input" id="reviewApprovalSource" value="${esc(adapter.approvalSource || "")}" placeholder="e.g. Review memo of 5 March" ${["reviewed","final","reopen","seal","unseal","recover-archive"].includes(action) ? "required" : ""} /></div>
+            <div class="field"><label for="reviewApprovalSource">Where this is recorded outside the app</label>
+              <input class="input" id="reviewApprovalSource" value="${esc(adapter.approvalSource || "")}" placeholder="e.g. Signed memo of 5 March" required /></div>
           </div>
         </div>
         <div class="modal-footer"><button type="button" class="btn" id="mCancel">Cancel</button>
@@ -3728,8 +3728,8 @@ let groupActorName = '';
       if (action === "raise" && !value("reviewTitle")) { toastProblem("Write the point you are raising.", "reviewTitle"); return; }
       if (action === "check" && checkpoint?.requiresCheck && result === "Passed" && !checkRef) { toastProblem("Run the check first, so its result is on file."); return; }
       if (!reference) { toastProblem("Say what this is based on.", "reviewReference"); return; }
-      if (["reviewed","final","reopen","seal","unseal","recover-archive"].includes(action) && !approvalSource) {
-        toastProblem("Say where the approval is recorded, for example a signed memo.", "reviewApprovalSource");
+      if (!approvalSource) {
+        toastProblem("Say where this is recorded outside the app, for example a signed memo or an email.", "reviewApprovalSource");
         return;
       }
       const fields = {
