@@ -412,9 +412,16 @@
 
   // Universal Lead / Control Procedures included at the top of every section
   const UNIVERSAL_LEAD_PROCEDURES = [
-    { ref: "L1", assertion: "_lead", text: "Obtain the CY Trial Balance and General Ledger; reconcile the section population to the TB account-by-account (verifying zero hidden offsetting variances) and tie opening balances to PY signed AFS." },
-    { ref: "L2", assertion: "_lead", text: "Perform analytical review (CY vs PY movement in amount and %), identify fluctuations exceeding Performance Materiality or unusual trends, and corroborate management explanations with supporting evidence." },
-    { ref: "L3", assertion: "_lead", text: "Cast and cross-cast all client schedules and working paper tables, verify formula integrity, and protect CaseWare CWDoc/CWLINK/CWEval links where applicable." },
+    { ref: "L1", assertion: "_lead", text: "Agree each account on the lead sheet to the trial balance and the general ledger, one account at a time, so that opposite differences can't hide each other. Agree the opening balances to last year's signed financial statements." },
+    { ref: "L2", assertion: "_lead", text: "Compare each balance with last year. Explain every movement above performance materiality and any that looks unusual, and agree the client's explanations to evidence." },
+    { ref: "L3", assertion: "_lead", text: "Add up the client's schedules and this section's papers, down and across. Agree their totals to the lead sheet and follow up any difference." },
+  ];
+
+  // The wording these steps had before, in the same order.
+  const FORMER_LEAD_PROCEDURES = [
+    "Obtain the CY Trial Balance and General Ledger; reconcile the section population to the TB account-by-account (verifying zero hidden offsetting variances) and tie opening balances to PY signed AFS.",
+    "Perform analytical review (CY vs PY movement in amount and %), identify fluctuations exceeding Performance Materiality or unusual trends, and corroborate management explanations with supporting evidence.",
+    "Cast and cross-cast all client schedules and working paper tables, verify formula integrity, and protect CaseWare CWDoc/CWLINK/CWEval links where applicable.",
   ];
 
   // Vendor-neutral ISA procedures library keyed by primary area / lead-sheet reference.
@@ -1551,6 +1558,7 @@
   function isCatalogueText(text, sec, sectionCode, assertionId) {
     return PLACEHOLDER_PROCEDURE.test(text) || SUPERSEDED_PROCEDURES.includes(text)
       || [...UNIVERSAL_LEAD_PROCEDURES, ...FILE_WIDE_LEAD_PROCEDURES].some((p) => p.text === text)
+      || FORMER_LEAD_PROCEDURES.includes(text)
       || catalogueProcedures(sec, sectionCode, assertionId).some(([known]) => known === text);
   }
 
@@ -1584,6 +1592,8 @@
       return { ...p, active: false, status: "N/A", replaced: true, naReason: "Replaced by the specific procedures for this section." };
     });
     const have = new Set(kept.filter((p) => !p.replaced).map((p) => p.text));
+    // The shared lead sheet steps were only reworded, so one already worked on isn't asked for again.
+    FORMER_LEAD_PROCEDURES.forEach((text, index) => { if (have.has(text)) have.add(UNIVERSAL_LEAD_PROCEDURES[index].text); });
     const refs = new Set(kept.map((p) => p.ref)), ids = new Set(kept.map((p) => p.id));
     const next = (value, taken) => {
       if (!taken.has(value)) { taken.add(value); return value; }

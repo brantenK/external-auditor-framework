@@ -51,3 +51,9 @@ What the auditor decides is typed by the auditor: the opinion, the basis for a m
 | IRBA, SAAPS 3 (Revised September 2025) and its proposed 2026 revision, which wasn't final when read | 29 December 2026 |
 
 Check for newer versions before each engagement.
+
+## Open for a practising auditor
+
+- **SAAPS 3:** the 2026 revision was only proposed when read on 29 December 2026. Check whether it is now final, and compare the draft auditor's report with it.
+- **IRBA board notices:** a later notice, Board Notice 1019 of 2026 (4 December 2026), is cited in an earlier review of this project. It could not be found online when these sources were read, so nothing here rests on it. Read it before relying on this page.
+- **Wording:** a registered auditor has not yet read the procedures, letters and report against the current standards.

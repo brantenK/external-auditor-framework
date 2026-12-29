@@ -33,7 +33,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 - **Sign-off says what is left in plain words:** the list is grouped by planning, papers, exceptions, completion and checks, one line for each paper, and each line opens the right place. It used to list every code separately.
 - **One way to start next year's file:** the form says what is carried over and what starts empty.
-- **New items before sign-off:** a control relied on needs a recorded test with a result, a recorded service organisation needs evidence and a conclusion, each control weakness needs the auditor's decision, and a South African file needs the auditor's record on reportable irregularities. Files already reviewed, signed or sealed are not affected.
+- **The three steps every lead sheet shares** are in plain words and no longer mention links the exported papers don't have. A file in progress keeps any step already worked on.
+- **New items before sign-off:** a control relied on needs a recorded test with a result, a recorded service organisation needs evidence and a conclusion, each control weakness needs the auditor's decision, and a South African file needs the auditor's record on reportable irregularities. Once the notice to the management board or the second report is due, the file asks for it too. Files already reviewed, signed or sealed are not affected.
 - **Agents can't record the auditor's decisions:** `update_planning` and `update_completion` refuse the opinion and its basis, whether a weakness is significant and whether an irregularity is reportable.
 - **South African files default to rand** when no currency is given.
 - **A procedure marked Tested says where its work is:** the exported paper points to the schedule, to the items tested or to the conclusion, and says so when nothing is recorded on the schedule named.

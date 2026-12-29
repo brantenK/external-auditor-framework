@@ -1336,7 +1336,7 @@ let groupActorName = '';
       const names = (status.principals || []).map((item) => `${item.principal} (${item.role})`).join(", ");
       return `<div class="banner banner-ok" role="status"><strong>Signed approval is required.</strong> Enrolled identities: ${esc(names)}. Each protected action needs that signer's detached receipt.</div>`;
     }
-    return '<p class="card-sub approval-note">Approvals are recorded by the name each person gives. To make each approver prove who they are, set up signing keys as the README describes.</p>';
+    return '<p class="card-sub approval-note">Approvals are recorded by the name each person gives.</p>';
   }
 
   function sendAppCommand(eng, fields, expected = disk.get(eng.id)) {
