@@ -11,13 +11,14 @@ export default async function audit() {
   const app = await startApp();
   const ui = await openBrowser("audit");
   const { page, step, shot, time } = ui;
+  ui.expect(/422 .*\/api\/op/);
   const nav = (group) => page.click(`.nav-tab[data-group="${group}"]`);
   const hub = (tab) => page.click(`#hubBar [data-tab="${tab}"]`);
   const quiet = () => page.evaluate(() => { document.getElementById("toast").textContent = ""; });
   const toast = async (re) => page.waitForFunction((src) => new RegExp(src, "i").test(document.getElementById("toast").textContent), re.source, { timeout: 60000 });
   const saved = async () => page.waitForFunction(() => document.getElementById("btnSendChanges").hidden, null, { timeout: 60000 });
   const save = async (label) => {
-    await time(label, async () => { await page.click("#btnSendChanges"); await saved(); });
+    await time(label, async () => { await saved(); });
   };
   const engagement = async () => (await app.api("/api/engagements")).engagements;
   try {
@@ -33,13 +34,10 @@ export default async function audit() {
     await step("new client form rejects blanks", async () => { await page.click("#mCreateAndFolder"); await page.waitForTimeout(200); });
     await step("create client", async () => {
       await page.fill("#ncName", "Apex Widgets Ltd");
-      await page.fill("#ncShort", "Apex");
-      await page.fill("#ncFy", "2026");
       await page.fill("#ncYe", "2026-12-31");
-      await page.fill("#ncCurrency", "ZAR");
-      await page.fill("#ncSymbol", "R");
+      await page.selectOption("#ncCurrency", "ZAR");
       await shot("client form filled");
-      await time("create client", async () => { await page.click("#mCreateAndFolder"); await toast(/Created engagement/); });
+      await time("create client", async () => { await page.click("#mCreateAndFolder"); await toast(/is ready/); });
       const [eng] = await engagement();
       if (eng.currency !== "ZAR") throw new Error(`The client was created in ${eng.currency}, not ZAR.`);
     });

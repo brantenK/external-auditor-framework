@@ -42,6 +42,7 @@ const REQUIRED_BUILD_FILES = [
   "wp-templates.js",
   "area-calculators.js",
   "ui-routes.js",
+  "ui-kit.js",
   "styles.css",
   "disk-snapshot.js",
   "eaf-logo.png",

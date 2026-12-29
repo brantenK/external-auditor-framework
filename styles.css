@@ -2161,3 +2161,17 @@ th {
 .sr-gate-chip:hover {
   filter: brightness(0.95);
 }
+
+/* ---------- Saving, problems and forms ---------- */
+.toast { display: flex; align-items: flex-start; gap: 10px; max-width: min(460px, calc(100vw - 32px)); line-height: 1.45; }
+.toast.is-problem { background: var(--red-soft); background-image: linear-gradient(var(--red-soft), var(--red-soft)); background-color: var(--surface); color: var(--red); border: 1px solid var(--red); pointer-events: auto; }
+.toast-close { flex: none; min-width: 24px; min-height: 24px; margin: -3px -4px 0 0; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.toast-close:hover { background: var(--surface-hover); }
+.dialog-problem { margin: 14px 0 0; }
+.sync-pill.sync-busy .sync-dot { animation: sync-pulse 1s ease-in-out infinite alternate; }
+@keyframes sync-pulse { from { opacity: 1; } to { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .sync-pill.sync-busy .sync-dot { animation: none; } }
+[aria-invalid="true"] { border-color: var(--red) !important; }
+.form-more { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; }
+.form-more > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--accent-text); padding: 2px 0; }
+.form-more[open] > summary { margin-bottom: 10px; }

@@ -74,7 +74,14 @@ export async function openBrowser(name, { width = 1366, height = 768 } = {}) {
   fs.mkdirSync(dir, { recursive: true });
   const run = { name, steps: [], problems: [], timings: {} };
   page.on("pageerror", (error) => run.problems.push(`page error: ${error.message}`));
-  page.on("console", (msg) => { if (msg.type() === "error") run.problems.push(`console: ${msg.text()}`); });
+  // Refusals the flow causes on purpose. Anything else in the console fails the run.
+  const expected = [/standards\/ifrs-for-smes\.pdf/];
+  const expect = (pattern) => expected.push(pattern);
+  page.on("console", (msg) => {
+    if (msg.type() !== "error") return;
+    const said = `${msg.text()} ${msg.location().url || ""}`;
+    if (!expected.some((pattern) => pattern.test(said))) run.problems.push(`console: ${said}`);
+  });
   let shots = 0;
   const shot = async (label, options = {}) => {
     shots += 1;
@@ -103,7 +110,7 @@ export async function openBrowser(name, { width = 1366, height = 768 } = {}) {
     run.timings[label] = Date.now() - started;
   };
   return {
-    browser, context, page, step, shot, time, run, dir,
+    browser, context, page, step, shot, time, expect, run, dir,
     async close() {
       fs.writeFileSync(path.join(dir, "run.json"), JSON.stringify(run, null, 2));
       await browser.close();

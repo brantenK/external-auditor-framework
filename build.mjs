@@ -87,6 +87,7 @@ const REQUIRED = [
   ["wp-templates.js", "working-paper templates"],
   ["area-calculators.js", "audit area calculators"],
   ["ui-routes.js", "the UI route map"],
+  ["ui-kit.js", "the shared interface behaviour"],
   ["styles.css", "the theme"],
   ["eaf-logo.png", "the brand mark"],
   ["server.mjs", "the local API server"],
@@ -270,6 +271,7 @@ function buildRelease() {
   emitCopy("wp-templates.js");
   emitCopy("area-calculators.js");
   emitCopy("ui-routes.js");
+  emitCopy("ui-kit.js");
   emitCopy("styles.css");
   emitCopy("eaf-logo.png");
   emit("disk-snapshot.js", neutralSnapshot());

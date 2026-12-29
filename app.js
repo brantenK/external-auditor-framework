@@ -34,6 +34,7 @@
     ...(CAT && CAT.DEFAULT_PREFERENCES ? CAT.DEFAULT_PREFERENCES : {}),
   });
 
+  const KIT = window.EAF_UI_KIT;
   let state = CAT.createInitialState();
   let activeTab = UI_ROUTES.defaultTabForGroup("home");
   const disk = new Map();
@@ -127,14 +128,37 @@ let groupActorName = '';
   }
 
   async function apiFetch(pathname, options = {}) {
-    const res = await fetch(API_BASE + pathname, {
-      cache: "no-store",
-      ...options,
-      headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-    });
-    let payload = {};
-    try { payload = await res.json(); } catch (_) {}
-    return { res, payload };
+    const writes = options.method && options.method !== "GET";
+    if (writes) ownWrites += 1;
+    try {
+      const res = await fetch(API_BASE + pathname, {
+        cache: "no-store",
+        ...options,
+        headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+      });
+      let payload = {};
+      try { payload = await res.json(); } catch (_) {}
+      return { res, payload };
+    } finally {
+      if (writes) {
+        clearTimeout(ownWritesTimer);
+        ownWritesTimer = setTimeout(settleOwnWrites, 900);
+        ownWrites -= 1;
+      }
+    }
+  }
+
+  // The server announces every change, including the ones made on this page. While this page is
+  // writing, hold the "someone else changed this" check and make it once the write has settled.
+  let ownWrites = 0;
+  let ownWritesTimer = 0;
+  let outsideChange = false;
+
+  function settleOwnWrites() {
+    ownWritesTimer = 0;
+    if (ownWrites || !outsideChange) return;
+    outsideChange = false;
+    pollRevision();
   }
 
   async function detectMode() {
@@ -166,10 +190,20 @@ let groupActorName = '';
     });
   }
 
-  function staleBanner() {
-    return `<div class="banner banner-warn" role="alert"><div><strong>Engagement changed.</strong>
-      This page is behind the saved revision, so saving is paused until it reloads.
-      <button type="button" class="btn btn-sm" id="btnReloadStale">Reload</button></div></div>`;
+  // The parts of the file an auditor would recognise, for messages about saving.
+  const FIELD_NAMES = {
+    sections: "working papers", planning: "planning", completion: "completion", exceptions: "exceptions",
+    journals: "journals", allocation: "team and allocation", evidenceRequests: "evidence requests",
+    materiality: "materiality", clientName: "client name", yearEnd: "year end", pyNotes: "notes",
+  };
+  const fieldNames = (keys) => [...new Set(keys.map((key) => FIELD_NAMES[key] || "client details"))].join(", ");
+
+  function staleBanner(eng) {
+    const parts = eng?.draft?.clash?.length ? ` (${esc(fieldNames(eng.draft.clash))})` : "";
+    return `<div class="banner banner-warn" role="alert"><div><strong>The same part of this file was changed in two places${parts}.</strong>
+      <div>Someone else, or an AI agent, saved a change while you were working on it. Choose which version to keep. Everything else you did is kept either way.</div>
+      <div class="pill-row" style="margin-top:8px"><button type="button" class="btn btn-sm btn-primary" id="btnKeepMine">Keep my version</button>
+      <button type="button" class="btn btn-sm" id="btnReloadStale">Use the saved version</button></div></div></div>`;
   }
 
   function updateModeBanner() {
@@ -195,20 +229,16 @@ let groupActorName = '';
   function handleCommandRefusal(status, payload) {
     const message = payload?.error?.message || "The change could not be saved.";
     if (status === 409) {
-      adapter.stale = true;
-      updateSyncPill();
-      renderMainContent();
-      toast("This engagement changed — reload before saving.");
+      refreshDisk(true);
+      toastProblem("This file was updated while you were working. The latest version is loaded now, so check it and try again.");
       return;
     }
-    if (status === 403) { toast("Not allowed: " + message); return; }
-    if (status === 423) { toast("File locked: " + message); return; }
-    toast(message);
+    toastProblem(message);
   }
 
-  async function submitServerCommand(eng, action, command) {
+  async function submitServerCommand(eng, action, command, options = {}) {
     const remote = disk.get(eng.id);
-    if (!remote) { toast("Open the engagement from the server before saving."); return null; }
+    if (!remote) { toastProblem("Open the engagement from the server before saving."); return null; }
     const roleToSend = command.role || adapter.role || "preparer";
     const actorToSend = command.actor || effectiveActor("App user");
     const approvalSourceToSend = command.approvalSource || (roleToSend !== "preparer" ? adapter.approvalSource : "") || undefined;
@@ -237,11 +267,13 @@ let groupActorName = '';
       const draft = ensureDraft(eng);
       // Nothing was recorded, so drop the "sending" marker but keep the edits.
       if (draft.sent && draft.sent.id === command.id) draft.sent = null;
+      if (options.onRefused) options.onRefused(res.status, payload);
+      else handleCommandRefusal(res.status, payload);
       updateSyncPill();
-      handleCommandRefusal(res.status, payload);
       return null;
     }
     lastServerCommandError = "";
+    let rebase = [];
     const draft = ensureDraft(eng);
     // Clear the draft only on the command id the engine actually recorded.
     if (draft.sent && payload.commandId === draft.sent.id) {
@@ -252,14 +284,21 @@ let groupActorName = '';
         if (same(draft.changes[key], sent.changes[key])) {
           delete draft.changes[key];
           delete draft.base[key];
+        } else {
+          rebase.push(key);
         }
       }
       draft.sent = null;
     }
     adapter.stale = false;
     adapter.rev = payload.globalRev || adapter.rev;
-    toast(`Saved to the engagement file · rev ${String(payload.rev || "").slice(0, 8)}`);
+    savedAt = Date.now();
+    if (!options.quiet) toast("Saved.");
+    // More was typed while this was saving. What was just saved is the new starting point for it.
+    rebase.forEach((key) => { draft.base[key] = clone(command.changes[key]); });
     await refreshDisk(true);
+    rebase = rebase.filter((key) => key in draft.changes);
+    rebase.forEach((key) => { draft.base[key] = clone(disk.get(eng.id)?.[key]); });
     return payload;
   }
 
@@ -270,10 +309,11 @@ let groupActorName = '';
     if (!wrap || !banner) return;
     const shortRev = pendingAgentRev ? pendingAgentRev.slice(0, 8) : "latest";
     wrap.hidden = false;
-    banner.innerHTML = `<div><strong>Agent updated this engagement (rev ${esc(shortRev)})</strong> — Your unsaved form edits are preserved.</div>
+    banner.title = `Version ${shortRev}`;
+    banner.innerHTML = `<div><strong>This file was updated elsewhere.</strong> Your typing here is safe. Load the update when you are ready.</div>
       <div class="rev-banner-actions">
-        <button type="button" class="btn btn-sm btn-primary" id="btnReloadAgentRev">Reload latest</button>
-        <button type="button" class="btn btn-sm btn-ghost" id="btnDismissAgentRev">Dismiss</button>
+        <button type="button" class="btn btn-sm btn-primary" id="btnReloadAgentRev">Load the update</button>
+        <button type="button" class="btn btn-sm btn-ghost" id="btnDismissAgentRev">Later</button>
       </div>`;
     document.getElementById("btnReloadAgentRev")?.addEventListener("click", () => {
       pendingAgentRev = "";
@@ -311,6 +351,10 @@ let groupActorName = '';
         try { data = JSON.parse(evt.data || "{}"); } catch (_) {}
         const newRev = data.rev || data.globalRev || "";
         if (newRev && newRev === adapter.rev) return;
+        if (ownWrites || ownWritesTimer) {
+          outsideChange = true;
+          return;
+        }
         const active = getActiveEngagement();
         const affectsActive = !data.engagementId || !active || data.engagementId === active.id;
         if (editingForm() && affectsActive) {
@@ -525,6 +569,10 @@ let groupActorName = '';
 
   async function serverPollTick() {
     if (document.hidden || sseConnected) return;
+    await pollRevision();
+  }
+
+  async function pollRevision() {
     try {
       const { res, payload } = await apiFetch("/api/revision");
       if (!res.ok) throw new Error("revision unavailable");
@@ -545,7 +593,7 @@ let groupActorName = '';
   }
 
   const clone = (value) => JSON.parse(JSON.stringify(value === undefined ? null : value));
-  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const { same } = KIT;
   const newId = (prefix) => `${prefix}-${Date.now().toString(36)}-${crypto.getRandomValues(new Uint32Array(2)).join("-")}`;
 
   // UI filter state
@@ -666,13 +714,19 @@ let groupActorName = '';
     }
   }
 
-  function toast(msg) {
+  const dialog = KIT.createDialog(document.getElementById("modalBackdrop"), document.getElementById("modalCard"));
+  let notice = null;
+  function toast(msg, kind) {
     const el = document.getElementById("toast");
     if (!el) return;
-    el.textContent = msg;
-    el.classList.add("show");
-    clearTimeout(toast._t);
-    toast._t = setTimeout(() => el.classList.remove("show"), 2800);
+    notice ||= KIT.createNotice(el);
+    notice(msg, kind);
+  }
+
+  // Something the auditor has to read or fix. It stays until it is dismissed.
+  function toastProblem(msg, field) {
+    if (dialog.isOpen()) dialog.problem(msg, field);
+    else toast(msg, "problem");
   }
 
   function getActiveEngagement() {
@@ -917,6 +971,18 @@ let groupActorName = '';
         if (!document.hidden && !sseConnected) serverPollTick();
       }, 5000);
     }
+    window.addEventListener("beforeunload", (event) => {
+      if (!state.engagements.some((eng) => !eng.sealed && adapter.mode === "server" && pendingChanges(eng))) return;
+      autosave();
+      event.preventDefault();
+    });
+    const main = document.getElementById("mainContent");
+    const edited = (event) => {
+      lastKeyAt = Date.now();
+      if (onEdit) onEdit(event);
+    };
+    main.addEventListener("input", edited);
+    main.addEventListener("change", edited);
     window.addEventListener("pagehide", () => {
       clearInterval(syncTimer);
       if (sseSource) try { sseSource.close(); } catch (_) {}
@@ -960,8 +1026,57 @@ let groupActorName = '';
       if (!(key in draft.changes) && remote) draft.base[key] = clone(remote[key]);
       draft.changes[key] = clone(eng[key]);
     });
+    draft.refused = "";
     eng.status = "DRAFT";
     updateSyncPill();
+    scheduleAutosave();
+  }
+
+  // ---------- Saving as you work ----------
+  // A second or so after the last change, whatever is pending is written to the engagement file.
+  // A file with a recorded sign-off is the exception: saving clears the sign-off, so that stays a deliberate click.
+  const AUTOSAVE_DELAY = 1200;
+  let autosaveTimer = 0;
+  let lastKeyAt = 0;
+  let savedAt = 0;
+
+  function signedOffWork(eng) {
+    const review = disk.get(eng.id)?.review || eng.review || {};
+    return Boolean(review.prepared || review.reviewed || review.final);
+  }
+
+  function savesItself(eng) {
+    return Boolean(adapter.mode === "server" && connected && !adapter.stale && eng && disk.has(eng.id)
+      && !disk.get(eng.id).sealed && !eng.sealed && !eng.unlinkedLegacy && pendingChanges(eng) && !signedOffWork(eng));
+  }
+
+  function scheduleAutosave(delay = AUTOSAVE_DELAY) {
+    clearTimeout(autosaveTimer);
+    autosaveTimer = setTimeout(autosave, delay);
+  }
+
+  function autosave() {
+    const eng = state.engagements.find((entry) => savesItself(entry) && !entry.draft.refused);
+    if (!eng) return;
+    if (refreshing || ownWrites || Date.now() - lastKeyAt < 700) {
+      scheduleAutosave(350);
+      return;
+    }
+    sendPendingChanges(eng, { quiet: true });
+  }
+
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  // Saves anything pending and waits for it, so the next operation starts from the version on disk.
+  // Returns whether nothing is left unsaved.
+  async function settled(eng) {
+    const until = Date.now() + 15000;
+    while (Date.now() < until) {
+      if (ownWrites || refreshing) await pause(50);
+      else if (savesItself(eng) && !eng.draft.refused) sendPendingChanges(eng, { quiet: true });
+      else break;
+    }
+    return !pendingChanges(eng);
   }
 
   // Local server mode reads directly from REST + SSE /api/events.
@@ -974,13 +1089,20 @@ let groupActorName = '';
     if (adapter.mode === "server") {
       const linked = connected && Boolean(eng && disk.has(eng.id));
       const queued = Boolean(eng && eng.draft && eng.draft.sent);
-      pill.classList.toggle("sync-warn", !linked || queued || adapter.stale);
-      const transport = sseConnected ? "Live SSE" : "Polling";
-      text.textContent = adapter.stale ? `Changed — reload · ${stampText()}`
-        : !linked ? `Server · reconnecting · ${stampText()}`
-        : queued ? `Saving · ${stampText()}`
-        : `${transport} · ${stampText()}`;
-      pill.title = `Local server mode (${transport}) · rev ${adapter.rev || "?"} · ${adapter.sourcePath || ""}`;
+      const waiting = Boolean(eng && !eng.sealed && pendingChanges(eng));
+      const refused = waiting ? eng.draft.refused : "";
+      const none = !state.engagements.length;
+      pill.classList.toggle("sync-warn", Boolean(refused) || adapter.stale || (!linked && !none) || (waiting && !savesItself(eng)));
+      pill.classList.toggle("sync-busy", waiting || queued);
+      text.textContent = adapter.stale ? "Choose a version"
+        : none ? (feedChecked ? "Ready" : "Starting")
+        : !linked ? (feedChecked ? "Not connected" : "Loading")
+        : refused ? "Not saved"
+        : queued || (waiting && savesItself(eng)) ? "Saving"
+        : waiting ? "Not saved yet"
+        : "All changes saved";
+      pill.title = [refused, savedAt ? `Last saved here ${new Date(savedAt).toLocaleTimeString()}` : "", `File version ${adapter.rev || "unknown"}`, adapter.sourcePath].filter(Boolean).join("\n");
+      updateSaveProblem(eng, refused, linked);
     } else {
       pill.classList.add("sync-warn");
       text.textContent = `Snapshot · ${stampText()} — read only`;
@@ -988,11 +1110,24 @@ let groupActorName = '';
     }
     const button = document.getElementById("btnSendChanges");
     if (!button) return;
-    button.hidden = !(eng && !syncIssue(eng) && !eng.sealed && pendingChanges(eng));
-    button.textContent = adapter.mode === "server"
-      ? "Save changes"
-      : queuedText(eng);
+    button.hidden = !(eng && !syncIssue(eng) && !eng.sealed && pendingChanges(eng)) || (savesItself(eng) && !eng.draft.refused);
+    button.textContent = adapter.mode !== "server" ? queuedText(eng)
+      : eng && signedOffWork(eng) ? "Save and clear the sign-off" : "Save changes";
     updateModeBanner();
+  }
+
+  // A refused save, or a server that has gone away, stays on screen until it is dealt with.
+  function updateSaveProblem(eng, refused, linked) {
+    const wrap = document.getElementById("saveProblemWrap");
+    const box = document.getElementById("saveProblem");
+    if (!wrap || !box) return;
+    const lost = feedChecked && !linked && Boolean(eng) && !syncIssue(eng) && !eng.unlinkedLegacy;
+    const signed = Boolean(eng && !eng.sealed && !refused && !lost && pendingChanges(eng) && signedOffWork(eng));
+    wrap.hidden = !(refused || lost || signed);
+    box.className = `banner ${refused || lost ? "banner-danger" : "banner-warn"}`;
+    box.textContent = refused ? `Not saved: ${refused} Your work is still on this page.`
+      : lost ? "The app has stopped answering. Your work is still on this page. Start the app again and it will save."
+      : signed ? "This file has a sign-off on it. Saving your change clears that sign-off, so it is not saved until you choose to." : "";
   }
 
   function queuedText(eng) {
@@ -1045,9 +1180,11 @@ let groupActorName = '';
 
   function editingForm() {
     if (activeTab === "groups") return groupFormDirty;
-    return !document.getElementById("modalBackdrop").classList.contains("hidden")
+    const field = document.activeElement;
+    return dialog.isOpen()
       || ["wizard", "setup", "allocation"].includes(activeTab)
-      || document.activeElement?.matches("input, select, textarea");
+      || (activeTab === "workpapers" && wpSelectedKey === "allocation")
+      || Boolean(field?.matches("input, textarea") && field.value !== field.defaultValue);
   }
 
   let refreshSeq = 0;
@@ -1111,6 +1248,7 @@ let groupActorName = '';
         return;
       }
       const groupDraft = activeTab === "groups" && groupFormDirty ? captureGroupDraft() : null;
+      feedChecked = true;
       if ((updated || force) && (!editingForm() || force)) renderAll();
       else renderTopChrome();
       if (groupDraft) restoreGroupDraft(groupDraft);
@@ -1118,7 +1256,7 @@ let groupActorName = '';
     } catch (error) {
       connected = false;
       console.warn("External Auditor Framework server unavailable", error);
-      if (force) toast("Could not read the engagement workspace.");
+      if (force) toastProblem("Could not read the engagement workspace.");
     } finally {
       refreshing = false;
       feedChecked = true;
@@ -1164,11 +1302,11 @@ let groupActorName = '';
   function sendAppCommand(eng, fields, expected = disk.get(eng.id)) {
     const remote = disk.get(eng.id);
     if (!connected || !remote || state.activeEngagementId !== eng.id) {
-      toast("Connect this company to its engagement file before submitting changes.");
+      toastProblem("Connect this company to its engagement file before submitting changes.");
       return null;
     }
     if (remote.revision !== expected?.revision || remote.reviewEventId !== expected?.reviewEventId) {
-      toast("The engagement changed. Reopen the form and review the current revision.");
+      toastProblem("The engagement changed. Reopen the form and review the current revision.");
       return null;
     }
     const command = {
@@ -1180,40 +1318,65 @@ let groupActorName = '';
       command.promise = submitServerCommand(eng, action, { id: command.id, changes, history, ...rest });
       return command;
     }
-    toast("Start the External Auditor Framework server to apply changes directly to the engagement file.");
+    toastProblem("Start the External Auditor Framework server to apply changes directly to the engagement file.");
     return null;
   }
 
-  function sendPendingChanges(eng) {
+  // Folds in what was saved elsewhere since these edits began. Returns the fields both sides changed.
+  function foldInSaved(eng, remote) {
+    const draft = ensureDraft(eng);
+    const clash = [];
+    for (const key of Object.keys(draft.changes)) {
+      if (!(key in draft.base) || same(draft.base[key], remote[key])) continue;
+      const merged = KIT.merge3(draft.base[key], draft.changes[key], remote[key]);
+      if (merged.conflicts.length) {
+        clash.push(key);
+        continue;
+      }
+      draft.changes[key] = clone(merged.value);
+      draft.base[key] = clone(remote[key]);
+      eng[key] = clone(merged.value);
+    }
+    draft.clash = clash;
+    return clash;
+  }
+
+  function sendPendingChanges(eng, { quiet = false, again = false } = {}) {
     const remote = disk.get(eng.id);
     const draft = ensureDraft(eng);
     if (!remote || !connected || eng.sealed) {
-      toast("Create or reconnect the engagement file before syncing app changes.");
+      toastProblem("Create or reconnect the engagement file before syncing app changes.");
       return;
     }
     if (adapter.mode === "local") {
-      toast("This is a read-only snapshot. Start the External Auditor Framework app to save changes.");
+      toastProblem("This is a read-only snapshot. Start the External Auditor Framework app to save changes.");
       return;
     }
-    const conflicts = Object.keys(draft.changes).filter((key) =>
-      key in draft.base && !same(draft.base[key], remote[key]) && !same(draft.changes[key], remote[key])
-    );
-    if (conflicts.length) {
-      if (adapter.mode === "server") {
-        toast("This engagement also changed: " + conflicts.join(", ") + ". Reload before saving.");
-        adapter.stale = true;
-        updateSyncPill();
-        renderMainContent();
-      } else {
-        toast("The engagement file also changed: " + conflicts.join(", ") + ". Review the latest values with me in chat.");
-      }
+    if (foldInSaved(eng, remote).length) {
+      adapter.stale = true;
+      updateSyncPill();
+      renderMainContent();
       return;
     }
     if (adapter.mode === "server") {
-      const command = { id: newId("CMD"), changes: draft.changes, history: draft.history.slice(0, 100) };
+      const command = { id: newId("CMD"), changes: clone(draft.changes), history: draft.history.slice(0, 100) };
       draft.sent = clone(command);
       updateSyncPill();
-      submitServerCommand(eng, "sync", command);
+      submitServerCommand(eng, "sync", command, {
+        quiet,
+        onRefused: (status, payload) => {
+          if (status === 409 && !again) {
+            refreshDisk(true).then(() => sendPendingChanges(eng, { quiet, again: true }));
+            return;
+          }
+          draft.refused = payload?.error?.message || "The change could not be saved.";
+          if (!quiet) toastProblem(draft.refused);
+        },
+      }).then((payload) => { if (payload && pendingChanges(eng)) scheduleAutosave(); }, () => {
+        draft.sent = null;
+        connected = false;
+        updateSyncPill();
+      });
       return;
     }
     const command = sendAppCommand(eng, { action: "sync", changes: draft.changes, history: draft.history.slice(0, 100) });
@@ -1415,15 +1578,53 @@ let groupActorName = '';
     if (main) main.classList.toggle("workpapers-active", Boolean(on));
   }
 
+  let keepPlace = null;
+  let onEdit = null;
+
+  // Rebuilds the screen where the auditor is. The cursor, half-typed text and scroll position stay put.
   function renderMainContent() {
     const main = document.getElementById("mainContent");
     if (!main) return;
+    keepPlace ||= KIT.createKeeper(main, ".wp-detail-body, .table-scroll, .home-timeline, .home-context");
+    const view = [state.activeEngagementId, activeTab, wpSelectedKey, activeLeadSheet, activeLeadSheetSheet, wizard.step].join("|");
+    keepPlace(view, () => {
+      onEdit = null;
+      renderMainView();
+      KIT.labelFields(main);
+    });
+  }
+
+  // For changes made by leaving a field: wait until the cursor has reached the next one.
+  let renderQueued = 0;
+  function renderSoon() {
+    clearTimeout(renderQueued);
+    renderQueued = setTimeout(renderMainContent, 0);
+  }
+
+  function renderMainView() {
+    const main = document.getElementById("mainContent");
     if (adapter.mode === "server" && adapter.stale) {
       setHomeMode(false);
       setWorkpapersMode(false);
-      main.innerHTML = staleBanner();
-      const reload = document.getElementById("btnReloadStale");
-      if (reload) reload.addEventListener("click", () => { adapter.stale = false; refreshDisk(true); });
+      const held = getActiveEngagement();
+      main.innerHTML = staleBanner(held);
+      const settle = (mine) => {
+        const draft = held && ensureDraft(held);
+        const remote = held && disk.get(held.id);
+        (draft?.clash || []).forEach((key) => {
+          if (mine && remote) {
+            draft.base[key] = clone(remote[key]);
+            return;
+          }
+          delete draft.changes[key];
+          delete draft.base[key];
+        });
+        if (draft) { draft.clash = []; draft.refused = ""; }
+        adapter.stale = false;
+        refreshDisk(true).then(() => scheduleAutosave());
+      };
+      document.getElementById("btnReloadStale").addEventListener("click", () => settle(false));
+      document.getElementById("btnKeepMine").addEventListener("click", () => settle(true));
       return;
     }
     if (activeTab === "agent") { setHomeMode(false); setWorkpapersMode(false); return renderAgentLiveTab(main); }
@@ -1845,10 +2046,11 @@ let groupActorName = '';
     dataActionState[opKey] = { status: "running", error: "", updatedAt: nowLocal(), retryFn };
     if (activeTab === "data") renderMainContent();
     try {
+      const ready = await settled(eng);
       const remote = disk.get(eng.id);
-      if (!connected || !remote || state.activeEngagementId !== eng.id || remote.sealed || pendingChanges(eng)) {
-        throw new Error("Open the connected draft engagement and save pending changes before running this action.");
-      }
+      if (!connected || !remote || state.activeEngagementId !== eng.id) throw new Error("The app is not connected to this client's file. Start the app again, then retry.");
+      if (remote.sealed) throw new Error("This file is sealed, so nothing can be added to it.");
+      if (!ready) throw new Error("There are changes that have not been saved yet. Save them, then retry.");
       const { res, payload } = await apiFetch("/api/op", {
         method: "POST",
         body: JSON.stringify({
@@ -1876,7 +2078,7 @@ let groupActorName = '';
         retryFn,
       };
       if (activeTab === "data") renderMainContent();
-      toast(dataActionState[opKey].error);
+      toastProblem(dataActionState[opKey].error);
     }
   }
 
@@ -1955,7 +2157,7 @@ let groupActorName = '';
       const sourceRef = document.getElementById("impSourceRef").value.trim();
       const rowsText = document.getElementById("impRows").value.replace(/^[\r\n]+|[\r\n]+$/g, "");
       if (!period || !sourceRef || (kind === "gl" && coverageType === "AP-only extract" && !coverageNote)) {
-        toast("Enter the source reference, period and limitation for partial GL coverage.");
+        toastProblem("Enter the source reference, period and limitation for partial GL coverage.");
         return;
       }
       const amountFormat = document.getElementById("impAmountFormat").value;
@@ -2056,14 +2258,14 @@ let groupActorName = '';
       if (!Array.isArray(population) || !population.length || population.some((row) =>
         !row || typeof row.reference !== "string" || !row.reference.trim() || parseMoney(row.amount) === null
       )) {
-        toast("Enter a non-empty JSON array with a reference and amount for each approved row.");
+        toastProblem("Enter a non-empty JSON array with a reference and amount for each approved row.");
         return;
       }
       const section = el("Section").value;
       const paper = el("Paper").value.trim();
       const sourceRef = el("Source").value.trim();
       if (!section || !paper || !sourceRef || (section === "700" && !["700.70", "700.75"].includes(paper))) {
-        toast(section === "700" ? "Choose paper 700.70 for invoices or 700.75 for credits, and enter the source reference."
+        toastProblem(section === "700" ? "Choose paper 700.70 for invoices or 700.75 for credits, and enter the source reference."
           : "Choose the section and enter the working-paper and source references.");
         return;
       }
@@ -2161,7 +2363,7 @@ let groupActorName = '';
       event.preventDefault();
       if (dataActionState.requests?.status === "running") return;
       const title = document.getElementById("reqTitle").value.trim();
-      if (!title) { toast("Enter a request title."); return; }
+      if (!title) { toastProblem("Enter a request title."); return; }
       const entry = {
         id: current?.id || newId("REQ"),
         section: document.getElementById("reqSection").value,
@@ -2391,7 +2593,7 @@ let groupActorName = '';
       const code = btn.dataset.excludeAccount;
       const input = [...card.querySelectorAll("[data-exclude-reason]")].find((el) => el.dataset.excludeReason === code);
       if (!tbExcludeAccount(eng, code, input && input.value)) {
-        toast("Enter the reason for leaving this account out.");
+        toastProblem("Enter the reason for leaving this account out.");
         return;
       }
       saved("planning", `Left account ${code} out of the audit sections`);
@@ -2805,7 +3007,7 @@ let groupActorName = '';
     document.getElementById("btnIndexEvidence").addEventListener("click", runEvidence);
     const uploadEvidenceFiles = async (fileList) => {
       if (adapter.mode !== "server" || !connected || eng.sealed) {
-        toast("Connect an editable engagement on the server to upload evidence.");
+        toastProblem("Connect an editable engagement on the server to upload evidence.");
         return;
       }
       const files = Array.from(fileList || []);
@@ -2831,12 +3033,12 @@ let groupActorName = '';
           let payload = {};
           try { payload = await res.json(); } catch (_) {}
           if (!res.ok || payload?.ok === false) {
-            toast(`Upload failed for ${file.name}: ${payload?.error?.message || "HTTP " + res.status}`);
+            toastProblem(`Upload failed for ${file.name}: ${payload?.error?.message || "HTTP " + res.status}`);
           } else {
             uploaded += 1;
           }
         } catch (err) {
-          toast(`Upload failed for ${file.name}: ${err?.message || "Network error"}`);
+          toastProblem(`Upload failed for ${file.name}: ${err?.message || "Network error"}`);
         }
       }
       if (uploaded) {
@@ -3014,12 +3216,13 @@ let groupActorName = '';
           });
           if (res.ok && payload?.ok !== false) {
             const ok = payload.result?.verified !== false && payload.result?.ok !== false;
-            toast(ok ? "Archive integrity verified." : "Archive verification reported issues — inspect history.");
+            if (ok) toast("The sealed file is intact.");
+            else toastProblem("The sealed file no longer matches its record. Open the work history to see what changed.");
           } else {
-            toast("Archive verification failed: " + (payload?.error?.message || `HTTP ${res.status}`));
+            toastProblem("Archive verification failed: " + (payload?.error?.message || `HTTP ${res.status}`));
           }
         } catch (err) {
-          toast("Archive verification failed: " + (err?.message || "Network error"));
+          toastProblem("Archive verification failed: " + (err?.message || "Network error"));
         }
       })();
       return;
@@ -3078,11 +3281,11 @@ let groupActorName = '';
       const approvalSource = value("reviewApprovalSource") || "";
       const checkRef = value("reviewCheckRef") || "";
       if (!reference || (action === "raise" && !value("reviewTitle")) || (checkpoint?.requiresCheck && result === "Passed" && !checkRef)) {
-        toast("Enter an evidence reference or reason, plus required output file or review point.");
+        toastProblem("Enter an evidence reference or reason, plus required output file or review point.");
         return;
       }
       if (["reviewed","final","reopen","seal","unseal","recover-archive"].includes(action) && !approvalSource) {
-        toast("Enter the approval source reference for this sign-off action.");
+        toastProblem("Enter the approval source reference for this sign-off action.");
         return;
       }
       const fields = {
@@ -3145,11 +3348,11 @@ let groupActorName = '';
       pill.addEventListener("click", () => {
         const target = Number(pill.dataset.step);
         if (target > 1 && !wizard.sectionCode) {
-          toast("Select which audit section you are auditing first.");
+          toastProblem("Select which audit section you are auditing first.");
           return;
         }
         if (target > 2 && wizard.assertions.length === 0) {
-          toast("Select at least one assertion to test.");
+          toastProblem("Select at least one assertion to test.");
           return;
         }
         if (target === 4 && wizard.procedures.length === 0) {
@@ -3329,7 +3532,7 @@ let groupActorName = '';
     document.getElementById("btnStep1Next").addEventListener("click", () => {
       if (!wizard.sectionCode) return;
       if (wizard.sectionCode === "CUSTOM" && !wizard.customSectionName.trim()) {
-        toast("Enter a name for the custom section.");
+        toastProblem("Enter a name for the custom section.");
         return;
       }
       wizard.step = 2;
@@ -3756,7 +3959,7 @@ let groupActorName = '';
     if (!meta) return;
     const untested = wizard.procedures.filter((p) => p.active && p.status === "Tested" && !String(p.evidenceRef || "").trim());
     if (untested.length) {
-      toast(`Add an evidence reference to ${untested.length} procedure${untested.length === 1 ? "" : "s"} marked Tested before saving.`);
+      toastProblem(`Add an evidence reference to ${untested.length} procedure${untested.length === 1 ? "" : "s"} marked Tested before saving.`);
       return;
     }
 
@@ -4359,10 +4562,12 @@ let groupActorName = '';
         owner: "",
         response: "",
       });
+      onEdit();
       renderMainContent();
     });
     container.querySelectorAll("[data-del-risk]").forEach((btn) => btn.addEventListener("click", () => {
       p.risks.splice(Number(btn.dataset.delRisk), 1);
+      onEdit();
       renderMainContent();
     }));
     const refreshUncoveredBanner = () => {
@@ -4389,7 +4594,7 @@ let groupActorName = '';
       const risk = p.risks[Number(btn.dataset.viewRiskProc)];
       const targetSec = findTargetSectionForRisk(eng, risk);
       if (!targetSec) {
-        toast(`Section ${risk?.section || ""} is not configured in Audit sections yet.`);
+        toastProblem(`Section ${risk?.section || ""} is not configured in Audit sections yet.`);
         return;
       }
       switchTab("sections", true);
@@ -4416,10 +4621,12 @@ let groupActorName = '';
         substantiveRationale: "",
         revisedApproach: "",
       });
+      onEdit();
       renderMainContent();
     });
     container.querySelectorAll("[data-del-wt]").forEach((btn) => btn.addEventListener("click", () => {
       p.walkthroughs.splice(Number(btn.dataset.delWt), 1);
+      onEdit();
       renderMainContent();
     }));
     const refreshWalkthroughStatus = (idx) => {
@@ -4457,11 +4664,16 @@ let groupActorName = '';
         refreshWalkthroughStatus(idx);
       });
     });
+    onEdit = (event) => {
+      if (event && event.target.matches("[data-materiality-reassessment]")) return;
+      eng.planning = p;
+      markPending(eng, "planning");
+    };
     document.getElementById("btnSavePlanning").addEventListener("click", () => {
       const reassessmentFields = [...container.querySelectorAll("[data-materiality-reassessment]")];
       if (reassessmentFields.some((field) => field.value.trim())) {
         if (reassessmentFields.some((field) => !field.value.trim())) {
-          toast("Document the scope, sampling and misstatement reassessments together.");
+          toastProblem("Document the scope, sampling and misstatement reassessments together.");
           return;
         }
         p.materialityReassessment = {
@@ -4483,7 +4695,8 @@ let groupActorName = '';
         evidenceStatus: "Attempted",
       });
       saveState();
-      toast("Planning saved as a draft — send pending changes to write it to the engagement file.");
+      sendPendingChanges(eng, { quiet: true });
+      toast("Planning recorded in the work history.");
     });
   }
 
@@ -4694,7 +4907,7 @@ let groupActorName = '';
         if (!name || !actor || !yearEnd || !components.length || components.some(c => !disk.has(c.engagementId)
           || (c.ownershipPercent && (Number(c.ownershipPercent) < 0 || Number(c.ownershipPercent) > 100))
           || (c.translationRate && (!Number.isFinite(Number(c.translationRate)) || Number(c.translationRate) <= 0)))) {
-          toast('Enter the group name, your name, year-end, available companies, valid ownership % (0-100) and positive FX rates.'); return;
+          toastProblem('Enter the group name, your name, year-end, available companies, valid ownership % (0-100) and positive FX rates.'); return;
         }
         const record = {id: group.id, name, yearEnd, currency: container.querySelector('#groupCurrency').value.trim(),
           framework: container.querySelector('#groupFramework').value.trim(), notes: container.querySelector('#groupNotes').value.trim(), components, status: 'DRAFT'};
@@ -4714,7 +4927,7 @@ let groupActorName = '';
             await refreshDisk(true);
             toast("Group planning saved.");
           } catch (error) {
-            toast(error.message || "Group planning could not be saved.");
+            toastProblem(error.message || "Group planning could not be saved.");
           } finally {
             saveGroupButton.disabled = false;
           }
@@ -4726,7 +4939,7 @@ let groupActorName = '';
       const prepare = container.querySelector('#consolidationPrepare');
       if (prepare) prepare.addEventListener('click', async () => {
         const actor = container.querySelector('#consolidationActor').value.trim() || effectiveActor("");
-        if (!actor) { toast('Enter the name of the person preparing the consolidation.'); return; }
+        if (!actor) { toastProblem('Enter the name of the person preparing the consolidation.'); return; }
         const components = (group.components || []).map((c) => ({
           engagementId: c.engagementId,
           company: state.engagements.find((e) => e.id === c.engagementId)?.clientName || '',
@@ -4749,13 +4962,13 @@ let groupActorName = '';
             await refreshDisk(true);
             renderAll();
           } catch (err) {
-            toast(err?.message || "Group consolidation could not be prepared.");
+            toastProblem(err?.message || "Group consolidation could not be prepared.");
           } finally {
             prepare.disabled = false;
           }
           return;
         }
-        toast("Start the External Auditor Framework server to run group consolidation directly.");
+        toastProblem("Start the External Auditor Framework server to run group consolidation directly.");
       });
       const refresh = container.querySelector('#consolidationRefresh');
       if (refresh) refresh.addEventListener('click', async () => { await refreshDisk(true); renderAll(); });
@@ -4832,13 +5045,13 @@ let groupActorName = '';
       let lastAllocPreview = null;
       container.querySelector('#allocImport').addEventListener('click',()=>{
         const remote = disk.get(eng.id);
-        if (!connected || !remote || eng.sealed) {toast('Connect an editable engagement before importing.'); return;}
+        if (!connected || !remote || eng.sealed) {toastProblem('Connect an editable engagement before importing.'); return;}
         showModal(`<div class="modal-header"><h3 class="card-title">Import allocation from Excel</h3><button type="button" class="btn btn-ghost btn-sm" id="mClose">✕</button></div><p class="card-sub">Enter the path of the .xlsx file. The server prepares a preview before replacing the schedule.</p><div class="field"><label for="allocImportPath">Excel file path</label><input id="allocImportPath" class="input" type="text" placeholder="path/to/allocation.xlsx"></div><div class="modal-footer"><button type="button" class="btn" id="allocImportCancel">Cancel</button><button type="button" class="btn btn-primary" id="allocImportSend">Prepare preview</button></div>`);
         document.getElementById('mClose')?.addEventListener('click',closeModal);
         document.getElementById('allocImportCancel').addEventListener('click',closeModal);
         document.getElementById('allocImportSend').addEventListener('click',async()=>{
           const file=document.getElementById('allocImportPath').value.trim();
-          if (!file) {toast('Enter the Excel file path.');return;}
+          if (!file) {toastProblem('Enter the Excel file path.');return;}
           closeModal();
           try {
             const { res, payload } = await apiFetch("/api/op", {
@@ -4849,14 +5062,14 @@ let groupActorName = '';
             lastAllocPreview = payload.result?.preview || payload.result || null;
             toast("Allocation preview ready — click View import preview.");
           } catch (err) {
-            toast("Allocation preview failed: " + (err?.message || "Network error"));
+            toastProblem("Allocation preview failed: " + (err?.message || "Network error"));
           }
         });
       });
       container.querySelector('#allocExport').addEventListener('click',async()=>{
         const remote=disk.get(eng.id);
         const changedSplits=a.items.some(row => (splitDrafts.get(row.id) || '') !== Object.entries(row.ownerHours || {}).map(([person,hours])=>`${person}=${hours}`).join(' / '));
-        if (!connected || !remote || pendingChanges(eng) || !same(a,eng.allocation) || changedSplits) {toast('Save and send your allocation changes before exporting.');return;}
+        if (!connected || !remote || pendingChanges(eng) || !same(a,eng.allocation) || changedSplits) {toastProblem('Save and send your allocation changes before exporting.');return;}
         try {
           const { res, payload } = await apiFetch("/api/engagements/" + encodeURIComponent(eng.id) + "/export", {
             method: "POST",
@@ -4865,19 +5078,19 @@ let groupActorName = '';
           if (!res.ok || payload?.ok === false) throw new Error(payload?.error?.message || `HTTP ${res.status}`);
           toast("Allocation workbook exported: " + (payload.result?.path || payload.path || "saved."));
         } catch (err) {
-          toast("Allocation export failed: " + (err?.message || "Network error"));
+          toastProblem("Allocation export failed: " + (err?.message || "Network error"));
         }
       });
       container.querySelector('#allocPreview').addEventListener('click',async()=>{
         const remote=disk.get(eng.id);
-        if (!connected || !remote || adapter.mode !== "server") {toast('Connect the engagement before viewing an import preview.');return;}
+        if (!connected || !remote || adapter.mode !== "server") {toastProblem('Connect the engagement before viewing an import preview.');return;}
         try {
           let preview = lastAllocPreview;
           if (!preview) {
             const { res, payload } = await apiFetch("/api/engagements/" + encodeURIComponent(eng.id));
             if (res.ok) preview = payload.allocationPreview || payload.engagement?.allocationPreview || null;
           }
-          if (!preview) {toast('No import preview is ready yet. Use Import Excel first.');return;}
+          if (!preview) {toastProblem('No import preview is ready yet. Use Import Excel first.');return;}
           const stale=preview.baseRevision!==remote.revision;
           const items=preview.allocation?.items || [];
           const groupLabel=value=>{const found=groups.find(g=>(g.id||g)===value);return found?(found.label||found):(value||'')};
@@ -4885,19 +5098,19 @@ let groupActorName = '';
           showModal(`<h2>Allocation import preview</h2><p>File: ${esc(preview.sourceName)} · ${items.length} sections · ${esc(formatHours(preview.metrics?.totalHours))} hours. Current schedule: ${a.items.length} sections.</p>${stale?'<p class="banner banner-warn">The engagement changed since this preview. Prepare it again.</p>':''}${unsaved?'<p class="banner banner-warn">You have unsaved changes in the form. Using this preview replaces them.</p>':''}<div class="table-scroll"><table class="review-table"><thead><tr><th>Section</th><th>Type</th><th>Group</th><th>Hours</th><th>Assigned to</th><th>Lead</th><th>Split</th><th>Status</th><th>Note</th></tr></thead><tbody>${items.map(row=>`<tr><td>${esc(row.section)}</td><td>${esc(row.sectionType || '')}</td><td>${esc(groupLabel(row.group))}</td><td>${esc(formatHours(row.budgetHours))}</td><td>${esc(row.assignedTo || '')}</td><td>${esc(row.leadOwner || '')}</td><td>${esc(Object.entries(row.ownerHours || {}).map(([person,hours])=>`${person}: ${formatHours(hours)}`).join(' / '))}</td><td>${esc(row.status || '')}</td><td>${esc(row.note || '')}</td></tr>`).join('')}</tbody></table></div><p>This replaces the allocation currently in the form. Save the draft and send pending changes to update the engagement.</p><div class="modal-actions"><button type="button" class="btn" id="allocPreviewCancel">Cancel</button><button type="button" class="btn btn-primary" id="allocPreviewApply" ${stale?'disabled':''}>Use this preview</button></div>`);
           document.getElementById('allocPreviewCancel').addEventListener('click',closeModal);
           document.getElementById('allocPreviewApply').addEventListener('click',()=>{
-            if (disk.get(eng.id)?.revision !== preview.baseRevision || eng.sealed) {closeModal();toast('The engagement changed. Prepare the preview again.');return;}
+            if (disk.get(eng.id)?.revision !== preview.baseRevision || eng.sealed) {closeModal();toastProblem('The engagement changed. Prepare the preview again.');return;}
             Object.assign(a,clone(preview.allocation));
             splitDrafts.clear();
             a.items.forEach(row=>splitDrafts.set(row.id,Object.entries(row.ownerHours || {}).map(([person,hours])=>`${person}=${hours}`).join(' / ')));
             closeModal();show();toast('Preview loaded into the form. Save the draft to keep it.');
           });
-        } catch (error) {toast(error.message || 'Could not read the allocation preview.');}
+        } catch (error) {toastProblem(error.message || 'Could not read the allocation preview.');}
       });
       container.querySelector('#allocSave').addEventListener('click',()=>{
-        if (a.items.some(r=>!String(r.section || '').trim() || !Number.isFinite(Number(r.budgetHours)) || Number(r.budgetHours)<0) || Object.values(a.budget).some(n=>!Number.isFinite(Number(n)) || Number(n)<0)) { toast('Enter a section name and non-negative hours for each row.'); return; }
+        if (a.items.some(r=>!String(r.section || '').trim() || !Number.isFinite(Number(r.budgetHours)) || Number(r.budgetHours)<0) || Object.values(a.budget).some(n=>!Number.isFinite(Number(n)) || Number(n)<0)) { toastProblem('Enter a section name and non-negative hours for each row.'); return; }
         for (const row of a.items) {
           if (String(row.leadOwner || '').trim() && !allocationOwners(row.assignedTo).some(owner => owner.toLowerCase() === row.leadOwner.trim().toLowerCase())) {
-            toast('The lead owner must be one of the assigned people.'); return;
+            toastProblem('The lead owner must be one of the assigned people.'); return;
           }
           const text = String(splitDrafts.get(row.id) || '').trim();
           if (!text) { delete row.ownerHours; continue; }
@@ -4912,13 +5125,13 @@ let groupActorName = '';
             else parsed[owner] = value;
           }
           if (invalid || Math.abs(Object.values(parsed).reduce((sum, value) => sum + value, 0) - Number(row.budgetHours)) > 0.000001) {
-            toast('Hours split must name each assigned person and add to the section budget.'); return;
+            toastProblem('Hours split must name each assigned person and add to the section budget.'); return;
           }
           row.ownerHours = parsed;
         }
         eng.allocation=a; markPending(eng,'allocation');
         appendHistoryEntry(eng,{actor:state.preferences.preparerInitials || 'User',phase:'00 - Governance & Setup',section:'Section allocation',action:'Updated section allocation',summary:`${a.items.length} sections; ${formatHours(a.items.reduce((n,r)=>n+Number(r.budgetHours||0),0))} budget hours.`,decisions:[],checks:[],evidenceStatus:'Attempted'});
-        saveState(); toast('Allocation saved as a draft. Send pending changes to save it to the engagement file.'); renderAll();
+        saveState(); toast('Allocation saved.'); renderAll();
       });
     }
     show();
@@ -5256,7 +5469,7 @@ let groupActorName = '';
       const newFy = document.getElementById("rfNewFy").value.trim();
       const newYearEnd = document.getElementById("rfNewYearEnd").value.trim();
       if (!newFy || !newYearEnd) {
-        toast("Enter both the new financial year and the new year-end date.");
+        toastProblem("Enter both the new financial year and the new year-end date.");
         return;
       }
       if (adapter.mode === "server" && connected) {
@@ -5285,10 +5498,10 @@ let groupActorName = '';
             return;
           }
           const errMsg = payload?.error?.message || `Roll-forward returned HTTP ${res.status}`;
-          toast(errMsg);
+          toastProblem(errMsg);
           return;
         } catch (err) {
-          toast(`Roll-forward failed: ${err?.message || "Network error"}`);
+          toastProblem(`Roll-forward failed: ${err?.message || "Network error"}`);
           return;
         }
       }
@@ -5299,7 +5512,7 @@ let groupActorName = '';
       ].join("\n");
       closeModal();
       if (adapter.mode === "local") {
-        toast("Read-only snapshot: start the External Auditor Framework app or use the roll-forward brief in chat.");
+        toastProblem("Read-only snapshot: start the External Auditor Framework app or use the roll-forward brief in chat.");
       } else {
         toast(`Roll-forward brief sent for FY${newFy} (starts in DRAFT, zero inherited signatures).`);
       }
@@ -5557,10 +5770,11 @@ let groupActorName = '';
     document.getElementById("faConclusion").addEventListener("change", (e) => (c.finalAnalytics.conclusion = e.target.value));
     document.getElementById("btnAddEstimate").addEventListener("click", () => {
       c.estimates.push({ id: newId("EST"), item: "", method: "", managementAmount: "", auditExpectation: "", conclusion: "Undecided", evidenceRef: "" });
+      onEdit();
       renderMainContent();
     });
     container.querySelectorAll("[data-del-est]").forEach((btn) => btn.addEventListener("click", () => {
-      c.estimates.splice(Number(btn.dataset.delEst), 1); renderMainContent();
+      c.estimates.splice(Number(btn.dataset.delEst), 1); onEdit(); renderMainContent();
     }));
     container.querySelectorAll("[data-est-field]").forEach((el) => {
       const handler = () => { c.estimates[Number(el.dataset.est)][el.dataset.estField] = el.value; };
@@ -5575,10 +5789,11 @@ let groupActorName = '';
       c.events[Number(el.dataset.ev)][el.dataset.evField] = el.value;
     }));
     container.querySelectorAll("[data-del-ev]").forEach((btn) => btn.addEventListener("click", () => {
-      c.events.splice(Number(btn.dataset.delEv), 1); renderMainContent();
+      c.events.splice(Number(btn.dataset.delEv), 1); onEdit(); renderMainContent();
     }));
     document.getElementById("btnAddEvent").addEventListener("click", () => {
       c.events.push({ id: newId("EVT"), date: eng.yearEnd || "", event: "", adjusting: "Undecided", evidence: "", conclusion: "" });
+      onEdit();
       renderMainContent();
     });
     container.querySelectorAll("[data-gc]").forEach((el) => el.addEventListener("change", () => {
@@ -5597,10 +5812,11 @@ let groupActorName = '';
     }));
     document.getElementById("btnAddRelated").addEventListener("click", () => {
       c.related.push({ id: newId("REL"), name: "", relationship: "", transaction: "", amount: "", armsLength: "Undecided" });
+      onEdit();
       renderMainContent();
     });
     container.querySelectorAll("[data-del-rel]").forEach((btn) => btn.addEventListener("click", () => {
-      c.related.splice(Number(btn.dataset.delRel), 1); renderMainContent();
+      c.related.splice(Number(btn.dataset.delRel), 1); onEdit(); renderMainContent();
     }));
     container.querySelectorAll("[data-rel-field]").forEach((el) => el.addEventListener("change", () => {
       c.related[Number(el.dataset.rel)][el.dataset.relField] = el.value;
@@ -5614,6 +5830,11 @@ let groupActorName = '';
     container.querySelectorAll("[data-afs]").forEach((el) => el.addEventListener("change", () => {
       c.reporting.checklist[el.dataset.afs] = el.checked;
     }));
+    onEdit = () => {
+      c.afsTieOut.variance = computeAfsTieOutVariance(c.afsTieOut);
+      eng.completion = c;
+      markPending(eng, "completion");
+    };
     document.getElementById("btnSaveCompletion").addEventListener("click", () => {
       c.updatedAt = nowLocal();
       c.afsTieOut.variance = computeAfsTieOutVariance(c.afsTieOut);
@@ -5630,7 +5851,8 @@ let groupActorName = '';
         evidenceStatus: "Attempted",
       });
       saveState();
-      toast("Completion saved as a draft — send pending changes to write it to the engagement file.");
+      sendPendingChanges(eng, { quiet: true });
+      toast("Completion recorded in the work history.");
     });
     document.getElementById("btnRollForward")?.addEventListener("click", () => openRollForwardModal(eng));
     document.getElementById("btnSeal")?.addEventListener("click", () => {
@@ -6073,10 +6295,10 @@ let groupActorName = '';
           return;
         }
         const errMsg = payload?.error?.message || `Server returned ${res.status}`;
-        toast(`${label}: ${errMsg}`);
+        toastProblem(`${label}: ${errMsg}`);
         return;
       } catch (err) {
-        toast(`${label} export failed: ${err?.message || "Network error"}`);
+        toastProblem(`${label} export failed: ${err?.message || "Network error"}`);
         return;
       }
     }
@@ -6465,7 +6687,7 @@ let groupActorName = '';
         </div>
       </div>`;
     container.innerHTML = `${legacyHeading}
-      <div class="wp750-leadnav" role="tablist" aria-label="Lead sheets">
+      ${embedded ? "" : `<div class="wp750-leadnav" role="tablist" aria-label="Lead sheets">
         ${configured
           .map(
             (code) => {
@@ -6477,7 +6699,7 @@ let groupActorName = '';
             }
           )
           .join("")}
-      </div>
+      </div>`}
       <div class="wp750-sheetsummary">
         ${areaDef ? `<span class="badge badge-neutral">${esc(areaDef.areaId)} &middot; ${esc(areaDef.stage)} &middot; ${esc(areaDef.mode)}</span>` : ""}
         ${areaDef && areaDef.accountingRefs && areaDef.accountingRefs.length ? `<span>IFRS <strong>${esc(areaDef.accountingRefs.join(", "))}</strong></span>` : ""}
@@ -6533,7 +6755,7 @@ let groupActorName = '';
             if (secObj) secObj.leadSheet = block;
             markPending(eng, "sections", ...changedFields);
             saveState();
-            if (rerender !== false) renderMainContent();
+            if (rerender !== false) renderSoon();
           });
         }
       } else {
@@ -8354,7 +8576,7 @@ let groupActorName = '';
         markPending(eng, "sections");
         saveState();
       }
-      if (rerender !== false) renderMainContent();
+      if (rerender !== false) renderSoon();
     };
     container.querySelectorAll("[data-wp-class-loadgl]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -8396,7 +8618,7 @@ let groupActorName = '';
             row.doc.incl = Math.round((wpNum(row.doc.excl) + wpNum(row.doc.vat)) * 100) / 100;
           }
         });
-        toast("Document captured on " + found.cls.ref + " — save changes to write it to the engagement file.");
+        toast("Document captured on " + found.cls.ref + ".");
       });
     });
     container.querySelectorAll("[data-wp-work]").forEach((input) => {
@@ -8654,7 +8876,7 @@ let groupActorName = '';
     container.querySelectorAll("[data-wp-log-exception]").forEach((btn) => {
       btn.addEventListener("click", () => {
         if (eng.sealed) {
-          toast("Engagement is sealed.");
+          toastProblem("Engagement is sealed.");
           return;
         }
         const sid = btn.getAttribute("data-wp-log-exception");
@@ -9280,7 +9502,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
       const ct = document.getElementById("matCt").value.trim();
       const candidate = { om, pm, ct };
       const problem = materialityProblem(candidate);
-      if (problem) { toast(problem); return; }
+      if (problem) { toastProblem(problem); return; }
       const { res, payload } = await apiFetch("/api/engagements/" + encodeURIComponent(eng.id) + "/checkpoints", {
         method: "POST",
         body: JSON.stringify({
@@ -9295,7 +9517,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
         toast("Materiality approval checkpoint created — review in Agent Live Inbox.");
         refreshCheckpointsAndWorkflow();
       } else {
-        toast("Could not create checkpoint: " + (payload?.error?.message || `HTTP ${res.status}`));
+        toastProblem("Could not create checkpoint: " + (payload?.error?.message || `HTTP ${res.status}`));
       }
     });
 
@@ -9357,7 +9579,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
         else toast("The engagement file is current.");
         return;
       }
-      toast("Start the External Auditor Framework server to initialize or sync engagement folders.");
+      toastProblem("Start the External Auditor Framework server to initialize or sync engagement folders.");
     });
 
     document.getElementById("prefPresetSelect")?.addEventListener("change", (ev) => {
@@ -9407,7 +9629,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
             body: JSON.stringify({ preferences: updatedPrefs }),
           });
           if (!res.ok || payload?.ok === false) {
-            toast("Failed to save preferences: " + (payload?.error?.message || `HTTP ${res.status}`));
+            toastProblem("Failed to save preferences: " + (payload?.error?.message || `HTTP ${res.status}`));
             return;
           }
           state.preferences = Object.assign({}, DEFAULT_PREFS(), payload.preferences || updatedPrefs);
@@ -9416,7 +9638,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
           toast("Firm preferences saved to firm-preferences.json.");
           renderAll();
         } catch (err) {
-          toast("Failed to save preferences: " + (err?.message || "Network error"));
+          toastProblem("Failed to save preferences: " + (err?.message || "Network error"));
         }
         return;
       }
@@ -9427,105 +9649,129 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
 
   // ---------- MODALS ----------
   function showModal(html) {
-    const backdrop = document.getElementById("modalBackdrop");
-    const card = document.getElementById("modalCard");
-    card.innerHTML = html;
-    backdrop.classList.remove("hidden");
+    dialog.open(html);
   }
 
   function closeModal() {
-    document.getElementById("modalBackdrop").classList.add("hidden");
+    dialog.close();
   }
 
   function openNewCompanyModal() {
     const p = Object.assign(DEFAULT_PREFS(), state.preferences || {});
+    const year = new Date().getFullYear();
+    const currency = String(p.currency || "USD").toUpperCase();
+    const currencies = [...new Set([currency, ...Object.keys(CURRENCY_SYMBOLS)])];
     showModal(`
       <div class="modal-header">
         <div>
-          <h3 class="card-title">Create New Engagement</h3>
-          <div class="card-sub">Initializes an isolated engagement folder on disk immediately via POST /api/engagements.</div>
+          <h3 class="card-title">New client</h3>
+          <div class="card-sub">Sets up the audit file for one client and one year, with its standard working papers.</div>
         </div>
         <button type="button" class="btn btn-ghost btn-sm" id="mClose">✕</button>
       </div>
+      <form id="newClientForm" novalidate>
       <div class="inline-form-grid">
         <div class="field" style="grid-column:1/-1">
-          <label>Client Legal Name *</label>
-          <input id="ncName" class="input" placeholder="e.g. Apex Widgets Ltd" />
+          <label>Client's legal name</label>
+          <input id="ncName" class="input" placeholder="e.g. Apex Widgets Ltd" autocomplete="off" />
         </div>
         <div class="field">
-          <label>Short Name (Folder Name) *</label>
-          <input id="ncShort" class="input" placeholder="e.g. Apex" />
+          <label>Short name</label>
+          <input id="ncShort" class="input" placeholder="e.g. Apex" autocomplete="off" aria-describedby="ncShortHint" />
+          <span class="field-hint" id="ncShortHint">Used to name the client's folder.</span>
         </div>
         <div class="field">
-          <label>Financial Year *</label>
-          <input id="ncFy" class="input" value="${esc(String(new Date().getFullYear()))}" />
+          <label>Year-end</label>
+          <input id="ncYe" type="date" class="input" value="${year}-12-31" />
         </div>
         <div class="field">
-          <label>Year-End Date</label>
-          <input id="ncYe" type="date" class="input" value="${esc(String(new Date().getFullYear()))}-12-31" />
+          <label>Financial year</label>
+          <input id="ncFy" class="input" inputmode="numeric" maxlength="4" value="${year}" />
         </div>
         <div class="field">
-          <label>Reference Scheme</label>
-          <select id="ncScheme" class="select-input" style="width:100%">
-            <option value="international" ${(p.defaultReferenceScheme || activeScheme) !== "caseware" ? "selected" : ""}>International (IS-20 / BS-10)</option>
-            <option value="caseware" ${(p.defaultReferenceScheme || activeScheme) === "caseware" ? "selected" : ""}>CaseWare (720 / 305)</option>
+          <label>Currency</label>
+          <select id="ncCurrency" class="select-input" style="width:100%">
+            ${currencies.map((code) => `<option value="${esc(code)}" ${code === currency ? "selected" : ""}>${esc(code)}${CURRENCY_SYMBOLS[code] && CURRENCY_SYMBOLS[code] !== code ? ` (${esc(CURRENCY_SYMBOLS[code])})` : ""}</option>`).join("")}
+            <option value="other">Another currency</option>
           </select>
         </div>
+        <div class="field" id="ncOtherWrap" hidden>
+          <label>Currency code</label>
+          <input id="ncOther" class="input" maxlength="3" placeholder="Three letters, e.g. SEK" autocomplete="off" />
+        </div>
         <div class="field">
-          <label>Reporting Framework</label>
+          <label>Reporting framework</label>
           <select id="ncFw" class="select-input" style="width:100%">
             ${["IFRS for SMEs", "Full IFRS", "US GAAP", "UK GAAP (FRS 102)", "Modified Cash", "IPSAS / GRAP"]
               .map((fw) => `<option value="${esc(fw)}" ${(p.reportingFramework || "IFRS for SMEs") === fw ? "selected" : ""}>${esc(fw)}</option>`).join("")}
           </select>
         </div>
         <div class="field">
-          <label>Currency Code</label>
-          <input id="ncCurrency" class="input" value="${esc(p.currency || "USD")}" />
-        </div>
-        <div class="field">
-          <label>Currency Symbol</label>
-          <input id="ncSymbol" class="input" value="${esc(p.currencySymbol || "$")}" />
-        </div>
-        <div class="field">
-          <label>Overall Materiality (optional)</label>
-          <input id="ncOm" class="input" placeholder="Leave blank to confirm later" />
-        </div>
-        <div class="field">
-          <label>Performance Materiality (optional)</label>
-          <input id="ncPm" class="input" placeholder="Leave blank to confirm later" />
-        </div>
-        <div class="field">
-          <label>Clearly Trivial (optional)</label>
-          <input id="ncCt" class="input" placeholder="Leave blank to confirm later" />
-        </div>
-        <div class="field" style="grid-column:1/-1">
-          <label>CaseWare Folder Path (optional)</label>
-          <input id="ncCw" class="input ctx-mono" placeholder="Optional path to CaseWare engagement folder" />
+          <label>Working paper references</label>
+          <select id="ncScheme" class="select-input" style="width:100%">
+            <option value="international" ${(p.defaultReferenceScheme || activeScheme) !== "caseware" ? "selected" : ""}>Letters and numbers (IS-20, BS-10)</option>
+            <option value="caseware" ${(p.defaultReferenceScheme || activeScheme) === "caseware" ? "selected" : ""}>CaseWare numbers (720, 305)</option>
+          </select>
         </div>
       </div>
+      <details class="form-more">
+        <summary>Materiality and CaseWare folder, if you have them already</summary>
+        <div class="inline-form-grid">
+          <div class="field"><label>Overall materiality</label><input id="ncOm" class="input" inputmode="decimal" /></div>
+          <div class="field"><label>Performance materiality</label><input id="ncPm" class="input" inputmode="decimal" /></div>
+          <div class="field"><label>Clearly trivial</label><input id="ncCt" class="input" inputmode="decimal" /></div>
+          <div class="field" style="grid-column:1/-1"><label>CaseWare folder</label><input id="ncCw" class="input" placeholder="Full path to the client's CaseWare folder" /></div>
+        </div>
+      </details>
       <div class="modal-footer">
         <button type="button" class="btn" id="mCancel">Cancel</button>
-        <button type="button" class="btn btn-primary" id="mCreateAndFolder">Create Engagement</button>
+        <button type="submit" class="btn btn-primary" id="mCreateAndFolder">Create client</button>
       </div>
+      </form>
     `);
     document.getElementById("mClose").addEventListener("click", closeModal);
     document.getElementById("mCancel").addEventListener("click", closeModal);
+    // The short name and the year follow the name and year-end until someone types their own.
+    const nameField = document.getElementById("ncName");
+    const shortField = document.getElementById("ncShort");
+    const fyField = document.getElementById("ncFy");
+    let ownShort = false;
+    let ownFy = false;
+    shortField.addEventListener("input", () => { ownShort = Boolean(shortField.value); });
+    fyField.addEventListener("input", () => { ownFy = true; });
+    nameField.addEventListener("input", () => {
+      if (!ownShort) shortField.value = (nameField.value.trim().match(/[\p{L}\p{N}]+/u) || [""])[0];
+    });
+    document.getElementById("ncYe").addEventListener("change", (event) => {
+      if (!ownFy && event.target.value) fyField.value = event.target.value.slice(0, 4);
+    });
+    document.getElementById("ncCurrency").addEventListener("change", (event) => {
+      const other = event.target.value === "other";
+      document.getElementById("ncOtherWrap").hidden = !other;
+      if (other) document.getElementById("ncOther").focus();
+    });
 
-    document.getElementById("mCreateAndFolder").addEventListener("click", async () => {
+    document.getElementById("newClientForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
       const clientName = document.getElementById("ncName").value.trim();
       const shortName = document.getElementById("ncShort").value.trim();
       const fy = document.getElementById("ncFy").value.trim();
-      if (!clientName || !/^[\p{L}\p{N}][\p{L}\p{N}_ .-]*$/u.test(shortName) || !/^\d{4}$/.test(fy)) {
-        toast("Enter the client name, a short name starting with a letter or number, and a four-digit year.");
+      const chosen = document.getElementById("ncCurrency").value;
+      const currencyCode = (chosen === "other" ? document.getElementById("ncOther").value.trim() : chosen).toUpperCase();
+      if (!clientName) { toastProblem("Enter the client's legal name.", "ncName"); return; }
+      if (!/^[\p{L}\p{N}][\p{L}\p{N}_ .-]*$/u.test(shortName)) {
+        toastProblem("Enter a short name that starts with a letter or number. Use only letters, numbers, spaces, dots, dashes and underscores.", "ncShort");
         return;
       }
+      if (!/^\d{4}$/.test(fy)) { toastProblem("Enter the financial year as four digits, for example 2026.", "ncFy"); return; }
+      if (!/^[A-Z]{3}$/.test(currencyCode)) { toastProblem("Enter the three-letter currency code, for example SEK.", "ncOther"); return; }
       const materiality = {
         om: document.getElementById("ncOm").value.trim(),
         pm: document.getElementById("ncPm").value.trim(),
         ct: document.getElementById("ncCt").value.trim(),
       };
       const problem = Object.values(materiality).some(Boolean) && materialityProblem(materiality);
-      if (problem) { toast(problem); return; }
+      if (problem) { toastProblem(problem); return; }
       const body = {
         clientName,
         shortName,
@@ -9533,8 +9779,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
         yearEnd: document.getElementById("ncYe").value,
         referenceScheme: document.getElementById("ncScheme").value,
         framework: document.getElementById("ncFw").value,
-        currency: (document.getElementById("ncCurrency").value.trim() || "USD").toUpperCase(),
-        currencySymbol: document.getElementById("ncSymbol").value.trim() || "$",
+        currency: currencyCode,
         caseWarePath: document.getElementById("ncCw").value.trim(),
         materiality,
       };
@@ -9547,7 +9792,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
             body: JSON.stringify(body),
           });
           if (!res.ok || payload?.ok === false) {
-            toast("Create failed: " + (payload?.error?.message || `HTTP ${res.status}`));
+            toastProblem("The client was not created. " + (payload?.error?.message || "The app did not say why. Try again."));
             if (btn) btn.disabled = false;
             return;
           }
@@ -9562,14 +9807,14 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
           }
           renderAll();
           refreshAgentTelemetry();
-          toast(`Created engagement ${shortName} FY${fy}.`);
+          toast(`${clientName} is ready. Start by bringing in the trial balance.`);
         } catch (err) {
-          toast("Create failed: " + (err?.message || "Network error"));
+          toastProblem("The client was not created because the app did not answer. Check that it is still running, then try again.");
           if (btn) btn.disabled = false;
         }
         return;
       }
-      toast("Start the External Auditor Framework server to create engagements on disk.");
+      toastProblem("Start the External Auditor Framework server to create engagements on disk.");
     });
   }
 
@@ -9587,7 +9832,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
   function openRollForwardModal() {
     const eng = getActiveEngagement();
     if (!eng) {
-      toast("Select an engagement to roll forward.");
+      toastProblem("Select an engagement to roll forward.");
       return;
     }
     const srcFyNum = Number(String(eng.fy || "").replace(/\D/g, ""));
@@ -9649,11 +9894,11 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
       const newYearEnd = document.getElementById("rfNextYe").value.trim();
       const newFolder = folderInput.value.trim();
       if (!newFy) {
-        toast("Enter the next financial year (e.g. 2027).");
+        toastProblem("Enter the next financial year (e.g. 2027).");
         return;
       }
       if (adapter.mode !== "server") {
-        toast("Start the External Auditor Framework server to roll forward engagements on disk.");
+        toastProblem("Start the External Auditor Framework server to roll forward engagements on disk.");
         return;
       }
       const btn = document.getElementById("mConfirmRollForward");
@@ -9664,7 +9909,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
           body: JSON.stringify({ newFy, newYearEnd, newFolder }),
         });
         if (!res.ok || payload?.ok === false) {
-          toast("Roll forward failed: " + (payload?.error?.message || `HTTP ${res.status}`));
+          toastProblem("Roll forward failed: " + (payload?.error?.message || `HTTP ${res.status}`));
           if (btn) btn.disabled = false;
           return;
         }
@@ -9679,7 +9924,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
         refreshAgentTelemetry();
         toast(`Rolled forward ${eng.shortName} to FY${createdFy} (${pyCount} PY account${pyCount === 1 ? "" : "s"} carried).`);
       } catch (err) {
-        toast("Roll forward failed: " + (err?.message || "Network error"));
+        toastProblem("Roll forward failed: " + (err?.message || "Network error"));
         if (btn) btn.disabled = false;
       }
     });
@@ -9750,7 +9995,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
       const action = document.getElementById("lhAction").value.trim();
       const summary = document.getElementById("lhSummary").value.trim();
       if (!action || !summary) {
-        toast("Enter an action title and plain-English summary.");
+        toastProblem("Enter an action title and plain-English summary.");
         return;
       }
       const sourcesRaw = document.getElementById("lhSources").value.trim();
@@ -9810,7 +10055,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
     document.getElementById("mAddCp").addEventListener("click", () => {
       const text = document.getElementById("cpText").value.trim();
       if (!text) {
-        toast("Enter the procedure wording.");
+        toastProblem("Enter the procedure wording.");
         return;
       }
       const aid = document.getElementById("cpAssertion").value;
@@ -9901,7 +10146,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
       const expected = document.getElementById("exExp").value.trim();
       const actual = document.getElementById("exAct").value.trim();
       if (!sourceRef || !expected || !actual) {
-        toast("Source reference, expected result, and actual result are required.");
+        toastProblem("Source reference, expected result, and actual result are required.");
         return;
       }
       const disposition = document.getElementById("exDisp").value;
@@ -9968,7 +10213,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
       const retestNote = document.getElementById("exNote").value.trim();
       const actor = document.getElementById("exActor").value.trim() || state.preferences.preparerInitials || effectiveInitials("AUD");
       if (!evidence || !retestNote) {
-        toast("Record both the cleared evidence reference and a retest note before clearing this exception.");
+        toastProblem("Record both the cleared evidence reference and a retest note before clearing this exception.");
         return;
       }
       ex.status = "Cleared";
@@ -9991,7 +10236,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
       saveState();
       closeModal();
       renderAll();
-      toast(`Exception ${ex.id} cleared against ${evidence} — send pending changes to update the file.`);
+      toast(`Exception ${ex.id} cleared against ${evidence}.`);
     });
   }
 
@@ -10156,7 +10401,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
     document.getElementById("mSaveJnl").addEventListener("click", () => {
       const check = validateJnl();
       if (check.blocking) {
-        toast(check.errors[0]);
+        toastProblem(check.errors[0]);
         return;
       }
       const drAccount = document.getElementById("jnDr").value.trim();
@@ -10164,13 +10409,13 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
       const amount = document.getElementById("jnAmt").value.trim();
       const description = document.getElementById("jnDesc").value.trim();
       if (!drAccount || !crAccount || !amount || !description) {
-        toast("Complete debit, credit, amount, and description.");
+        toastProblem("Complete debit, credit, amount, and description.");
         return;
       }
       const type = document.getElementById("jnType").value;
       const amountValue = parseMoney(amount);
       if (amountValue === null || amountValue <= 0) {
-        toast("Enter the journal amount as a positive number, for example 45000.");
+        toastProblem("Enter the journal amount as a positive number, for example 45000.");
         return;
       }
       const basis = document.getElementById("jnBasis").value.trim() || "Factual";
@@ -10274,7 +10519,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
     validateEdit();
     document.getElementById("mSaveJnlEdit").addEventListener("click", () => {
       if (!validateEdit()) {
-        toast("Posting evidence ref is required for Adjusted or Posted status.");
+        toastProblem("Posting evidence ref is required for Adjusted or Posted status.");
         return;
       }
       jnl.status = document.getElementById("jeStatus").value;
@@ -10369,13 +10614,13 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
             toast("Exported AI Work History (MD + CSV) to 07_Review_Closeout/.");
             return;
           }
-          toast("History export failed: " + (payload?.error?.message || `HTTP ${res.status}`));
+          toastProblem("History export failed: " + (payload?.error?.message || `HTTP ${res.status}`));
         } catch (err) {
-          toast("History export failed: " + (err?.message || "Network error"));
+          toastProblem("History export failed: " + (err?.message || "Network error"));
         }
         return;
       }
-      toast("Start the External Auditor Framework server to export history files directly.");
+      toastProblem("Start the External Auditor Framework server to export history files directly.");
     });
   }
 
@@ -10469,9 +10714,9 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
       const actor = document.getElementById("rsActor").value.trim();
       const approvalSource = document.getElementById("rsApprovalSource").value.trim();
       const receiptNote = document.getElementById("rsReceiptNote").value.trim();
-      if (!actor) { toast("Enter your actor name."); return; }
+      if (!actor) { toastProblem("Enter your actor name."); return; }
       if ((chosenRole === "reviewer" || chosenRole === "partner") && !approvalSource) {
-        toast("Enter an approval source reference for Reviewer / Partner role.");
+        toastProblem("Enter an approval source reference for Reviewer / Partner role.");
         return;
       }
       adapter.role = chosenRole;
@@ -10714,7 +10959,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
         const cpId = btn.dataset.cpTarget;
         if (!["reviewer", "partner"].includes(adapter.role)) {
           openRoleSwitcherModal("reviewer", () => renderAgentLiveTab(container));
-          toast("Switch to Reviewer or Partner role to decide checkpoints.");
+          toastProblem("Switch to Reviewer or Partner role to decide checkpoints.");
           return;
         }
         const noteEl = container.querySelector(`[data-cp-note="${CSS.escape(cpId)}"]`);
@@ -10737,7 +10982,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
             }
           );
           if (!res.ok || payload?.ok === false) {
-            toast("Decision failed: " + (payload?.error?.message || `HTTP ${res.status}`));
+            toastProblem("Decision failed: " + (payload?.error?.message || `HTTP ${res.status}`));
             btn.disabled = false;
             return;
           }
@@ -10745,7 +10990,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
           await refreshDisk(true);
           await refreshCheckpointsAndWorkflow();
         } catch (err) {
-          toast("Decision failed: " + (err?.message || "Network error"));
+          toastProblem("Decision failed: " + (err?.message || "Network error"));
           btn.disabled = false;
         }
       });
@@ -11141,7 +11386,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
       openRoleSwitcherModal("reviewer", () => {
         if (activeTab === "home") renderHomeTab(document.getElementById("mainContent"));
       });
-      toast("Switch to Reviewer or Partner role to decide checkpoints.");
+      toastProblem("Switch to Reviewer or Partner role to decide checkpoints.");
       return;
     }
     const noteEl = container.querySelector(`[data-cp-note="${CSS.escape(cpId)}"]`);
@@ -11164,7 +11409,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
         }
       );
       if (!res.ok || payload?.ok === false) {
-        toast("Decision failed: " + (payload?.error?.message || `HTTP ${res.status}`));
+        toastProblem("Decision failed: " + (payload?.error?.message || `HTTP ${res.status}`));
         btn.disabled = false;
         return;
       }
@@ -11173,7 +11418,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
       await refreshDisk(true);
       await refreshCheckpointsAndWorkflow();
     } catch (err) {
-      toast("Decision failed: " + (err?.message || "Network error"));
+      toastProblem("Decision failed: " + (err?.message || "Network error"));
       btn.disabled = false;
     }
   }
@@ -11631,13 +11876,13 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
         body: JSON.stringify({ by: effectiveActor("User"), role: adapter.role }),
       });
       if (!res.ok || payload?.ok === false) {
-        toast(`Could not ${action} agent: ${payload?.error?.message || "HTTP " + res.status}`);
+        toastProblem(`Could not ${action} agent: ${payload?.error?.message || "HTTP " + res.status}`);
       } else {
         toast(action === "pause" ? "Pause signal sent to active agent." : "Agent resumed.");
         await refreshAgentTelemetry();
       }
     } catch (err) {
-      toast(`Could not ${action} agent: ${err?.message || "Network error"}`);
+      toastProblem(`Could not ${action} agent: ${err?.message || "Network error"}`);
     } finally {
       btn.disabled = false;
     }
@@ -11655,9 +11900,6 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
   document.getElementById("btnNewCompany").addEventListener("click", openNewCompanyModal);
   document.getElementById("btnRefreshSync").addEventListener("click", () => refreshDisk(true));
   document.getElementById("btnSendChanges").addEventListener("click", () => sendPendingChanges(getActiveEngagement()));
-  document.getElementById("modalBackdrop").addEventListener("click", (e) => {
-    if (e.target.id === "modalBackdrop") closeModal();
-  });
 
   // Boot
   loadState();
