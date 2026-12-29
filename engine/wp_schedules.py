@@ -8,9 +8,14 @@ recorded is printed: a field this module doesn't know goes in a table under its 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date
 import re
 from typing import Any
+
+try:
+    from .standards import year_start
+except ImportError:
+    from standards import year_start
 
 try:
     from .wp_layout import Column, Formula, Link, PaperSheet, Tick, humanize, plain, short_date, to_float
@@ -562,8 +567,7 @@ def occurrence_items(lead: dict, year_end: Any, rate: float | None, verified: An
     """Every item chosen for testing, with its marks and what the auditor still has to ask about."""
     words = {str(word).casefold() for word in verified or ("Tax shown", "No tax shown")}
     end = _iso(str(year_end or "")[:10])
-    first_day = end + timedelta(days=1) if end else None
-    start = first_day.replace(year=first_day.year - 1) if first_day else None
+    start = year_start(end) if end else None
     holder = lead.get("testingRows")
     tested = {str(row.get("sampleId")): row for row in holder if isinstance(row, dict)} if isinstance(holder, list) else holder if isinstance(holder, dict) else {}
     items: list[dict] = []

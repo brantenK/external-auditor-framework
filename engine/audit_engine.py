@@ -3232,7 +3232,8 @@ def _next_year_end(year_end: str) -> str:
     d = dt_date.fromisoformat(raw)
     next_year = d.year + 1
     max_day = calendar.monthrange(next_year, d.month)[1]
-    return dt_date(next_year, d.month, min(d.day, max_day)).isoformat()
+    month_end = d.day == calendar.monthrange(d.year, d.month)[1]  # 28 February 2027 is followed by 29 February 2028.
+    return dt_date(next_year, d.month, max_day if month_end else min(d.day, max_day)).isoformat()
 
 
 def _match_journal_account_code(raw_account: str, account_map: dict[str, dict], name_index: dict[str, str]) -> str:
@@ -6791,11 +6792,8 @@ def _period_bounds(period_str: str, year_end: str = "") -> tuple[dt_date, dt_dat
         if year_end and re.fullmatch(r"\d{4}-\d{2}-\d{2}", year_end):
             ye = dt_date.fromisoformat(year_end)
             if ye.year == y:
-                try:
-                    prev_ye = ye.replace(year=ye.year - 1)
-                except ValueError:
-                    prev_ye = ye.replace(year=ye.year - 1, day=28)
-                return prev_ye + timedelta(days=1), ye
+                from standards import year_start
+                return year_start(ye), ye
         return dt_date(y, 1, 1), dt_date(y, 12, 31)
     m_range = re.fullmatch(r"(\d{4}-\d{2}-\d{2})\s*(?:\.\.|:|/)\s*(\d{4}-\d{2}-\d{2})", p)
     if m_range:

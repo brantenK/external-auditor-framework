@@ -262,7 +262,8 @@ def _resolve_testing_rows(eng: dict, aliases: set[str], section: dict) -> list[d
         # The figure on the same footing as the ledger: the one that agrees, or else the amount before tax that the schedule compares.
         doc_amount = next((value for value in figures if ledger_amount is not None and abs(value - ledger_amount) <= 0.005), None)
         if doc_amount is None and figures:
-            before_tax = next((value for value in (to_float((voucher.get("doc") or {}).get(key), None) for key in ("portion", "excl")) if value is not None), None)
+            sources = (voucher.get("doc") or {}, doc if section.get("type") == "IS" else {})  # Income and expenses are posted before tax.
+            before_tax = next((value for value in (to_float(source.get(key), None) for source in sources for key in ("portion", "excl")) if value is not None), None)
             doc_amount = before_tax if before_tax is not None else min(figures, key=lambda value: abs(value - ledger_amount)) if ledger_amount is not None else figures[-1]
         result = capture.get("result", sample.get("result"))
         notes = capture.get("notes") or capture.get("alternativeReason") or "" if captured else work.get("notes", "")

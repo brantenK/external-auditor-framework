@@ -342,8 +342,8 @@ const eafWpTemplates = (function () {
     if (!m) return "";
     const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
     if (isNaN(d.getTime())) return "";
+    d.setUTCDate(d.getUTCDate() + 1); // The day first, so a February year-end gives 1 March in every year.
     d.setUTCFullYear(d.getUTCFullYear() - 1);
-    d.setUTCDate(d.getUTCDate() + 1);
     return d.toISOString().slice(0, 10);
   }
 
@@ -1376,12 +1376,9 @@ const eafWpTemplates = (function () {
   const EXEMPT_VAT = /exempt|zero|n\/a|not registered/i;
 
   function occurrenceYear(yearEnd) {
-    const end = new Date(`${String(yearEnd || "").slice(0, 10)}T00:00:00Z`);
-    if (Number.isNaN(end.getTime())) return null;
-    const start = new Date(end);
-    start.setUTCDate(start.getUTCDate() + 1);
-    start.setUTCFullYear(start.getUTCFullYear() - 1);
-    return [start.toISOString().slice(0, 10), end.toISOString().slice(0, 10)];
+    const end = String(yearEnd || "").slice(0, 10);
+    const start = deriveFiscalYearStart(end);
+    return start ? [start, end] : null;
   }
 
   /** Every item chosen for testing, with its marks and what the auditor still has to ask about. */

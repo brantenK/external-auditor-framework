@@ -7,6 +7,7 @@ import sys
 import tempfile
 import types
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest import mock
 
@@ -20,6 +21,7 @@ if str(ENGINE_DIR) not in sys.path:
 import audit_engine as ae  # noqa: E402
 import wp_export as wpe  # noqa: E402
 import wp_schedules as wps  # noqa: E402
+from standards import year_start  # noqa: E402
 
 TB = """accountCode,accountName,debit,credit
 1100,Trade receivables,48210.55,
@@ -42,7 +44,7 @@ def engagement(**extra) -> dict:
         "clientName": "Synthetic Papers Ltd", "yearEnd": "2026-12-31", "framework": "IFRS for SMEs", "revision": "rev-1", "review": {}, "history": [],
         "materiality": {"om": 33000, "pm": 24000, "ct": 1600},
         "sections": [{
-            "code": "750", "name": "Other expenses", "assertions": ["occurrence", "cutoff"],
+            "code": "750", "name": "Other expenses", "type": "IS", "assertions": ["occurrence", "cutoff"],
             "procedures": [
                 {"ref": "O1", "text": "Vouch selected expenses to supplier invoices.", "assertionLabel": "Occurrence", "status": "Tested", "evidenceRef": "EV-1", "result": "All agreed"},
                 {"ref": "A1", "text": "Perform an analytical review of monthly movements.", "status": "Verified", "evidenceRef": "EV-1"},
@@ -333,6 +335,20 @@ class CompletePaperTests(unittest.TestCase):
                             "doc": {"invoiceNumber": "V-4", "supplier": "Vukani", "date": "2026-04-24", "excl": 3450.0, "vat": 517.5, "incl": 3967.5}, "work": {"vatCorrect": "Tax shown"}}]}]
         lead["testingRows"] = {}
         self.assertEqual(self.row(self.export(eng).worksheets[0], "S-9")[8], 3450.0)  # Not 3,967.50, though that is nearer to the ledger.
+        lead["testingRows"] = {"S-9": {"sampleId": "S-9", "doc": lead["classes"][0]["rows"][0]["doc"], "result": "Exception"}}  # Entered on the sample alone.
+        lead["classes"] = []
+        self.assertEqual(self.row(self.export(eng).worksheets[0], "S-9")[8], 3450.0)
+
+    def test_the_year_starts_on_the_right_day(self) -> None:
+        cases = json.loads((Path(__file__).parents[1] / "fixtures/year-starts.json").read_text(encoding="utf-8"))
+        for end, start in cases.items():
+            self.assertEqual(year_start(date.fromisoformat(end)).isoformat(), start, end)
+            year = end[:4]
+            self.assertEqual([day.isoformat() for day in ae._period_bounds(f"FY{year}", end)], [start, end])
+            wps.occurrence_items({"classes": []}, end, 0.15)
+        self.assertEqual(ae._next_year_end("2027-02-28"), "2028-02-29")
+        self.assertEqual(ae._next_year_end("2028-02-29"), "2029-02-28")
+        self.assertEqual(ae._next_year_end("2026-06-15"), "2027-06-15")
 
     def test_the_expenses_paper_needs_no_key(self) -> None:
         self.assertEqual(wpe.IN_WORDS, {"750"})
