@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from decimal import Decimal
+import copy
 from pathlib import Path
 import sys
 import tempfile
@@ -113,6 +114,26 @@ class AmountFormatTests(unittest.TestCase):
         self.assertEqual(len(batches), 1)
         self.assertEqual(batches[0]["rows"][0]["balance"], 1000.5)
         self.assertEqual(batches[0]["replacesBatchId"], first["batchId"])
+
+    def test_reimport_corrects_amounts_that_leave_the_balance_unchanged(self) -> None:
+        folder = ae.init_engagement(types.SimpleNamespace(
+            client_name="Synthetic Ages Ltd", short_name="Ages", fy="2026", year_end="2026-12-31",
+            framework="IFRS for SMEs", reference_scheme="international", jurisdiction_profile="", currency="ZAR",
+            reviewer="", caseware_path="", om="", pm="", ct="", py_notes=""))["folderName"]
+        path = self.root / "age.csv"
+        path.write_text("Debtor;Current;30 days;60 days;90 days;120 days;Total;Recast\n"
+                        "Alpha;1 000,50;-1 000,50;5,00;0,00;0,00;5,00;2,50\n", encoding="utf-8")
+        first = ae.commit_import(folder, str(path), "subledger", "FY2026")
+        store_path = Path(first["path"])
+        good = ae.load_json(store_path, {})
+        for changes in ({"current": 100050.0, "days30": -100050.0}, {"recast": 250.0}):
+            store = copy.deepcopy(good)
+            store["batches"][0]["rows"][0].update(changes)
+            ae.save_json(store_path, store)
+            self.assertFalse(ae.commit_import(folder, str(path), "subledger", "FY2026")["idempotent"], changes)
+            row = ae.load_json(store_path, {})["batches"][0]["rows"][0]
+            self.assertEqual((row["current"], row["days30"], row["recast"]), (1000.5, -1000.5, 2.5))
+        self.assertTrue(ae.commit_import(folder, str(path), "subledger", "FY2026")["idempotent"])
 
 
 if __name__ == "__main__":

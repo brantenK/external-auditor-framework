@@ -10,7 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Accounts in no section:** Data & evidence lists every trial balance account that no section covers. Add each one to a lead sheet, or record why it is left out (`planning.accountExclusions` for agents). Accounts left out are listed with their balances and reasons in the close-out pack.
 
 ### Changed
-- **Sealing needs every account covered:** a file can't be signed off or sealed while a trial balance account with a balance is in no section and has no recorded reason. A section taken out of scope covers its accounts only when it has a scope note or rationale. Sealed files are not affected. Unsealed files that were ready may show new items to clear.
+- **Sealing needs every account covered:** a file can't be signed off or sealed while a trial balance account with a balance is in no section and has no recorded reason. A section named on a TB-GL reconciliation row does not count. A section taken out of scope covers its accounts only when it has a scope note or rationale. Sealed files are not affected. Unsealed files that were ready may show new items to clear.
 - **One rule for journals:** only journals marked Adjusted or Posted change a balance, in the lead sheets, in the statements tie-out and in a rollforward. A rollforward used to carry a reclassification that was only Proposed or Approved into next year's comparatives.
 - **New schedule status Recorded:** registers and assessments with no two amounts to compare, such as a share register, read **Recorded** when their entries are complete. They used to read Agreed.
 
@@ -24,7 +24,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **`OB.10` after a rollforward:** the prior closing balances that a rollforward fills in are now read by the opening balance check.
 - **Importing:** the format is worked out from the whole file. A file that mixes formats, or whose only evidence is amounts such as `1,234`, is refused with the row and both readings, and the format can then be chosen (`amountFormat`: `auto`, `decimal-point` or `decimal-comma`; `--amount-format` in the CLI and **Amount format** in the import window). A comma-separated row whose unquoted `1000,50` was cut into two cells is refused too.
 - **Semicolon and Windows CSV files:** files saved by Excel with semicolons between columns, or in the Windows character set, can be imported.
-- **Re-importing a misread file:** importing the same file again replaces a batch that was read with different amounts and records which batch it replaced. Re-import any file with decimal commas that was imported with version 1.2.0 or earlier.
+- **Re-importing a misread file:** importing the same file again replaces a batch that was read with different amounts, ageing columns included, and records which batch it replaced. Re-import any file with decimal commas that was imported with version 1.2.0 or earlier.
 
 ## [1.2.0] - 2026-12-26
 

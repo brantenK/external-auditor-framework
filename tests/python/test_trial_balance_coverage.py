@@ -98,6 +98,16 @@ class TrialBalanceCoverageTests(unittest.TestCase):
         self.save(sections=[section("999", "Left out", accounts, scoped=False, scopeNote="Audited by the group auditor")])
         self.assertNotIn("in no section", self.open_items())
 
+    def test_a_reconciliation_row_does_not_stand_in_for_a_lead_sheet(self) -> None:
+        self.save(sections=[section("420", "Cash", [{"code": "1000", "name": "Bank", "cy": 500000}]),
+                            section("550", "Loans", [])])
+        rows = [{"section": code, "accountCode": "2300", "accountName": "Bank loan", "tbBalance": -548000}
+                for code in ("OB", "550")]
+        for row in rows:
+            eng = {**self.read(), "tbRecons": [row]}
+            missing = {a["accountCode"] for a in ae.unmapped_tb_accounts(eng, ae.adjusted_trial_balance(eng, self.child))}
+            self.assertIn("2300", missing, row["section"])
+
     def test_sealed_files_keep_their_status(self) -> None:
         sealed = {**self.read(), "sealed": True}
         self.assertNotIn("in no section", "\n".join(ae.closeout_readiness(sealed, self.child)["coverage"]))

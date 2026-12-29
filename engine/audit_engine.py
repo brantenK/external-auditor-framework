@@ -3190,10 +3190,6 @@ def _account_sections(eng: dict) -> dict[str, set[str]]:
             if isinstance(acct, dict):
                 code, name = _lead_account_code(acct), _lead_account_name(acct)
                 keys.update(_account_key(value) for value in ((code,) if code else (name,)) if value)
-        if not out_of_scope:
-            for row in eng.get("tbRecons") or []:
-                if isinstance(row, dict) and section_code and str(row.get("section") or "").strip() == section_code:
-                    keys.add(_account_key(row.get("accountCode") or row.get("accountName")))
     return covered
 
 
@@ -6921,9 +6917,10 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
         None,
     )
     misread_batch = None
+    amounts_read = ("debit", "credit", "balance", "recast", *AGE_BUCKET_FIELDS)
     if matching_batch is not None and not errors and (
-        [row.get("balance") for row in matching_batch.get("rows", []) if isinstance(row, dict)]
-        != [row["balance"] for row in parsed_rows]
+        [[row.get(key) for key in amounts_read] for row in matching_batch.get("rows", []) if isinstance(row, dict)]
+        != [[row.get(key) for key in amounts_read] for row in parsed_rows]
     ):
         # Same file, different amounts: it was committed before its number format was read correctly.
         misread_batch, matching_batch = matching_batch, None
