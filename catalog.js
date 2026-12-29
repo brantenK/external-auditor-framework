@@ -1775,8 +1775,9 @@
         }
         if (!row) return;
         let changed = false;
-        if (options.replaceBalances && options.replaceBalances.some((item) => item.section === section.code && item.accounts.map(accountKey).includes(accountKey(account.code || account.accountCode)))) {
-          setLeadSheetBalance(lead, account, row.unadjustedBalance);
+        const replacing = (options.replaceBalances || []).find((item) => item.section === section.code && item.accounts.map(accountKey).includes(key));
+        if (replacing) {
+          setLeadSheetBalance(lead, account, row.unadjustedBalance * (replacing.sign || 1));
           changed = true;
         }
         if (!given(account.unadjusted) && !Number(account.cy) && !given(account.final) && Number(row.unadjustedBalance)) {

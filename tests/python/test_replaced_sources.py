@@ -86,6 +86,52 @@ def test_an_account_split_over_two_lead_sheets_is_compared_as_a_whole(folder):
     assert not about(folder, "trial balance was replaced")
 
 
+ACCOUNTS = {"1100": "430", "1150": "430", "2000": "630", "2100": "630", "4000": "700", "4100": "700"}
+
+
+@pytest.mark.parametrize("credits_positive", [False, True])
+@pytest.mark.parametrize("flipped", ["1100", "2000", "4000"])
+def test_a_balance_that_changes_side_is_seen(folder, credits_positive, flipped):
+    before = {"1100": 100, "1150": 40, "2000": -100, "2100": -30, "4000": -100, "4100": -20}
+    after = {**before, flipped: -before[flipped]}
+
+    def table(balances):
+        balances = {**balances, "3000": -sum(balances.values())}
+        return "accountCode,accountName,debit,credit\n" + "".join(
+            f"{code},Account {code},{max(value, 0)},{max(-value, 0)}\n" for code, value in balances.items())
+
+    path = folder / "engagement.json"
+
+    def fill(balances):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["sections"] = [{"code": section, "name": section, "scoped": True, "assertions": [], "procedures": [], "leadSheet": {"accounts": [
+            {"code": code, "cy": -balances[code] if credits_positive and section != "430" else balances[code]}
+            for code in balances if ACCOUNTS[code] == section]}} for section in ("430", "630", "700")]
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+    bring_in(folder, "tb", table(before), replace=True, replace_reason="First full trial balance")
+    fill(before)
+    assert not about(folder, "trial balance was replaced")
+    bring_in(folder, "tb", table(after), replace=True, replace_reason="Corrected by the client")
+    [reason] = about(folder, "trial balance was replaced")
+    assert reason.startswith(f"{ACCOUNTS[flipped]}:") and flipped in reason
+    [effect] = engine.read_engagement(folder)["replacedSourceEffects"]["leadSheets"]
+    assert effect["sign"] == (-1 if credits_positive and flipped != "1100" else 1)
+    fill(after)
+    assert not about(folder, "trial balance was replaced")
+
+
+def test_a_ledger_line_that_changes_side_is_seen_on_a_sample_with_no_ledger_named(folder):
+    choose(folder)
+    samples = engine.read_engagement(folder)["samples"]
+    path = next(folder.glob("03_Sampling/samples.json"))
+    path.write_text(json.dumps([{**row, "populationVersion": ""} for row in samples]), encoding="utf-8")
+    turned = LINES.replace("P1,5300,Repairs,a,30,0", "P1,5300,Repairs,a,0,30").replace("P1,1000,Bank,a,0,30", "P1,1000,Bank,a,30,0")
+    bring_in(folder, "gl", turned, replace=True, replace_reason="Side corrected")
+    [reason] = about(folder, "ledger it was chosen from")
+    assert samples[0]["sampleId"] in reason
+
+
 def test_a_sample_from_a_replaced_ledger_has_to_be_chosen_again(folder):
     choose(folder)
     assert not about(folder, "ledger it was chosen from")

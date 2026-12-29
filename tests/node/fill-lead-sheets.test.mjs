@@ -66,6 +66,9 @@ test("a replaced trial balance updates only the balances it names, and keeps the
   assert.equal(lead.accounts[1].cy, 5, "an account that was not named stays");
   assert.equal(lead.accounts[2].cy, 0, "an account the client removed goes to nil");
   assert.equal(lead.totalCy, 145);
+  const credits = catalog.fillLeadSheets({ sections: [{ code: "630", leadSheet: { accounts: [{ code: "2000", cy: 100 }] } }],
+    adjustedTb: { accounts: [{ accountCode: "2000", unadjustedBalance: -130 }] } }, { replaceBalances: [{ section: "630", accounts: ["2000"], sign: -1 }] });
+  assert.equal(credits.sections[0].leadSheet.accounts[0].cy, 130, "a lead sheet that shows credits as positive keeps doing so");
 });
 
 test("a section already in the file under another reference is used and not added twice", () => {
