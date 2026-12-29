@@ -1,5 +1,6 @@
 (function () {
   const CAT = window.EAF_CATALOG;
+  const FILE_RECORDS = window.EAF_FILE_RECORDS;
   const UI_ROUTES = window.EAF_UI_ROUTES || {
     GROUPS: [],
     TAB_LABELS: {},
@@ -2207,7 +2208,7 @@ let groupActorName = '';
           runConnectedDataOp("import", {
             eng, op: "stage-import", input,
             validate: (result) => result?.committed === true && Boolean(result.batchId),
-            successMessage: (result) => `Batch ${result.batchId}: ${result.addedRows} row(s) added.`,
+            successMessage: (result) => [`Batch ${result.batchId}: ${result.addedRows} row(s) added.`, ...(result.warnings || [])].join(" "),
           });
           return;
         }
@@ -3412,15 +3413,11 @@ let groupActorName = '';
   function syncWizardProcedures() {
     const meta = getSectionMeta(wizard.sectionCode);
     if (!meta) return;
-    const generated = CAT.getProceduresForSection(meta.code, wizard.assertions);
-    // Preserve edits/status/custom procedures already in wizard
-    const existingById = {};
-    (wizard.procedures || []).forEach((p) => {
-      existingById[p.id] = p;
-    });
-    const merged = generated.map((g) => (existingById[g.id] ? Object.assign({}, g, existingById[g.id]) : g));
-    const customs = (wizard.procedures || []).filter((p) => p.custom);
-    wizard.procedures = merged.concat(customs);
+    // Procedures already in the section stay as they are. An assertion with none gets the standard ones.
+    const kept = (wizard.procedures || []).filter((p) => p.custom || p.assertionId === "_lead" || wizard.assertions.includes(p.assertionId));
+    wizard.procedures = CAT.updateProcedures(
+      { code: meta.code, assertions: wizard.assertions, procedures: kept }, getActiveEngagement(), { addOnly: true }
+    ).procedures;
   }
 
   function renderWizardStep1(body) {
@@ -3597,7 +3594,7 @@ let groupActorName = '';
         ${list
           .map((a) => {
             const on = wizard.assertions.includes(a.id);
-            const procCount = ((CAT.PROCEDURES_LIBRARY[meta.code] || {})[a.id] || []).length || 1;
+            const procCount = CAT.getProceduresForSection(meta.code, [a.id], getActiveEngagement()).filter((p) => p.assertionId === a.id).length;
             return `
             <button type="button" class="option-card ${on ? "selected" : ""}" data-assertion="${esc(a.id)}">
               <div style="display:flex;justify-content:space-between;align-items:center">
@@ -3737,6 +3734,7 @@ let groupActorName = '';
     const meta = getSectionMeta(wizard.sectionCode);
     const activeCount = wizard.procedures.filter((p) => p.active).length;
     const naCount = wizard.procedures.length - activeCount;
+    const updated = CAT.updateProcedures({ code: meta.code, assertions: wizard.assertions, procedures: wizard.procedures }, getActiveEngagement());
 
     // Group by assertionLabel
     const groups = [];
@@ -3757,6 +3755,10 @@ let groupActorName = '';
         </div>
         <button type="button" class="btn btn-soft btn-sm" id="btnAddCustomProc">+ Add Custom Procedure</button>
       </div>
+      ${updated.added.length ? `<div class="banner banner-info" style="margin-bottom:12px"><div>
+          <strong>${updated.added.length} standard procedure${updated.added.length === 1 ? "" : "s"} for this section ${updated.added.length === 1 ? "isn't" : "aren't"} in the file yet.</strong>
+          <div>Adding them changes nothing you have tested, reworded or added. Older standard wording that nobody has worked on is marked not applicable.</div></div>
+          <button type="button" class="btn btn-sm" id="btnUpdateProcs">Add them</button></div>` : ""}
 
       ${groups
         .map(
@@ -3773,7 +3775,8 @@ let groupActorName = '';
                 <input type="checkbox" data-pcheck="${idx}" ${proc.active ? "checked" : ""} style="margin-top:4px;cursor:pointer" title="Include procedure" />
                 <div class="proc-ref">${esc(proc.ref)}</div>
                 <div>
-                  <input type="text" class="proc-text-input" data-ptext="${idx}" value="${esc(proc.text)}" />
+                  <input type="text" class="proc-text-input" data-ptext="${idx}" value="${esc(proc.text)}" title="${esc(proc.text)}" />
+                  ${proc.schedule || proc.risk ? `<div class="field-hint">${[proc.schedule && `Record on ${proc.schedule}`, proc.risk && `Risk: ${proc.risk}`].filter(Boolean).map(esc).join(" &middot; ")}</div>` : ""}
                   ${
                     !proc.active
                       ? `<input type="text" class="input proc-na-input" data-pna="${idx}" placeholder="Reason why N/A (logged to audit trail)..." value="${esc(proc.naReason || "")}" />`
@@ -3856,6 +3859,10 @@ let groupActorName = '';
       });
     });
     document.getElementById("btnAddCustomProc").addEventListener("click", openAddCustomProcModal);
+    document.getElementById("btnUpdateProcs")?.addEventListener("click", () => {
+      wizard.procedures = updated.procedures;
+      renderWizardStep4(body);
+    });
     document.getElementById("btnStep4Back").addEventListener("click", () => {
       wizard.step = 3;
       renderMainContent();
@@ -4184,8 +4191,8 @@ let groupActorName = '';
   }
 
   function walkthroughControlState(wt) {
-    const design = wt?.designAndImpl || wt?.designImpl || "Not tested";
-    const reliance = wt?.reliance || "Substantive-only";
+    const design = wt?.designImplemented || wt?.designAndImpl || wt?.designImpl || "Not tested";
+    const reliance = wt?.relianceDecision || wt?.reliance || "Substantive-only";
     const deviations = Math.max(0, Number(wt?.deviations || 0) || 0);
     const isFailed = design === "Failed" || (reliance === "Reliance" && deviations > 0);
     const hasRevised = Boolean(String(wt?.revisedApproach || "").trim());
@@ -4540,7 +4547,9 @@ let groupActorName = '';
         </datalist>
         </div>` : `<div class="empty-state"><p>No walkthroughs or controls testing recorded yet.</p>
           <p class="card-sub">Record walkthroughs of key processes, document design &amp; implementation, or record substantive-only rationale.</p></div>`}
-      </div>`;
+      </div>
+      ${FILE_RECORDS.planningCards(eng, p)}`;
+    bindFileRecords(container, eng, p);
 
     container.querySelectorAll("[data-ac-status]").forEach((el) => el.addEventListener("change", () => {
       const id = el.dataset.acStatus;
@@ -5722,6 +5731,8 @@ let groupActorName = '';
         </tbody></table></div>` : `<div class="empty-state"><p>No related parties recorded.</p></div>`}
       </div>
 
+      ${FILE_RECORDS.completionCards(eng, c)}
+
       <div class="card">
         <div class="card-header"><div><h2 class="card-title">Reporting &amp; archive</h2>
           <div class="card-sub">Opinion, AFS checks and the sealed file</div></div></div>
@@ -5773,6 +5784,7 @@ let groupActorName = '';
         </div>
       </div>`;
 
+    bindFileRecords(container, eng, c);
     const updateTieOutVariance = () => {
       const v = computeAfsTieOutVariance(c.afsTieOut);
       c.afsTieOut.variance = v;
@@ -6312,6 +6324,28 @@ let groupActorName = '';
         ${alerts.length ? `<div class="area-calc-alerts">${alerts.map((a) => `<div class="banner banner-warn"><span>${esc(typeof a === "string" ? a : (a.message || JSON.stringify(a)))}</span></div>`).join("")}</div>` : ""}
         ${blockers.length ? `<div class="area-calc-blockers">${blockers.map((b) => `<div class="banner banner-danger"><strong>Blocker:</strong> <span>${esc(typeof b === "string" ? b : (b.message || JSON.stringify(b)))}</span></div>`).join("")}</div>` : ""}
       </div>`;
+  }
+
+  /** Connects the whole-file records and the letter buttons on the Planning and Completion tabs. */
+  function bindFileRecords(container, eng, target) {
+    FILE_RECORDS.bind(container, target, {
+      redraw: () => { onEdit?.(); renderMainContent(); }, newId,
+      draft: (letter, item) => exportFromFile(eng, { kind: "letter", letter, item }),
+      filePapers: () => exportFromFile(eng, { kind: "file-papers" }),
+    });
+  }
+
+  async function exportFromFile(eng, body) {
+    if (adapter.mode !== "server" || !connected) { toastProblem("Start the app to write this document."); return; }
+    if (!await settled(eng)) { toastProblem("Your last changes are not saved yet. Save them first, so the document includes them."); return; }
+    try {
+      const { res, payload } = await apiFetch("/api/engagements/" + encodeURIComponent(eng.id) + "/export", { method: "POST", body: JSON.stringify(body) });
+      if (!res.ok || !payload?.ok) throw new Error(payload?.error?.message || `Server returned ${res.status}`);
+      const { path, toComplete } = payload.result || {};
+      toast(toComplete ? `Draft saved to ${path}. ${toComplete.length} item(s) are marked for you to complete before anyone signs it.` : `Saved to ${path}`);
+    } catch (err) {
+      toastProblem(`The document was not written. ${err?.message || "The app did not answer."}`);
+    }
   }
 
   async function wpExportWorkbook(eng, kind, sectionCode) {
@@ -7996,6 +8030,13 @@ let groupActorName = '';
 
   const WP_MONTHS = ["March", "April", "May", "June", "July", "August", "September", "October", "November", "December", "January", "February"];
 
+  /** The months of the financial year in order, from the month after year-end. Figures are kept by month name, so none moves. */
+  function wpMonthsFor(eng) {
+    const month = Number(/^\d{4}-(\d{2})/.exec(String(eng?.yearEnd || "").replace(/\//g, "-"))?.[1]);
+    const first = month ? (month + 10) % 12 : 0; // WP_MONTHS starts in March.
+    return [...WP_MONTHS.slice(first), ...WP_MONTHS.slice(0, first)];
+  }
+
   function wpF(block, key) {
     return ((block.fields || {})[key] || "");
   }
@@ -8197,7 +8238,7 @@ let groupActorName = '';
   }
 
   function renderWpSalesAnalysis(container, eng, block, def) {
-    const months = WP_MONTHS;
+    const months = wpMonthsFor(eng);
     const sum = (suffix) => months.reduce((s, m) => s + wpNum(wpF(block, `sa.${m}.${suffix}`)), 0);
     const cy = sum("cy");
     const py = sum("py");
@@ -8229,7 +8270,7 @@ let groupActorName = '';
   }
 
   function renderWpGrossProfit(container, eng, block, def) {
-    const months = WP_MONTHS;
+    const months = wpMonthsFor(eng);
     const totals = months.reduce(
       (t, m) => {
         t.turnover += wpNum(wpF(block, `gp.${m}.turnover`));
@@ -9314,7 +9355,7 @@ let groupActorName = '';
     const m = eng.materiality || {};
     const curSym = currencySymbolFor(eng);
     const curCode = currencyCodeFor(eng);
-    const presets = (CAT && Array.isArray(CAT.JURISDICTION_PRESETS)) ? CAT.JURISDICTION_PRESETS : [];
+    const presets = Object.values(CAT.JURISDICTION_PRESETS || {});
     const schemeVal = eng.referenceScheme || activeScheme || p.defaultReferenceScheme || "international";
 
     container.innerHTML = `
@@ -9363,6 +9404,10 @@ let groupActorName = '';
                 <option value="international" ${schemeVal === "international" ? "selected" : ""}>International (IS-20 / BS-10)</option>
                 <option value="caseware" ${schemeVal === "caseware" ? "selected" : ""}>CaseWare (720 / 305)</option>
               </select>
+            </div>
+            <div class="field">
+              <label for="engCountry">Country rules</label>
+              <select id="engCountry" class="select-input" style="width:100%">${countryOptions(eng.jurisdictionProfile)}</select>
             </div>
             <div class="field">
               <label>First Reviewer</label>
@@ -9582,6 +9627,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
       eng.yearEnd = document.getElementById("engYearEnd").value;
       eng.framework = document.getElementById("engFramework").value;
       eng.referenceScheme = nextScheme;
+      eng.jurisdictionProfile = document.getElementById("engCountry").value;
       eng.reviewer = document.getElementById("engReviewer").value.trim();
       eng.caseWarePath = document.getElementById("engCwPath").value.trim();
       eng.pyNotes = document.getElementById("engPyNotes").value.trim();
@@ -9591,7 +9637,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
         ct: String(parseMoney(candidate.ct)),
       };
       const confirmedBy = document.getElementById("matConfirmedBy").value.trim();
-      const profileFields = ["clientName", "yearEnd", "framework", "referenceScheme", "reviewer", "caseWarePath", "pyNotes"];
+      const profileFields = ["clientName", "yearEnd", "framework", "referenceScheme", "jurisdictionProfile", "reviewer", "caseWarePath", "pyNotes"];
       if (matChanged || (canConfirm && !allBlank && !eng.materialityConfirmedBy)) {
         profileFields.push("materiality");
         if (canConfirm && !allBlank) {
@@ -9601,14 +9647,7 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
         }
       }
       markPending(eng, ...profileFields);
-      if (adapter.mode === "server" && connected && disk.has(eng.id)) {
-        const changes = Object.fromEntries(profileFields.map((k) => [k, eng[k]]));
-        const cmd = sendAppCommand(eng, { action: "sync", changes, history: [] });
-        if (cmd?.promise) await cmd.promise;
-        return;
-      }
-      toast("Engagement changes staged locally.");
-      renderAll();
+      sendPendingChanges(eng);
     });
 
     document.getElementById("btnSyncFolder").addEventListener("click", () => {
@@ -9694,6 +9733,15 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
     dialog.close();
   }
 
+  /** Country choices for an engagement. South Africa adds reportable irregularities to completion. */
+  function countryOptions(current) {
+    const saved = current && typeof current === "object" ? current.id || current.label || "" : String(current || "");
+    const known = Object.values(CAT.JURISDICTION_PRESETS || {}).map((preset) => [preset.id, (preset.label || preset.id).split(" (")[0]]);
+    const value = FILE_RECORDS.isSouthAfrica({ jurisdictionProfile: current }) ? "za" : saved;
+    if (value && !known.some(([id]) => id === value)) known.push([value, value]);
+    return [["", "None chosen"], ...known].map(([id, label]) => `<option value="${esc(id)}" ${id === value ? "selected" : ""}>${esc(label)}</option>`).join("");
+  }
+
   function openNewCompanyModal() {
     const p = Object.assign(DEFAULT_PREFS(), state.preferences || {});
     const year = new Date().getFullYear();
@@ -9751,6 +9799,10 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
             <option value="caseware" ${(p.defaultReferenceScheme || activeScheme) === "caseware" ? "selected" : ""}>CaseWare numbers (720, 305)</option>
           </select>
         </div>
+        <div class="field">
+          <label for="ncCountry">Country rules</label>
+          <select id="ncCountry" class="select-input" style="width:100%">${countryOptions("")}</select>
+        </div>
       </div>
       <details class="form-more">
         <summary>Materiality and CaseWare folder, if you have them already</summary>
@@ -9789,6 +9841,14 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
       if (other) document.getElementById("ncOther").focus();
     });
 
+    document.getElementById("ncCountry").addEventListener("change", (event) => {
+      const preset = (CAT.JURISDICTION_PRESETS || {})[event.target.value];
+      const field = document.getElementById("ncCurrency");
+      if (preset && [...field.options].some((option) => option.value === preset.currency)) {
+        field.value = preset.currency;
+        document.getElementById("ncOtherWrap").hidden = true;
+      }
+    });
     document.getElementById("newClientForm").addEventListener("submit", async (event) => {
       event.preventDefault();
       const clientName = document.getElementById("ncName").value.trim();
@@ -9816,10 +9876,11 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
         fy,
         yearEnd: document.getElementById("ncYe").value,
         referenceScheme: document.getElementById("ncScheme").value,
+        jurisdictionProfile: document.getElementById("ncCountry").value,
         framework: document.getElementById("ncFw").value,
         currency: currencyCode,
         caseWarePath: document.getElementById("ncCw").value.trim(),
-        materiality,
+        ...materiality,
       };
       if (adapter.mode === "server") {
         const btn = document.getElementById("mCreateAndFolder");

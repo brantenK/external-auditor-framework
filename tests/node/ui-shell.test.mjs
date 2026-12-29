@@ -23,6 +23,7 @@ test("shell loads ui-routes.js before app.js in the required script order", () =
     "area-calculators.js",
     "ui-routes.js",
     "ui-kit.js",
+    "file-records.js",
     "app.js",
   ]);
   assert.ok(html.indexOf("ui-routes.js") < html.indexOf("app.js"));

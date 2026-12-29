@@ -24,6 +24,7 @@ import time
 import re
 import shutil
 import uuid
+import zipfile
 from datetime import date as dt_date, datetime, timezone, timedelta
 try:
     from zoneinfo import ZoneInfo
@@ -825,6 +826,9 @@ def _check_register_shape(value, key: str) -> None:
                 raise ValueError("afsTieOut.tbSections must be a list of section codes.")
             if "sourceRef" in afs_tie and afs_tie["sourceRef"] is not None and not isinstance(afs_tie["sourceRef"], str):
                 raise ValueError("afsTieOut.sourceRef must be text.")
+    if key in {"planning", "completion"}:
+        import file_records
+        file_records.validate(value, key)
     if key == "allocation":
         from allocation_xlsx import validate_allocation
         validate_allocation(value)
@@ -1888,6 +1892,11 @@ def closeout_readiness(eng: dict, child: Path | None = None) -> dict:
             if not has_reference(wt.get("substantiveRationale")):
                 planning_open.append(f"Substantive-only walkthrough requires substantiveRationale ({wt_id})")
 
+    import file_records
+    check_file_records = not file_records.already_reviewed(eng)
+    if check_file_records:
+        planning_open.extend(file_records.planning_open(eng))
+
     coverage_open = []
     # Allocation hours are budget/staffing metadata and never satisfy coverage or procedure requirements.
     sections = eng.get("sections", [])
@@ -2172,6 +2181,8 @@ def closeout_readiness(eng: dict, child: Path | None = None) -> dict:
             or not has_reference(reporting.get("opinionBy"))
             or not has_reference(reporting.get("opinionDate"))):
         completion_open.append("Audit opinion, basis, sign-off and date")
+    if check_file_records:
+        completion_open.extend(file_records.completion_open(eng))
     open_exc_count = sum(
         1 for row in (eng.get("exceptions") or [])
         if isinstance(row, dict) and (
@@ -2904,7 +2915,9 @@ def init_engagement(args) -> dict:
         if ref_scheme not in {"caseware", "international"}:
             raise ValueError("referenceScheme must be 'caseware' or 'international'.")
         jurisdiction = str(getattr(args, "jurisdiction_profile", "") or "").strip()
-        currency = str(getattr(args, "currency", "") or prefs.get("currency") or DEFAULT_CURRENCY).strip().upper() or DEFAULT_CURRENCY
+        from standards import is_south_africa
+        home_currency = "ZAR" if is_south_africa({"jurisdictionProfile": jurisdiction}) else prefs.get("currency")
+        currency = str(getattr(args, "currency", "") or home_currency or DEFAULT_CURRENCY).strip().upper() or DEFAULT_CURRENCY
         preparer = str(prefs.get("preparerInitials") or prefs.get("preparerName") or "").strip()
         eng = {
             "id": eng_id,
@@ -3530,11 +3543,11 @@ def _roll_forward_sections(
             ))
         new_procs = []
         for proc in prior.get("procedures") or []:
-            if not isinstance(proc, dict):
+            if not isinstance(proc, dict) or proc.get("replaced") is True:
                 continue
             cleaned_proc = _roll_forward_fields(proc, (
                 "id", "ref", "name", "title", "procedure", "description", "instruction", "prompt",
-                "assertionId", "assertionLabel", "text", "custom", "workbook", "active",
+                "assertionId", "assertionLabel", "text", "schedule", "risk", "custom", "workbook", "active",
             ))
             cleaned_proc["status"] = "Pending"
             cleaned_proc["evidenceRef"] = ""
@@ -3674,6 +3687,14 @@ def _roll_forward_planning(src_planning: dict) -> dict:
                 carried_risks.append(item)
         if carried_risks:
             base["risks"] = carried_risks
+    # Who the letters go to rarely changes. What a service organisation's report said does, so that is asked for again.
+    details = src_planning.get("letterDetails")
+    if isinstance(details, dict):
+        base["letterDetails"] = {key: val for key, val in details.items() if isinstance(val, (str, bool)) and key not in {"feeBasis", "otherServices"}}
+    services = [_roll_forward_fields(row, ("id", "name", "service", "sections", "significance", "userControls"))
+                for row in src_planning.get("serviceOrganisations") or [] if isinstance(row, dict)] if isinstance(src_planning.get("serviceOrganisations"), list) else []
+    if any(services):
+        base["serviceOrganisations"] = [{**row, "carriedFromPy": True} for row in services if row]
     return base
 
 
@@ -6458,6 +6479,9 @@ def _read_tabular_source(source: Path) -> tuple[list[list], list[list]]:
             wb_val = load_workbook(source, read_only=True, data_only=True)
         except (OSError, ValueError) as error:
             raise WorkspaceBusyError(f"The workbook could not be read ({error}). Close it in Excel and retry.")
+        except (zipfile.BadZipFile, KeyError, SyntaxError):  # XML errors are syntax errors.
+            raise EngineError("This isn't a readable Excel workbook. It may be damaged, or another kind of file renamed to .xlsx. "
+                              "Open it in Excel and save it again as .xlsx or CSV.")
         try:
             raw_table = [list(row) for row in wb_raw.worksheets[0].iter_rows(values_only=True)]
             val_table = [list(row) for row in wb_val.worksheets[0].iter_rows(values_only=True)]
@@ -7081,6 +7105,12 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
         }
 
     batch_id = f"{norm_kind.upper()}-{_stamp()}-{file_sha256[:8]}"
+    warnings = []
+    if norm_kind in {"tb", "py"}:
+        out_by = sum((_decimal(row.get("balance") or 0, "Balance") for row in parsed_rows), Decimal("0"))
+        if abs(out_by) >= Decimal("0.01"):
+            warnings.append(f"This trial balance doesn't balance. {'Debits' if out_by > 0 else 'Credits'} are {_money(abs(out_by)):,.2f} more. "
+                            "Check for missing accounts before relying on it.")
     if not commit:
         return {
             "ok": True,
@@ -7101,6 +7131,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
             "rowCount": len(parsed_rows),
             "rows": parsed_rows,
             "errors": [],
+            "warnings": warnings,
         }
 
     if child is None:
@@ -7141,7 +7172,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
         "action": f"Committed validated {norm_kind.upper()} import batch {batch_id}",
         "summary": f"Imported {len(parsed_rows)} row(s) from {source_name} (sha256 {file_sha256[:12]})."
                    + (f" Replaces {misread_batch.get('batchId', '')}, which read the same file with different amounts."
-                      if misread_batch is not None else ""),
+                      if misread_batch is not None else "") + "".join(f" {warning}" for warning in warnings),
         "sources": [source_name],
         "checks": ["No formulas", "Valid dates and amounts", "Consistent sign conventions", "No overlapping batch"],
         "evidenceStatus": "Attempted",
@@ -7160,6 +7191,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
         "rowCount": len(parsed_rows),
         "rows": parsed_rows,
         "errors": [],
+        "warnings": warnings,
         "path": str(batch_file),
         "historyId": entry["id"],
         "revision": read_engagement(child)["revision"],
@@ -7545,6 +7577,68 @@ def export_client_request(folder: str, out_path: str = "") -> dict:
         "leakCheck": {"ok": True, "leaks": []},
         "revision": eng["revision"],
     }
+
+
+def _firm_and_other_clients(eng: dict) -> tuple[str, str, list[str]]:
+    """The firm's name, this client's own names, and the names of other clients to keep out of an export."""
+    prefs = load_preferences()
+    others = [str(term).strip() for holder in (prefs, eng) for term in holder.get("priorClientTerms") or [] if str(term).strip()]
+    return (str(eng.get("firmName") or prefs.get("firmName") or "").strip(),
+            f"{eng.get('clientName') or ''} {eng.get('shortName') or ''}".strip(), list(dict.fromkeys(others)))
+
+
+def _export_target(child: Path, eng: dict, out_path: str, name: str) -> Path:
+    """Where a planning, completion or letter export goes. The closeout folder is not part of the file's revision."""
+    if str(out_path or "").strip():
+        target = Path(str(out_path).strip())
+    else:
+        folder = child / "07_Review_Closeout"
+        folder.mkdir(parents=True, exist_ok=True)
+        stem, suffix = name.rsplit(".", 1)
+        target = folder / f"{stem}-{eng.get('shortName') or 'Audit'}-FY{eng.get('fy') or ''}-{_stamp()}.{suffix}"
+    if target.resolve().is_relative_to(child.resolve()):
+        ensure_writable(child)
+    return target
+
+
+def export_letter(folder: str, kind: str, out_path: str = "", item: str = "") -> dict:
+    """Draft one letter or report as a Word document. It is always a draft: nobody's signature, name or date is filled in."""
+    import letters
+    child = engagement_dir(folder)
+    eng = read_engagement(child)
+    firm, client, others = _firm_and_other_clients(eng)
+    try:
+        document = letters.build(kind, eng, firm_name=firm, item=item)
+    except letters.LetterError as exc:
+        raise EngineError(str(exc)) from exc
+    target = _export_target(child, eng, out_path, f"DRAFT-{kind}.docx")
+    if target.suffix.casefold() != ".docx":
+        raise EngineError("A letter is saved as a Word document. Choose a file name ending in .docx.")
+    text = "\n".join(document.lines)
+    found = sorted({term for term, pattern in _load_wp_export().stale_name_patterns(client, others or None) if pattern.search(text)})
+    if found:
+        raise EngineError(f"Letter not written: it names another client ({', '.join(found)}). Correct the record it comes from.")
+    document.save(target)
+    _record_export(child, target, f"draft {letters.KINDS[kind][:1].lower()}{letters.KINDS[kind][1:]}")
+    return {"path": str(target), "kind": kind, "title": letters.KINDS[kind], "draft": True, "toComplete": document.gaps, "revision": eng["revision"]}
+
+
+def export_file_papers(folder: str, out_path: str = "", context: dict | None = None) -> dict:
+    """Write the planning and completion papers as one workbook."""
+    import file_papers
+    wp_export_mod = _load_wp_export()
+    child = engagement_dir(folder)
+    eng = read_engagement(child)
+    firm, client, others = _firm_and_other_clients(eng)
+    target = _export_target(child, eng, out_path, "Planning-and-completion.xlsx")
+    written = file_papers.export_file_papers_xlsx(eng, target, firm_name=firm, context=context)
+    casts = wp_export_mod.verify_workbook_casts(written)
+    stale_scan = wp_export_mod.scan_workbook_stale_names(written, allowed_client_name=client, forbidden_terms=others or None)
+    if not stale_scan.get("ok"):
+        Path(written).unlink(missing_ok=True)
+        raise EngineError(f"Planning and completion papers not written: they name another client ({', '.join(sorted({hit['term'] for hit in stale_scan['hits']}))}).")
+    _record_export(child, Path(written), "planning and completion papers")
+    return {"path": str(written), "casts": casts, "staleScan": stale_scan, "revision": eng["revision"]}
 
 
 def _load_population_file(file_path: str) -> list[dict]:
@@ -7958,6 +8052,15 @@ def main():
     p_exp_cr = sub.add_parser("export-client-request", help="Export a client-safe Excel evidence request list")
     p_exp_cr.add_argument("--folder", required=True)
     p_exp_cr.add_argument("--out", default="")
+    p_letter = sub.add_parser("export-letter", help="Draft a letter or report as an editable Word document")
+    p_letter.add_argument("--folder", required=True)
+    p_letter.add_argument("--kind", required=True)
+    p_letter.add_argument("--item", default="", help="The matter to report on, for reportable irregularity documents")
+    p_letter.add_argument("--out", default="")
+    p_file = sub.add_parser("export-file-papers", help="Export the planning and completion papers as one workbook")
+    p_file.add_argument("--folder", required=True)
+    p_file.add_argument("--out", default="")
+    p_file.add_argument("--context", default="", choices=["", "-"], help="Read the wording of the tick lists as JSON from standard input")
     p_desc = sub.add_parser("describe", help="Read one engagement record as JSON for the local app and CLI")
     p_desc.add_argument("--folder", required=True)
     p_desc.add_argument("--summary", action="store_true",
@@ -8205,6 +8308,15 @@ def run(args):
         print(json.dumps(res, indent=2, ensure_ascii=False))
     elif args.cmd == "export-client-request":
         res = export_client_request(args.folder, out_path=args.out)
+        sync_all(DEFAULT_APP_DIR, DEFAULT_SYNC_DIR)
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    elif args.cmd == "export-letter":
+        res = export_letter(args.folder, args.kind, out_path=args.out, item=args.item)
+        sync_all(DEFAULT_APP_DIR, DEFAULT_SYNC_DIR)
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    elif args.cmd == "export-file-papers":
+        context = json.loads(sys.stdin.buffer.read().decode("utf-8-sig") or "{}") if args.context == "-" else None
+        res = export_file_papers(args.folder, out_path=args.out, context=context)
         sync_all(DEFAULT_APP_DIR, DEFAULT_SYNC_DIR)
         print(json.dumps(res, indent=2, ensure_ascii=False))
     elif args.cmd == "apply-app-command":
