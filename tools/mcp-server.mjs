@@ -354,6 +354,16 @@ async function loadAreaBridge() {
   }
 }
 
+/** Agents prepare. An opinion on a control, a weakness or a possible irregularity has to be recorded by a person in the app. */
+async function refuseAuditorDecisions(kind, before, after) {
+  const bridge = await loadAreaBridge();
+  if (bridge.__error) throw new Error("The record definitions could not be loaded, so nothing was changed.");
+  const changed = bridge.changedDecisions(kind, before, after);
+  if (changed.length) {
+    throw new Error(`These are the auditor's decisions and can't be set by an agent: ${changed.join(", ")}. Leave them as they are, prepare the facts, and ask the auditor to decide in the app.`);
+  }
+}
+
 function safeEngagement(paths, idOrFolder) {
   const model = readLive(paths.liveFile);
   const meta = findEngagement(model, idOrFolder);
@@ -753,7 +763,8 @@ export const MCP_TOOLS = [
   // ---- Planning, Risk & Recon (4) ----
   {
     name: "update_planning",
-    description: "Update engagement planning fields (engagementProfile, riskAssessment, walkthroughs, strategy, etc.) as preparer. planning.accountExclusions records trial balance accounts deliberately left out of every section: [{accountCode, reason}].",
+    description: "Update engagement planning fields (engagementProfile, riskAssessment, walkthroughs, strategy, etc.) as preparer. planning.accountExclusions records trial balance accounts deliberately left out of every section: [{accountCode, reason}]. " +
+      "planning.serviceOrganisations and the test fields on walkthroughs (testPerformed, testPeriod, population, sampleSize, itemsTested, testEvidenceRef) can be prepared; the conclusion and testResult are the auditor's to record.",
     inputSchema: {
       type: "object",
       properties: {
@@ -925,6 +936,7 @@ export const MCP_TOOLS = [
         rationale: { type: "string" },
         dormantTemplate: { type: "boolean" },
         documentedZeroScope: { type: "boolean" },
+        standardProcedures: { type: "boolean", description: "Add the catalogue's procedures the section doesn't have yet. Work already done, reworded or added by the auditor is kept" },
         expectedRev: { type: "string" },
         actor: { type: "string" },
         agentRunId: { type: "string" },
@@ -1001,7 +1013,8 @@ export const MCP_TOOLS = [
   },
   {
     name: "update_completion",
-    description: "Update completion section records (finalAnalytics, estimates, subsequentEvents, goingConcern, representations) as preparer.",
+    description: "Update completion section records (finalAnalytics, estimates, subsequentEvents, goingConcern, representations, controlDeficiencies, otherInformation, reportableIrregularities, representationMatters) as preparer. " +
+      "Describe control weaknesses and possible irregularities, but leave how much they matter, whether they are reportable, the outcome and the conclusions for the auditor: changes to those are refused.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1028,13 +1041,15 @@ export const MCP_TOOLS = [
   },
   {
     name: "export_and_verify_workbook",
-    description: "Export a working paper, allocation, close-out pack, client request, or history file and verify archive integrity.",
+    description: "Export a working paper, the planning and completion papers, a draft letter or report, allocation, close-out pack, client request, or history file and verify archive integrity.",
     inputSchema: {
       type: "object",
       properties: {
         engagementId: { type: "string" },
-        kind: { type: "string", enum: ["wp-xlsx", "allocation-xlsx", "closeout-pack", "client-request", "history-md", "history-csv", "verify-archive"] },
+        kind: { type: "string", enum: ["wp-xlsx", "allocation-xlsx", "closeout-pack", "client-request", "history-md", "history-csv", "verify-archive", "file-papers", "letter"] },
         section: { type: "string" },
+        letter: { type: "string", description: "For kind letter: engagement-letter, representation-letter, governance-letter, management-letter, audit-report, or with the South Africa profile ri-first-report, ri-notice, ri-second-report. Always an unsigned draft." },
+        item: { type: "string", description: "For the ri- letters: the id of the matter." },
         templateMode: { type: "boolean" },
         agentRunId: { type: "string" },
       },
@@ -1562,6 +1577,7 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
       engagementId = meta.id;
       const eng = fullEngagement(model, meta.id);
       const merged = { ...(eng?.planning || {}), ...(args.planning || {}) };
+      await refuseAuditorDecisions("planning", eng?.planning, merged);
       const outcome = await handleCommand(
         paths,
         meta.id,
@@ -1790,7 +1806,7 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
       const hasSectionCoverageUpdate = [
         "code", "name", "mode", "scoped", "linkedTo", "assertions", "procedures",
         "leadSheet", "accounts", "leadSheetConclusion", "notes", "scopeNote", "vouching",
-        "rationale", "dormantTemplate", "documentedZeroScope", "status", "conclusion",
+        "rationale", "dormantTemplate", "documentedZeroScope", "status", "conclusion", "standardProcedures",
       ].some((k) => args[k] !== undefined);
       if (!hasScheduleUpdate && !hasSectionCoverageUpdate) {
         throw new Error("Provide scheduleRef/payload or section coverage fields (assertions, procedures, leadSheet, etc.).");
@@ -1906,6 +1922,13 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
         ...(args.status ? { status: args.status } : {}),
         updatedAt: nowIso,
       };
+      let procedureChanges = null;
+      if (args.standardProcedures === true) {
+        const { catalog } = await loadAreaBridge();
+        const { procedures, added, replaced } = catalog.updateProcedures(sections[idx], eng);
+        sections[idx].procedures = procedures;
+        procedureChanges = { added, replaced };
+      }
       const outcome = await handleCommand(
         paths,
         meta.id,
@@ -1926,6 +1949,7 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
         scheduleRef: args.scheduleRef || null,
         calculatorResult: calcResult,
         ...(vouchingResults ? { vouching: vouchingResults } : {}),
+        ...(procedureChanges ? { standardProcedures: procedureChanges } : {}),
       };
       summary = hasScheduleUpdate
         ? `Updated schedule ${args.areaId}/${args.scheduleRef}`
@@ -2058,6 +2082,7 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
       engagementId = meta.id;
       const eng = fullEngagement(model, meta.id);
       const merged = { ...(eng?.completion || {}), ...(args.completion || {}) };
+      await refuseAuditorDecisions("completion", eng?.completion, merged);
       const outcome = await handleCommand(
         paths,
         meta.id,
@@ -2106,6 +2131,13 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
         engArgs = ["export-history", "--folder", meta.folderName];
       } else if (kind === "verify-archive") {
         engArgs = ["verify-archive", "--folder", meta.folderName];
+      } else if (kind === "letter") {
+        if (!args.letter) throw new Error("letter is required: name the letter or report to draft.");
+        engArgs = ["export-letter", "--folder", meta.folderName, "--kind", String(args.letter), "--item", String(args.item || "")];
+      } else if (kind === "file-papers") {
+        engArgs = ["export-file-papers", "--folder", meta.folderName, "--context", "-"];
+        const bridge = await loadAreaBridge();
+        input = JSON.stringify(bridge.__error ? {} : bridge.buildFileContext());
       } else {
         throw new Error(`Unsupported export kind "${kind}".`);
       }

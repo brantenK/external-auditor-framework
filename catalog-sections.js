@@ -172,7 +172,8 @@
           "Opening difference",
           "New-year journal",
           "Date",
-          "Residual"
+          "Residual",
+          "Explanation"
         ],
         "formulaRules": [
           "Residual = Opening difference - New-year journal (per prior adjustment item)",
@@ -4584,9 +4585,11 @@
         "fields": [
           "Facility",
           "Last payment",
+          "Opening accrual",
+          "Interest incurred",
+          "Cash interest",
           "Year-end accrual",
           "Subsequent settlement",
-          "Cash interest",
           "AFS line"
         ],
         "formulaRules": [

@@ -1223,6 +1223,24 @@ async function verbSection(ctx) {
     return { ...outcome, ...report, lines };
   }
 
+  if (action === "procedures") {
+    const { catalog } = await loadAreaBridge();
+    const code = stringFlag(ctx.flags, "code");
+    if (code && !sections.some((section) => text(section.code) === code)) throw new CliError(EXIT.validation, `No section ${code} in this engagement.`);
+    const changed = [];
+    const next = sections.map((section) => {
+      if ((code && text(section.code) !== code) || section.scoped === false) return section;
+      const { procedures, added, replaced } = catalog.updateProcedures(section, engagement);
+      if (!added.length && !replaced.length) return section;
+      changed.push({ code: section.code, name: section.name, added: added.length, replaced: replaced.length });
+      return { ...section, procedures, updatedAt: formatStamp() };
+    });
+    const lines = changed.map((row) => `${row.code} ${row.name}: ${row.added} added, ${row.replaced} older one${row.replaced === 1 ? "" : "s"} replaced`);
+    if (!changed.length) return { ok: true, sections: [], lines: ["Every section already has the standard procedures."] };
+    const outcome = mutate(ctx, entry, { changes: { sections: next }, summary: "Added the standard procedures for the sections", _engagement: engagement });
+    return { ...outcome, sections: changed, lines };
+  }
+
   if (action === "add") {
     const code = requiredFlag(ctx.flags, "code");
     const name = requiredFlag(ctx.flags, "name");
@@ -1938,7 +1956,7 @@ function verbFile(ctx) {
 
 async function verbExport(ctx) {
   const what = text(ctx.positional[1]);
-  const allowedFlags = what === "wp-xlsx" ? ["section", "out", "template"] : (what === "client-request" ? ["out"] : []);
+  const allowedFlags = what === "wp-xlsx" ? ["section", "out", "template"] : (what === "letter" ? ["kind", "item", "out"] : ["client-request", "file-papers"].includes(what) ? ["out"] : []);
   assertKnownFlags(ctx.flags, allowedFlags, `export ${what}`);
   const entry = target(ctx, ctx.folderFlag);
   if (ctx.dryRun) return { ok: true, dryRun: true };
@@ -1970,7 +1988,17 @@ async function verbExport(ctx) {
     if (!result.ok) throw engineFailure(result);
     return { ok: true, ...result.data, lines: [`Wrote ${result.data.path}`] };
   }
-  throw new CliError(EXIT.usage, "Usage: eaf export history-md|history-csv|alloc-xlsx|closeout-pack|wp-xlsx|client-request");
+  if (what === "letter" || what === "file-papers") {
+    const letter = what === "letter";
+    const args = [letter ? "export-letter" : "export-file-papers", "--folder", entry.folder];
+    if (letter) args.push("--kind", requiredFlag(ctx.flags, "kind"), "--item", stringFlag(ctx.flags, "item") || "");
+    else args.push("--context", "-");
+    if (stringFlag(ctx.flags, "out")) args.push("--out", resolve(stringFlag(ctx.flags, "out")));
+    const result = runEngine(ctx.root, args, letter ? {} : { input: (await loadAreaBridge()).buildFileContext() });
+    if (!result.ok) throw engineFailure(result);
+    return { ok: true, ...result.data, lines: [`Wrote ${result.data.path}`, ...(letter ? [`Draft only: ${result.data.toComplete.length} item(s) left to complete, and a person has to read and sign it`] : [])] };
+  }
+  throw new CliError(EXIT.usage, "Usage: eaf export history-md|history-csv|alloc-xlsx|closeout-pack|wp-xlsx|client-request|file-papers|letter --kind <kind> [--item <matter>]");
 }
 
 function verbImport(ctx) {
@@ -2157,7 +2185,8 @@ commands:
   seal|unseal --approval-source <ref> | verify | seal status
   checkpoint list|request|decide | agent start|log|status|pause|resume
   evidence index|list | request list|add|update|sync | file put|get|list
-  export history-md|history-csv|alloc-xlsx|closeout-pack|wp-xlsx|client-request
+  export history-md|history-csv|alloc-xlsx|closeout-pack|wp-xlsx|client-request|file-papers
+  export letter --kind <kind> [--item <matter>]   Draft a letter or report in Word
   import <tb|gl|py|subledger> <file> [--commit]
   audit --since <iso> --actor <name>
   mcp [--root <dir>]      launch stdio MCP JSON-RPC 2.0 server
