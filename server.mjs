@@ -114,6 +114,7 @@ const STATIC_ALLOWLIST = new Map([
   ["/catalog.js", "catalog.js"],
   ["/catalog-sections.js", "catalog-sections.js"],
   ["/wp-templates.js", "wp-templates.js"],
+  ["/workbook.js", "workbook.js"],
   ["/area-calculators.js", "area-calculators.js"],
   ["/ui-routes.js", "ui-routes.js"],
   ["/ui-kit.js", "ui-kit.js"],
@@ -226,9 +227,9 @@ async function loadAreaBridge() {
 }
 
 /** Catalogue titles and calculator results for a working-paper export. Without the bridge the paper still exports. */
-async function exportContext(engagement, section) {
+async function exportContext(engagement, section, live = false) {
   const bridge = await loadAreaBridge();
-  return bridge.__error ? {} : bridge.buildExportContext(engagement, section);
+  return bridge.__error ? {} : bridge.buildExportContext(engagement, section, live);
 }
 
 // ---------------------------------------------------------------- helpers
@@ -843,6 +844,19 @@ async function route(req, res) {
     if (rest === "" && req.method === "GET") {
       return sendJson(res, 200, { ...stamp(model), engagement: url.searchParams.has("ledger")
         ? withoutLedger(fullEngagement(model, meta.id), url.searchParams.get("ledger")) : fullEngagement(model, meta.id) });
+    }
+
+    // One section's workbook as data for the screen, with work that is typed but not saved yet. Nothing is written.
+    if (rest === "/paper" && req.method === "POST") {
+      const body = await readJsonBody(req, FILE_LIMIT);
+      const section = String(body.section || "").trim();
+      if (!section) return fail(res, 422, "ESECTION", "Say which section to open.");
+      const changes = body.changes && typeof body.changes === "object" && !Array.isArray(body.changes) ? body.changes : {};
+      const context = await exportContext({ ...fullEngagement(model, meta.id), ...(meta.sealed ? {} : changes) }, section, true);
+      const result = await runEngine(PATHS, ["--error-format", "json", "paper-model", "--folder", meta.folderName, "--section", section], { input: JSON.stringify({ context, changes }) });
+      const paper = result.code === 0 ? parseEngineJson(result.stdout) : null;
+      if (!paper) return fail(res, 422, "EPAPER", parseEngineJson(result.stderr)?.message || "The paper could not be opened.");
+      return sendJson(res, 200, { ok: true, paper });
     }
 
     if (rest === "/rollforward" && req.method === "POST") {

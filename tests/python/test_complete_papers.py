@@ -90,6 +90,7 @@ def engagement(**extra) -> dict:
     return base
 
 
+AGEING, CLASS_A = "750.AGE Supplier ageing", "750.40-A Professional fees"  # The tabs say which paper it is.
 FIGURES = {"sources": [{"kind": "Trial balance", "file": "tb.csv", "period": "FY2026", "rows": 5}],
            "trialBalance": {"7600": {"unadjusted": 31750.25, "adjusted": 40950.25}, "7700": {"unadjusted": 12000.0, "adjusted": 12000.0}},
            "priorTrialBalance": {"7600": 30000.0, "7700": 8000.0}}
@@ -140,8 +141,8 @@ class CompletePaperTests(unittest.TestCase):
         papers = {"workingPapers": [{"ref": "750.40", "key": "occurrence", "name": "Occurrence testing"}, {"ref": "750.40-A", "key": "schedules", "name": "Invoices by class"}],
                   "taxRate": cases["taxRate"]}
         book = self.export(eng, context=papers)
-        self.assertIn("Occurrence testing", book.sheetnames)
-        ws = book["Occurrence testing"]
+        self.assertIn("750.40 Occurrence testing", book.sheetnames)
+        ws = book["750.40 Occurrence testing"]
         said = self.text(ws)
         for words in ("Kopanong Park", "KIP-3", "The invoice is 300.00 less than the ledger.", "EXC-0001", "Bank charges", "A provision, supported by the attorney's letter.",
                       "The expenses tested happened and belong to the client.", "Tax treated correctly", "Invoice casts", "Capital in nature", "In name of company", "Classification correct",
@@ -159,7 +160,7 @@ class CompletePaperTests(unittest.TestCase):
         eng["glLines"] = [{"accountCode": "7700", "date": f"2026-{month:02d}-15", "debit": 1000.0, "credit": 0} for month in range(1, 12)]
         eng["sections"][0]["leadSheet"]["fields"] = {"cmp.months": "December's repair is missing and was asked about."}
         papers = {"workingPapers": [{"ref": "750.50", "key": "completeness", "name": "Completeness"}, {"ref": "750.60", "key": "cutoff"}]}
-        ws = self.export(eng, context=papers)["750.50"]
+        ws = self.export(eng, context=papers)["750.50 Completeness"]
         repairs = next(row for row in self.rows(ws) if row[0] == "7700" and row.count(1000) == 11)
         self.assertIn(11, repairs)
         self.assertIn("December's repair is missing and was asked about.", self.text(ws))
@@ -168,11 +169,11 @@ class CompletePaperTests(unittest.TestCase):
 
     def test_every_recorded_value_on_a_schedule_is_exported(self) -> None:
         book = self.export()
-        self.assertIn("750.AGE", book.sheetnames)
-        text = self.text(book["750.AGE"])
+        self.assertIn(AGEING, book.sheetnames)
+        text = self.text(book[AGEING])
         for value in ("Acme Fasteners", "1234.5", "Bolt & Co", "765.5", "Two old balances", "Ageing agrees to the ledger.", "Kept for later"):
             self.assertIn(value, text)
-        vouching = self.text(book["750.40-A"])
+        vouching = self.text(book[CLASS_A])
         for value in ("INV-77", "Northwind Assurance LLP", "INV-78", "Vouched without exception.", "1 of 2 items agree"):
             self.assertIn(value, vouching)
         self.assertNotIn("Not selected", vouching)
@@ -187,7 +188,7 @@ class CompletePaperTests(unittest.TestCase):
         section = eng["sections"][0]
         section["leadSheet"]["schedules"]["750.AGE"]["updatedAt"] = "2027-01-01T08:00:00Z"
         section["schedules"] = {"750.AGE": {**section["leadSheet"]["schedules"]["750.AGE"], "conclusion": "Changed by the agent.", "updatedAt": "2027-01-02T08:00:00Z"}}
-        self.assertIn("Changed by the agent.", self.text(self.export(eng)["750.AGE"]))
+        self.assertIn("Changed by the agent.", self.text(self.export(eng)[AGEING]))
 
     def test_the_catalogue_supplies_titles_and_the_fresh_result(self) -> None:
         context = {"schedules": {"750.AGE": {"ref": "750.AGE", "internationalRef": "IS-70.9", "title": "Creditors ageing", "prompt": "Agree the ageing to the control account.",
@@ -199,7 +200,7 @@ class CompletePaperTests(unittest.TestCase):
     def test_a_total_row_typed_by_the_preparer_is_not_added_again(self) -> None:
         eng = engagement()
         eng["sections"][0]["leadSheet"]["schedules"]["750.AGE"]["rows"].append({"supplier": "Total", "over90": 2000.0})
-        rows = [row for row in self.rows(self.export(eng)["750.AGE"]) if row[0] == "Total"]
+        rows = [row for row in self.rows(self.export(eng)[AGEING]) if row[0] == "Total"]
         self.assertEqual(len(rows), 1)
         self.assertIn(2000.0, rows[0])
 
@@ -257,7 +258,7 @@ class CompletePaperTests(unittest.TestCase):
         eng["sections"][0]["leadSheet"]["schedules"]["750.AGE"]["rows"] = [
             {"Facility": "Term loan", "Due within year": "132000", "Long-term": "416000", "Total": "548000"}]
         book = self.export(eng)
-        row = self.row(book["750.AGE"], "Term loan")
+        row = self.row(book[AGEING], "Term loan")
         self.assertIn(132000, row)
         self.assertIn(416000, row)
 
@@ -281,7 +282,7 @@ class CompletePaperTests(unittest.TestCase):
         self.assertIn("Risk: Creditors are left out", linked[1])
         self.assertEqual((linked[5], unlinked[5]), ("750.AGE", "750.60"))
         cells = {cell.value: cell.hyperlink for row in main.iter_rows() for cell in row if cell.column == 6}
-        self.assertEqual(cells["750.AGE"].location, "'750.AGE'!A1")
+        self.assertEqual(cells["750.AGE"].location, f"'{AGEING}'!A1")
         self.assertIsNone(cells["750.60"])
 
     # --- sign-offs ---
@@ -293,7 +294,7 @@ class CompletePaperTests(unittest.TestCase):
 
     def test_recorded_sign_offs_print_on_every_paper(self) -> None:
         book = self.export(engagement(review={"revision": "rev-1", **SIGNED}))
-        for name in (book.sheetnames[0], "750.AGE", "750.40-A", "Ledger tie-out", "Misstatements"):
+        for name in (book.sheetnames[0], AGEING, CLASS_A, "Ledger tie-out", "Misstatements"):
             self.assertIn("Lindiwe Prep", self.beside(book[name], "Prepared by"))
             self.assertRegex(self.beside(book[name], "First review"), r"Sipho Senior, .*2027")
             self.assertIn("Pat Partner", self.beside(book[name], "Final review"))
@@ -302,7 +303,7 @@ class CompletePaperTests(unittest.TestCase):
         old = {"revision": "rev-1", **SIGNED}
         for changes in ({"reviewStale": True, "review": old}, {"revision": "rev-2", "review": old}, {"revision": "rev-2", "review": {"revision": "rev-2"}}):
             book = self.export(engagement(history=[{"review": old}], **changes))
-            for name in (book.sheetnames[0], "750.AGE"):
+            for name in (book.sheetnames[0], AGEING):
                 self.assertEqual(self.beside(book[name], "First review"), "")
                 self.assertEqual(self.beside(book[name], "Final review"), "")
                 self.assertIn("First review recorded by Sipho Senior", self.text(book[name]))
@@ -403,8 +404,8 @@ class CompletePaperTests(unittest.TestCase):
     def test_the_lead_sheet_links_to_its_support(self) -> None:
         book = self.export()
         targets = {cell.hyperlink.location for row in book.worksheets[0].iter_rows() for cell in row if cell.hyperlink}
-        self.assertEqual(targets, {f"'{name}'!A1" for name in ("750.AGE", "750.40-A", "Ledger tie-out", "Misstatements")})
-        for name in ("750.AGE", "750.40-A", "Ledger tie-out", "Misstatements"):
+        self.assertEqual(targets, {f"'{name}'!A1" for name in (AGEING, CLASS_A, "Ledger tie-out", "Misstatements")})
+        for name in (AGEING, CLASS_A, "Ledger tie-out", "Misstatements"):
             back = {cell.hyperlink.location for row in book[name].iter_rows() for cell in row if cell.hyperlink}
             self.assertIn(f"'{book.sheetnames[0]}'!A1", back)
         journal = self.row(book.worksheets[0], "JNL-0001")
@@ -424,7 +425,7 @@ class CompletePaperTests(unittest.TestCase):
     def test_a_schedule_names_the_exceptions_on_its_items(self) -> None:
         eng = engagement()
         eng["exceptions"][0]["sourceRef"] = "S-02"
-        self.assertIn("EX-1", self.text(self.export(eng)["750.40-A"]))
+        self.assertIn("EX-1", self.text(self.export(eng)[CLASS_A]))
 
     # --- print ---
 
@@ -525,7 +526,7 @@ class ExportKeepsReviewTests(unittest.TestCase):
         self.assertTrue(eng["review"]["reviewed"])
         self.assertFalse(eng["reviewStale"])
         book = load_workbook(ae.export_wp(self.folder, "750")["path"])
-        self.assertRegex(CompletePaperTests.text(book["FC.20"]), "before this paper was prepared on 2999-01-19")
+        self.assertRegex(CompletePaperTests.text(next(ws for ws in book if ws.title.startswith("FC.20"))), "before this paper was prepared on 2999-01-19")
         self.assertNotIn("before this paper was prepared", CompletePaperTests.text(book.worksheets[0]))
 
     def test_the_lead_sheet_is_compared_with_the_import(self) -> None:

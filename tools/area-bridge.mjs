@@ -449,7 +449,8 @@ export const LETTER_KINDS = fileRecords.LETTERS.map((letter) => letter.kind);
  * What the working-paper exporter needs from the catalogue for one section: titles and references for
  * its schedules, what each one asks for, and the calculator result worked out from the figures on file now.
  */
-export function buildExportContext(engagement, sectionCode) {
+/** `live` adds the schedules nobody has started, which only the screen shows. */
+export function buildExportContext(engagement, sectionCode, live = false) {
   const eng = engagement && typeof engagement === "object" ? engagement : {};
   const wanted = norm(sectionCode);
   const sections = Array.isArray(eng.sections) ? eng.sections : [];
@@ -461,7 +462,8 @@ export function buildExportContext(engagement, sectionCode) {
   const source = lead || area;
 
   const schedules = {};
-  for (const [key, schedule] of Object.entries(savedSchedules(section))) {
+  const planned = live && area && !lead ? Object.fromEntries((area.schedules || []).map((s) => [s.ref, {}])) : {};
+  for (const [key, schedule] of Object.entries({ ...planned, ...savedSchedules(section) })) {
     const schema = getScheduleSchema(key) || getScheduleSchema(schedule.planKey) || getScheduleSchema(schedule.ref);
     if (!schema) continue;
     let result = null;

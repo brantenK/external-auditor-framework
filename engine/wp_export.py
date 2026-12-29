@@ -10,16 +10,17 @@ import re
 from typing import Any
 
 from openpyxl import Workbook, load_workbook
+from openpyxl.cell.rich_text import CellRichText, TextBlock
 from openpyxl.styles import Alignment, Font
 from openpyxl.utils import column_index_from_string, get_column_letter
 
 try:
-    from .wp_layout import (HEADER_FILL, NAVY_FILL, SUBHEADER_FILL, TOTAL_BORDER, TOTAL_FILL, WHITE_FILL, Column, Formula, Link, PaperSheet,
+    from .wp_layout import (HEADER_FILL, NAVY_FILL, SUBHEADER_FILL, TOTAL_BORDER, TOTAL_FILL, WHITE_FILL, Column, Edit, Formula, Link, Live, PaperSheet,
                             Tick, apply_print_setup, format_money_text, humanize, plain, short_date, style_box, to_float, write_tick)
     from .wp_schedules import belongs, document_tick, person, recorded, render, section_aliases, section_papers
     from .xlstyle import BOX, FONT_NAME, HEADER_FILL, font
 except ImportError:  # pragma: no cover - direct engine-dir import
-    from wp_layout import (HEADER_FILL, NAVY_FILL, SUBHEADER_FILL, TOTAL_BORDER, TOTAL_FILL, WHITE_FILL, Column, Formula, Link, PaperSheet,
+    from wp_layout import (HEADER_FILL, NAVY_FILL, SUBHEADER_FILL, TOTAL_BORDER, TOTAL_FILL, WHITE_FILL, Column, Edit, Formula, Link, Live, PaperSheet,
                            Tick, apply_print_setup, format_money_text, humanize, plain, short_date, style_box, to_float, write_tick)
     from wp_schedules import belongs, document_tick, person, recorded, render, section_aliases, section_papers
     from xlstyle import BOX, FONT_NAME, HEADER_FILL, font
@@ -287,6 +288,7 @@ def _resolve_testing_rows(eng: dict, aliases: set[str], section: dict) -> list[d
             "docTick": doc_tick if doc_amount is not None and (doc.get("date") or doc.get("docDate")) else "",
             "workDone": " — ".join(str(part) for part in (result or sample.get("stage") or ("" if number or notes else "Not yet tested"), notes) if part),
             "exceptionRef": exception_ref,
+            "sample": sample_key, "evidence": evidence_ref, "result": result,
         })
     for holder in (section.get("testingRows"), lead.get("testingRows")):
         for extra in holder if isinstance(holder, list) else []:
@@ -409,11 +411,16 @@ def _agrees(value: float | None, source: Any) -> bool:
     return value is not None and other is not None and abs(abs(value) - abs(other)) <= 0.005
 
 
-def _sheet_name(ref: str, taken: set[str]) -> str:
-    base = re.sub(r"[\[\]\*\?:/\\']", "-", ref).strip()[:28] or "Paper"
+def _sheet_name(title: str, taken: set[str]) -> str:
+    """The reference and the name of the paper, cut at a word to what Excel allows on a tab."""
+    base = re.sub(r"\s+", " ", re.sub(r"[\[\]\*\?:/\\']", "-", title)).strip() or "Paper"
+    if len(base) > 31:
+        short = base[:32].rsplit(" ", 1)[0].rstrip(" ,;-&")
+        base = short if len(short) > 12 else base[:31]
+        base = re.sub(r"(,| and| of| the| to| for)+$", "", base)
     name, number = base, 2
     while name.casefold() in taken:
-        name, number = f"{base[:26]} {number}", number + 1
+        name, number = f"{base[:28].rstrip()} {number}", number + 1
     taken.add(name.casefold())
     return name
 
@@ -428,15 +435,35 @@ def export_working_paper_xlsx(
     context: dict | None = None,
     figures: dict | None = None,
 ) -> Path:
-    """Export one section as a workbook another auditor can follow without the app.
+    """Write one section's workbook to a file."""
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    build_working_paper(eng, section_code, template_mode=template_mode, firm_name=firm_name, context=context, figures=figures).save(out)
+    return out
+
+
+def build_working_paper(
+    eng: dict,
+    section_code: str,
+    *,
+    template_mode: bool = False,
+    firm_name: str = "",
+    context: dict | None = None,
+    figures: dict | None = None,
+    live: bool = False,
+) -> Workbook:
+    """Make one section as a workbook another auditor can follow without the app.
 
     The first sheet is the section's own paper. Each schedule with something recorded on it
     follows on its own sheet, then the ledger tie-out, the misstatements and the legends.
     ``context`` holds catalogue titles and fresh calculator results, ``figures`` the imported
     balances the lead sheet is ticked against. Both are optional: without them a title falls
     back to the reference and a balance that wasn't compared carries no tick.
+
+    ``live`` makes the same workbook for the screen. It adds what Excel doesn't get: papers with nothing on them yet,
+    empty lines to type on, and in ``wb.live`` which cells are typed and where each is kept.
     """
-    eng, context, figures = eng or {}, context or {}, figures or {}
+    eng, context, figures = eng or {}, {**(context or {}), "live": live}, figures or {}
     code = str(section_code or "").strip() or "WP"
     section = _find_section(eng, code)
     lead = section.get("leadSheet") if isinstance(section.get("leadSheet"), dict) else {}
@@ -465,14 +492,19 @@ def export_working_paper_xlsx(
 
     papers, blank = ([], []) if template_mode else section_papers(eng, section, context)
     taken = {"legends", "ledger tie-out", "misstatements"}
-    main_sheet = _sheet_name(f"WP {code}", taken)
-    for paper in papers:
-        paper.sheet = _sheet_name(paper.sheet_title or paper.ref, taken)
+    main_sheet = _sheet_name(f"{code} Lead sheet", taken)
+    every_paper = papers
+    papers = [paper for paper in every_paper if not paper.blank]
+    for paper in [*papers, *(paper for paper in every_paper if paper.blank)]:
+        paper.sheet = _sheet_name(paper.sheet_title or f"{paper.ref} {'' if paper.ref.endswith(paper.name) else paper.name}", taken)
     paper_sheets = {ref.casefold(): paper.sheet for paper in papers for ref in (paper.ref, paper.other_ref) if ref}
 
     wb = Workbook()
     ws = wb.active
     ws.title = main_sheet
+    if live:
+        wb.live = Live()
+        wb.live.keys[main_sheet] = "lead"
     if str(code).strip() in IN_WORDS:
         wb.tick_words, wb.word_labels = TICK_WORDS, WORD_LABELS
     sheet = PaperSheet(ws, [16, 30, 15, 15, 15, 11, 15, 12, 15, 13, 14, 30, 13], ref_text)
@@ -508,7 +540,7 @@ def export_working_paper_xlsx(
     sheet.gap()
     sheet.banner("1. AUDIT OBJECTIVE, RISK & ASSERTIONS")
     items: list[tuple[str, Any]] = [
-        ("Objective", default_objective if template_mode else plain(section.get("objective")) or default_objective),
+        ("Objective", default_objective if template_mode else Edit(plain(section.get("objective")) or default_objective, ["section", "objective"], raw=plain(section.get("objective")))),
         ("Audit risk", "" if template_mode else risk_text or plain(section.get("auditRisk") or lead.get("risk")) or "No specific risk recorded for this section."),
         ("Assertions", ", ".join(assertions) or ("" if template_mode else "None selected for this section.")),
     ]
@@ -518,9 +550,12 @@ def export_working_paper_xlsx(
     if sources and accounts:
         items.append(("Source of figures", "; ".join(sources)))
     if not template_mode:
-        items += [(label, plain(holder.get(key))) for label, holder, key in (("Scope note", section, "scopeNote"), ("Rationale", section, "rationale"),
-                                                                              ("Section notes", section, "notes")) if recorded(holder.get(key))]
-    sheet.pairs(items)
+        items += [(label, Edit(plain(section.get(key)), ["section", key])) for label, key in (("Scope note", "scopeNote"), ("Rationale", "rationale"), ("Section notes", "notes"))
+                  if live or recorded(section.get(key))]
+    for item in items:
+        sheet.spare = isinstance(item[1], Edit) and item[0] != "Objective" and not recorded(item[1])
+        sheet.pairs([item])
+    sheet.spare = False
 
     # 2. Lead sheet
     used: set[str] = set()
@@ -615,7 +650,8 @@ def export_working_paper_xlsx(
     for sample in eng.get("samples") or []:
         if isinstance(sample, dict) and belongs(sample.get("section"), aliases) and plain(sample.get("paper")):
             on_this_sheet[plain(sample.get("paper")).casefold()] = "Items tested are in section 5 of this sheet"
-    for proc in procedures:
+    for at, proc in enumerate(procedures):
+        kept = ["section", "procedures", {"id": proc["id"]} if proc.get("id") else at]
         status = plain(proc.get("status")) or "Planned"
         reference = plain(proc.get("evidenceRef") or proc.get("alternativeSupport"))
         evidence_cited.add(reference)
@@ -638,7 +674,9 @@ def export_working_paper_xlsx(
         body.append([proc.get("ref") or proc.get("id"), wording,
                      "All" if str(assertion or "") == "_lead" else humanize(assertion) if assertion and str(assertion).islower() else assertion,
                      Link(schedule, paper_sheets[schedule.casefold()]) if schedule.casefold() in paper_sheets else schedule,
-                     status, reference, "; ".join(filter(None, outcome)), tick(procedure_tick(proc)) if done else ""])
+                     Edit(status, [*kept, "status"], "choice", options="procStatus"), Edit(reference, [*kept, "evidenceRef"], "evidence", raw=plain(proc.get("evidenceRef"))),
+                     Edit("; ".join(filter(None, outcome)), [*kept, "naReason" if status.casefold() == "n/a" else "result"], raw=plain(proc.get("naReason" if status.casefold() == "n/a" else "result"))),
+                     tick(procedure_tick(proc)) if done else ""])
     columns = [Column("Ref"), Column("Procedure", span=3), Column("Assertion"), Column("Schedule"), Column("Status"), Column("Evidence"), Column("What was done and found", span=4), Column("Tick", "tick")]
     if body or template_mode:
         placed = sheet.table(columns, body or [[""] * 8 for _ in range(3)])
@@ -653,9 +691,14 @@ def export_working_paper_xlsx(
     sheet.banner("5. SUBSTANTIVE TESTING SCHEDULE")
     if testing or template_mode:
         sheet.groups([("LEDGER / SOURCE", 6), ("SUPPORTING DOCUMENT", 5), ("WORK DONE", 2)])
+        on_sheet = any(paper.key == "occurrence" for paper in every_paper) or code == "700"  # The documents are typed on that sheet.
+
+        def sampled(row: dict, value: Any, name: str, kind: str, raw: Any) -> Any:
+            return value if on_sheet or not row.get("sample") else Edit(value, ["sample", row["sample"], name], "choice" if kind == "sampleResult" else kind, options=kind if kind == "sampleResult" else "", raw="" if raw is None else raw)
         body = [[row["id"], row["description"], row["accountRef"], row["date"], row["ledgerAmount"], tick(row["ledgerTick"]) if row["ledgerTick"] else "",
-                 row["docRef"], row["docDate"], row["docAmount"], Formula('=IF(COUNT({Ledger amount},{Doc amount})=2,ROUND({Ledger amount}-{Doc amount},2),"")'),
-                 tick(row["docTick"]) if row["docTick"] else "", row["workDone"], row["exceptionRef"]] for row in testing]
+                 sampled(row, row["docRef"], "evidenceRef", "evidence", row.get("evidence")), row["docDate"], sampled(row, row["docAmount"], "amount", "money", row["docAmount"]), Formula('=IF(COUNT({Ledger amount},{Doc amount})=2,ROUND({Ledger amount}-{Doc amount},2),"")'),
+                 tick(row["docTick"]) if row["docTick"] else "", sampled(row, row["workDone"], "result", "sampleResult", row.get("result")),
+                 sampled(row, row["exceptionRef"], "exceptionRef", "exception", row["exceptionRef"])] for row in testing]
         if template_mode:
             body = [["", "", "", "", None, "", "", "", None, Formula('=IF(COUNT({Ledger amount},{Doc amount})=2,ROUND({Ledger amount}-{Doc amount},2),"")'),
                      "", "", ""] for _ in range(5)]
@@ -723,7 +766,8 @@ def export_working_paper_xlsx(
     sheet.banner("9. CONCLUSION & OPEN ITEMS")
     raw_open = [] if template_mode else lead.get("openItems") or section.get("openItems") or []
     conclusion = "" if template_mode else plain(lead.get("conclusion") or section.get("conclusion")) or "No conclusion recorded for this section."
-    sheet.pairs([("Audit conclusion", conclusion), ("Open items / notes", "" if template_mode else plain(raw_open) or "None recorded")])
+    sheet.pairs([("Audit conclusion", Edit(conclusion, ["lead", "conclusion"], raw=plain(lead.get("conclusion") or section.get("conclusion")))),
+                 ("Open items / notes", "" if template_mode else Edit(plain(raw_open) or "None recorded", ["lead", "openItems"], "lines", raw="\n".join(map(plain, raw_open)) if isinstance(raw_open, list) else plain(raw_open)))])
 
     # Evidence index, so a reference can be traced without the app
     if not template_mode:
@@ -739,7 +783,7 @@ def export_working_paper_xlsx(
                         [[row.get("ref"), row.get("title") or row.get("description") or row.get("note") or Path(str(row.get("file") or row.get("type") or "")).stem, row.get("file") or row.get("externalLocator"),
                           short_date(row.get("indexedAt") or row.get("addedAt") or row.get("date")), str(row.get("sha256") or "")[:24]] for row in index])
 
-    for paper in papers:
+    for paper in every_paper if live else papers:
         names = [column for table in paper.tables for row in table.rows for column in row if isinstance(column, Tick)]
         for mark in names:
             used.update(mark.tick.split())
@@ -750,11 +794,75 @@ def export_working_paper_xlsx(
     if has_summary:
         _misstatement_sheet(wb, eng, summary, header(f"{code} misstatements", prepared, performed), banner, main_sheet, section_warnings)
     _build_legends_sheet(wb, firm_name=eff_firm, used=used)
+    return wb
 
-    out = Path(out_path)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    wb.save(out)
-    return out
+
+# --- The same workbook for the screen --------------------------------------------------
+
+def _colour(value: Any) -> str:
+    text = getattr(value, "rgb", None)
+    return text[-6:].upper() if isinstance(text, str) and len(text) >= 6 else ""
+
+
+def _renumbered(formula: str, numbers: list[int]) -> str:
+    """The formula as Excel will have it, once the rows that only the screen has are gone."""
+    parts = formula.split('"')
+    for at in range(0, len(parts), 2):  # Words between quotes are not cells.
+        parts[at] = re.sub(r"(?<![A-Za-z])([A-Z]{1,2})(\d+)\b", lambda found: f"{found.group(1)}{numbers[int(found.group(2))]}", parts[at])
+    return '"'.join(parts)
+
+
+def sheet_model(wb: Workbook) -> dict:
+    """The workbook as plain data: every cell with its text or formula, its style, and what is typed in it.
+
+    Row numbers are the ones Excel will show. A row that only the screen has carries 0.
+    """
+    live = wb.live
+    styles: dict[tuple, int] = {}
+    sheets = []
+    for ws in wb.worksheets:
+        spans = {(area.min_row, area.min_col): area.max_col - area.min_col + 1 for area in ws.merged_cells.ranges}
+        inside = {(area.min_row, col) for area in ws.merged_cells.ranges for col in range(area.min_col + 1, area.max_col + 1)}
+        edits, spare = live.edits.get(ws.title, {}), live.spare.get(ws.title, set())
+        rows, numbers = [], [0]
+        for row in range(1, ws.max_row + 1):
+            numbers.append(numbers[-1] + (row not in spare))
+        for row in range(1, ws.max_row + 1):
+            cells = []
+            for col in range(1, ws.max_column + 1):
+                if (row, col) in inside:
+                    continue
+                cell = ws.cell(row, col)
+                value, edit = cell.value, edits.get(cell.coordinate)
+                if value is None and edit is None and not cell.has_style:
+                    continue
+                look, align, sides = cell.font, cell.alignment, cell.border
+                style = (bool(look.b), bool(look.i), float(look.sz or 10), _colour(look.color), _colour(cell.fill.fgColor) if cell.fill.fill_type == "solid" else "",
+                         align.horizontal or "", align.vertical or "", bool(align.wrap_text), int(align.indent or 0), cell.number_format,
+                         "total" if sides.bottom.style == "double" else "box" if sides.bottom.style else "", bool(look.u))
+                item: dict[str, Any] = {"c": col, "s": styles.setdefault(style, len(styles))}
+                if (width := spans.get((row, col), 1)) > 1:
+                    item["w"] = width
+                if isinstance(value, CellRichText):
+                    item["r"] = [[block.text, _colour(block.font.color), block.font.vertAlign == "superscript"] if isinstance(block, TextBlock) else [str(block), "", False] for block in value]
+                    item["v"] = str(value)
+                elif isinstance(value, str) and cell.data_type == "f":
+                    item["f"] = _renumbered(value, numbers)
+                elif value is not None:
+                    item["v"] = value
+                if cell.hyperlink and cell.hyperlink.location:
+                    item["l"] = cell.hyperlink.location.rsplit("!", 1)[0].strip("'").replace("''", "'")
+                if edit is not None:
+                    item["e"] = {"p": edit.path, "k": edit.kind, **({"o": edit.options} if edit.options else {}),
+                                 **({"t": edit.raw} if edit.raw != value and not (edit.raw in (None, "") and value is None) else {})}
+                cells.append(item)
+            rows.append([0 if row in spare else numbers[row], ws.row_dimensions[row].height or 15.0, cells])
+        sheets.append({
+            "name": ws.title, "key": live.keys.get(ws.title, ""), "blank": ws.title in live.blank,
+            "widths": [ws.column_dimensions[get_column_letter(col)].width for col in range(1, ws.max_column + 1)],
+            "rows": rows, "heads": live.heads.get(ws.title, []), "parts": live.parts.get(ws.title, []),
+        })
+    return {"sheets": sheets, "styles": [list(style) for style in styles]}
 
 
 def _ledger_sheet(wb, rows: list[dict], header, banner: str, main_sheet: str, warnings: list[str]) -> None:

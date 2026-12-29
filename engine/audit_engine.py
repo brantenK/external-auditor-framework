@@ -7822,6 +7822,22 @@ def export_wp(folder: str, section_code: str, out_path: str = "", template_mode:
     }
 
 
+def paper_model(folder: str, section_code: str, payload: dict | None = None) -> dict:
+    """One section's workbook as data for the screen, with work that is typed but not saved yet. Writes nothing."""
+    payload = payload if isinstance(payload, dict) else {}
+    child = engagement_dir(folder)
+    eng = read_engagement(child)
+    changes = payload.get("changes") if isinstance(payload.get("changes"), dict) else {}
+    if not eng.get("sealed"):
+        eng.update({key: value for key, value in changes.items() if key in {
+            "sections", "exceptions", "journals", "planning", "materiality", "clientName", "yearEnd", "framework", "completion"}})
+    firm_name, _, _ = _firm_and_other_clients(eng)
+    wp_export_mod = _load_wp_export()
+    book = wp_export_mod.build_working_paper(eng, str(section_code or "").strip(), firm_name=firm_name, context=payload.get("context"),
+                                             figures=_export_figures(child, eng), live=True)
+    return {**wp_export_mod.sheet_model(book), "revision": eng["revision"]}
+
+
 def run_review_checks(folder: str, contexts: dict | None = None) -> dict:
     """Check that the totals add up and that no other client's name appears, on every section's working paper.
 
@@ -8400,6 +8416,9 @@ def main():
     p_exp_wp.add_argument("--template", action="store_true")
     p_exp_wp.add_argument("--context", default="", choices=["", "-"],
                           help="Read schedule titles and calculator results as JSON from standard input")
+    p_model = sub.add_parser("paper-model", help="Read one section's workbook as data for the screen, without writing anything")
+    p_model.add_argument("--folder", required=True)
+    p_model.add_argument("--section", required=True)
     p_exp_cr = sub.add_parser("export-client-request", help="Export a client-safe Excel evidence request list")
     p_exp_cr.add_argument("--folder", required=True)
     p_exp_cr.add_argument("--out", default="")
@@ -8662,6 +8681,8 @@ def run(args):
         res = export_wp(args.folder, args.section, out_path=args.out, template_mode=bool(args.template), context=context)
         sync_all(DEFAULT_APP_DIR, DEFAULT_SYNC_DIR)
         print(json.dumps(res, indent=2, ensure_ascii=False))
+    elif args.cmd == "paper-model":
+        print(json.dumps(paper_model(args.folder, args.section, json.loads(sys.stdin.buffer.read().decode("utf-8-sig") or "{}")), ensure_ascii=False, separators=(",", ":")))
     elif args.cmd == "export-client-request":
         res = export_client_request(args.folder, out_path=args.out)
         sync_all(DEFAULT_APP_DIR, DEFAULT_SYNC_DIR)
