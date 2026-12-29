@@ -406,7 +406,7 @@ def export_working_paper_xlsx(
     banner = f"{eff_firm.upper()} — AUDIT WORKING PAPER" if eff_firm else "AUDIT WORKING PAPER"
     framework = str(eng.get("framework") or "IFRS for SMEs").strip()
     client_name = "" if template_mode else str(eng.get("clientName") or "").strip()
-    year_end = "" if template_mode else str(lead.get("yearEnd") or eng.get("yearEnd") or "").strip()
+    year_end = "" if template_mode else str(eng.get("yearEnd") or lead.get("yearEnd") or "").strip()
     signed, lapsed = ({}, []) if template_mode else _signoffs(eng)
     section_warnings = lapsed + _dated_before(eng, signed, *(holder.get(key) for holder in (lead, section) for key in ("preparedAt", "performedAt")))
     own_preparer = "" if template_mode else (person(lead.get("preparedBy"), lead.get("preparedAt"))

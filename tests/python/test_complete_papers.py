@@ -179,6 +179,15 @@ class CompletePaperTests(unittest.TestCase):
         self.assertEqual(wps._months_for("")[0], "March")
         self.assertEqual(set(wps._months_for("2026-06-30")), set(wps._MONTHS))
 
+    def test_a_corrected_year_end_reaches_the_paper(self) -> None:
+        eng = engagement()
+        eng["yearEnd"] = "2027-02-28"
+        eng["sections"][0]["leadSheet"]["yearEnd"] = "2026-12-31"  # Kept from before the correction.
+        main = self.export(eng).worksheets[0]
+        said = [str(cell.value) for row in main.iter_rows(max_row=8) for cell in row if cell.value]
+        self.assertIn("2027-02-28", said)
+        self.assertNotIn("2026-12-31", said)
+
     def test_a_procedure_names_the_risk_and_links_to_its_schedule(self) -> None:
         eng = engagement()
         eng["sections"][0]["procedures"] += [

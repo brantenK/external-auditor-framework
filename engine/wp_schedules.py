@@ -535,7 +535,7 @@ def fixed_papers(code: str, lead: dict, eng: dict, context: dict) -> list[Paper]
     """Work kept directly on the 700, 720 and 750 lead sheets rather than in a schedule."""
     listed = {str(item.get("key")): item for item in context.get("workingPapers") or [] if isinstance(item, dict)}
     fields = _Fields(lead.get("fields"))
-    months = _months_for(lead.get("yearEnd") or eng.get("yearEnd"))
+    months = _months_for(eng.get("yearEnd") or lead.get("yearEnd"))
     accounts = [row for row in lead.get("accounts") or [] if isinstance(row, dict)]
     papers: list[Paper] = []
 
