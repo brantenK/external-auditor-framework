@@ -8513,7 +8513,7 @@ let groupActorName = '';
     container.innerHTML = `
       ${wpHeader(eng, block, def, null)}
       <div class="card wp750-card">
-        <h2 class="card-title">Intercompany charges : charge, agreement and the other company's income</h2>
+        <h2 class="card-title">Intercompany charges: charge, agreement and the other company's income</h2>
         <div class="table-scroll"><table class="wp750-table">
           <thead><tr><th>Counterparty / branch</th><th>Account</th><th class="num">Charge per ledger</th><th>Agreement</th><th class="num">Counterparty income</th><th>Agrees</th><th>Arm's length</th><th>Status</th></tr></thead>
           <tbody>
