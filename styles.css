@@ -2367,3 +2367,9 @@ th {
 @media (max-width: 700px) { .welcome-steps li { grid-template-columns: 26px 1fr; } .welcome-steps li span { grid-column: 2; } }
 @media (prefers-reduced-motion: reduce) { .record-fold > summary::before { transition: none; } }
 #toast a { color: inherit; font-weight: 700; text-underline-offset: 3px; white-space: nowrap; }
+.sample-tests td { vertical-align: middle; }
+.sample-tests .input, .sample-tests .select-input { width: 100%; min-width: 108px; }
+.sample-tests [data-sample-field="amount"] { text-align: right; font-variant-numeric: tabular-nums; }
+.sample-more td { border-top: 0; padding-top: 0; }
+.sample-more .proc-field { grid-template-columns: 190px minmax(0, 460px); }
+.sample-more .proc-note.is-waiting { margin-left: 0; }
