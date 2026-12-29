@@ -13,7 +13,13 @@ html[data-look] {
   & .badge-verified { color: var(--green); } & .badge-open { color: var(--red); } & .badge-draft, & .badge-neutral { color: var(--text-muted); } & .badge-blue { color: var(--blue); }
   & .sidebar-field-label, & .wp-index-label, & .wp-detail-eyebrow, & .wp750-mat-label, & .wp750-block-label, & .wp750-table caption { text-transform: none; letter-spacing: 0; }
   & .wp750-draft, & .wp-ring, & .brand-sub, & .nav-group-label, & .sync-dot, & .agent-dot, & .nav-tab svg, & .btn svg { display: none; }
-  & .btn { border-radius: 2px; box-shadow: none; font-weight: 550; gap: 0; }
+  & .btn { border-radius: 2px; box-shadow: none; font-weight: 550; gap: 5px; }
+  & th { background: none; text-transform: none; letter-spacing: 0; color: inherit; }
+  & .hang { margin-right: -.33em; }
+  & .wp-index-group { grid-template-columns: minmax(0, 1fr); }
+  & .is-big { font-weight: 700; }
+  & .progress-track { border-radius: 0; }
+  & .topbar .badge { font-size: inherit; color: var(--text); }
   & .banner { border-radius: 0; border-width: 0 0 0 4px; }
   & .select-input, & .input, & .textarea, & .wp750-input { border-radius: 0; box-shadow: none; }
   & .wp750-sheetlink { border-radius: 0; }
