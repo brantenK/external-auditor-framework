@@ -73,7 +73,7 @@ export default async function audit() {
       await choose("subledger", "customer-age-analysis.xlsx");
       await page.waitForFunction(() => /Paste Special/.test(document.getElementById("impPreview").textContent));
       await shot("ageing with formulas");
-      await page.setInputFiles("#impFile", path.join(FULL, "customer-age-analysis.csv")); await ready(); await shot("ageing preview"); await page.click("#impSubmit"); await toast(/ageing brought in/); });
+      await page.setInputFiles("#impFile", path.join(FULL, "customer-age-analysis.csv")); await ready(); if (!/90 days/.test(await page.textContent("#impPreview"))) throw new Error("The ageing columns are not shown."); await shot("ageing preview"); await page.click("#impSubmit"); await toast(/ageing brought in/); });
     await step("replace the trial balance", async () => {
       const text = csv("trial-balance.csv").replace("1000,Cash at Bank - Main Operating Account", "1000,Cash at Bank - Main Account");
       await choose("tb", { name: "trial-balance corrected.csv", mimeType: "text/csv", buffer: Buffer.from(text) });
