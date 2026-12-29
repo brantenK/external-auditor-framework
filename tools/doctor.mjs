@@ -42,6 +42,7 @@ const REQUIRED_BUILD_FILES = [
   "wp-templates.js",
   "area-calculators.js",
   "ui-routes.js",
+  "file-records.js",
   "styles.css",
   "disk-snapshot.js",
   "eaf-logo.png",
@@ -58,6 +59,11 @@ const REQUIRED_ENGINE_FILES = [
   "consolidation.py",
   "senior-checklist.json",
   "workflow.py",
+  "standards.py",
+  "file_records.py",
+  "file_papers.py",
+  "letters.py",
+  "docx_writer.py",
 ];
 
 function parseArgs(argv) {

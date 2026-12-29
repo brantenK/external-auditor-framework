@@ -114,6 +114,7 @@ const STATIC_ALLOWLIST = new Map([
   ["/wp-templates.js", "wp-templates.js"],
   ["/area-calculators.js", "area-calculators.js"],
   ["/ui-routes.js", "ui-routes.js"],
+  ["/file-records.js", "file-records.js"],
   ["/styles.css", "styles.css"],
   ["/disk-snapshot.js", "disk-snapshot.js"],
   ["/eaf-logo.png", "eaf-logo.png"],
@@ -494,6 +495,7 @@ async function route(req, res) {
       "--ct", String(body.ct ?? ""),
       "--py-notes", String(body.pyNotes || ""),
     ];
+    if (body.currency) args.push("--currency", String(body.currency));
     if (body.referenceScheme) args.push("--reference-scheme", String(body.referenceScheme));
     if (body.jurisdictionProfile) args.push("--jurisdiction-profile", String(body.jurisdictionProfile));
     const result = await withFileLock(PATHS.writeLockFile, () => runEngine(PATHS, args));
@@ -1266,7 +1268,20 @@ async function route(req, res) {
         if (result.code !== 0) return fail(res, 422, "EEXPORT", String(result.stderr || "Export failed.").trim());
         return sendJson(res, 200, { ok: true, kind, result: parseEngineJson(result.stdout) });
       }
-      return fail(res, 422, "EKIND", "Supported exports: history-md, history-csv, allocation-xlsx, closeout-pack, wp-xlsx, client-request.");
+      if (kind === "letter" || kind === "file-papers") {
+        if (!body.out && meta.sealed) return fail(res, 423, "ELOCK", "The engagement is sealed. Choose a place outside its folder to save this.");
+        const letter = kind === "letter";
+        const args = [letter ? "export-letter" : "export-file-papers", "--folder", meta.folderName];
+        if (letter) args.push("--kind", String(body.letter || ""), "--item", String(body.item || ""));
+        else args.push("--context", "-");
+        if (body.out) args.push("--out", String(body.out));
+        const bridge = letter ? null : await loadAreaBridge();
+        const input = letter ? null : JSON.stringify(bridge.__error ? {} : bridge.buildFileContext());
+        const result = await runEngine(PATHS, args, { input });
+        if (result.code !== 0) return fail(res, 422, "EEXPORT", String(result.stderr || "Export failed.").trim());
+        return sendJson(res, 200, { ok: true, kind, result: parseEngineJson(result.stdout) });
+      }
+      return fail(res, 422, "EKIND", "Supported exports: history-md, history-csv, allocation-xlsx, closeout-pack, wp-xlsx, client-request, letter, file-papers.");
     }
   }
 

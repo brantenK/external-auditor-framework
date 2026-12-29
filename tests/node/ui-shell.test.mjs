@@ -22,6 +22,7 @@ test("shell loads ui-routes.js before app.js in the required script order", () =
     "wp-templates.js",
     "area-calculators.js",
     "ui-routes.js",
+    "file-records.js",
     "app.js",
   ]);
   assert.ok(html.indexOf("ui-routes.js") < html.indexOf("app.js"));

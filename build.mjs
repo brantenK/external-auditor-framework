@@ -87,6 +87,7 @@ const REQUIRED = [
   ["wp-templates.js", "working-paper templates"],
   ["area-calculators.js", "audit area calculators"],
   ["ui-routes.js", "the UI route map"],
+  ["file-records.js", "the whole-file records and letters"],
   ["styles.css", "the theme"],
   ["eaf-logo.png", "the brand mark"],
   ["server.mjs", "the local API server"],
@@ -100,6 +101,11 @@ const REQUIRED = [
   ["engine/wp_export.py", "the working-paper exporter"],
   ["engine/wp_layout.py", "the working-paper layout"],
   ["engine/wp_schedules.py", "the schedule exporter"],
+  ["engine/standards.py", "the standards and country rules"],
+  ["engine/file_records.py", "the whole-file record checks"],
+  ["engine/file_papers.py", "the planning and completion papers"],
+  ["engine/letters.py", "the letter and report drafts"],
+  ["engine/docx_writer.py", "the Word writer"],
   ["engine/workflow.py", "the 10-phase workflow state machine"],
   ["README.md", "the README"],
   ["LICENSE", "the license"],
@@ -120,6 +126,7 @@ const REQUIRED = [
   ["start.sh", "the POSIX launcher"],
   ["eaf", "the POSIX CLI launcher"],
   ["docs/agent-setup.md", "the agent setup guide"],
+  ["docs/standards.md", "the sources for the audit content"],
   ["docs/assets/home.png", "the Home screenshot"],
   ["docs/assets/workpapers.png", "the Workpapers screenshot"],
   ["examples/apex-widgets-fy2026", "the synthetic demo fixture"],
@@ -270,6 +277,7 @@ function buildRelease() {
   emitCopy("wp-templates.js");
   emitCopy("area-calculators.js");
   emitCopy("ui-routes.js");
+  emitCopy("file-records.js");
   emitCopy("styles.css");
   emitCopy("eaf-logo.png");
   emit("disk-snapshot.js", neutralSnapshot());
@@ -300,6 +308,7 @@ function buildRelease() {
     "AGENTS.md",
     "CLAUDE.md",
     "docs/agent-setup.md",
+    "docs/standards.md",
     "docs/assets/home.png",
     "docs/assets/workpapers.png",
   ]) {

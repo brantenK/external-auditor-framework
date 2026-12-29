@@ -14,12 +14,12 @@ from openpyxl.styles import Alignment, Font
 from openpyxl.utils import column_index_from_string, get_column_letter
 
 try:
-    from .wp_layout import (NAVY_FILL, SUBHEADER_FILL, TOTAL_BORDER, TOTAL_FILL, WHITE_FILL, Column, Formula, Link, PaperSheet,
+    from .wp_layout import (HEADER_FILL, NAVY_FILL, SUBHEADER_FILL, TOTAL_BORDER, TOTAL_FILL, WHITE_FILL, Column, Formula, Link, PaperSheet,
                             Tick, apply_print_setup, format_money_text, humanize, plain, short_date, style_box, to_float, write_tick)
     from .wp_schedules import belongs, document_tick, person, recorded, render, section_aliases, section_papers
     from .xlstyle import BOX, FONT_NAME, HEADER_FILL, font
 except ImportError:  # pragma: no cover - direct engine-dir import
-    from wp_layout import (NAVY_FILL, SUBHEADER_FILL, TOTAL_BORDER, TOTAL_FILL, WHITE_FILL, Column, Formula, Link, PaperSheet,
+    from wp_layout import (HEADER_FILL, NAVY_FILL, SUBHEADER_FILL, TOTAL_BORDER, TOTAL_FILL, WHITE_FILL, Column, Formula, Link, PaperSheet,
                            Tick, apply_print_setup, format_money_text, humanize, plain, short_date, style_box, to_float, write_tick)
     from wp_schedules import belongs, document_tick, person, recorded, render, section_aliases, section_papers
     from xlstyle import BOX, FONT_NAME, HEADER_FILL, font
@@ -189,7 +189,7 @@ _PROCEDURE_TICKS = (
     ("V^CINV", r"\bvouch\w*\b[^.]*\binvoice"),
     ("V^BANK", r"\bbank statement"),
     ("I^INS", r"\b(?:inspect|physically|attend)"),
-    ("A^REV", r"\b(?:analytical|trend|expectation)"),
+    ("A^REV", r"\b(?:analytical|trend|expectation|compare each balance with last year)"),
     ("E^ENQ", r"\b(?:enquir|inquir|discuss)"),
     ("B^TB", r"\b(?:reconcile|agree|tie)\w*\b[^.]*\btrial balance"),
 )
@@ -553,6 +553,20 @@ def export_working_paper_xlsx(
     procedures = [] if template_mode else [row for row in section.get("procedures") or [] if isinstance(row, dict)]
     evidence_cited: set[str] = set()
     body = []
+    # Where a procedure's work is, when its schedule has no sheet of its own under that exact reference.
+    for paper in papers:  # Expense classes print as 750.40-A, 750.40-B and so on.
+        paper_sheets.setdefault(re.sub(r"-[A-Z]+$", "", paper.ref).casefold(), paper.sheet)
+    unrecorded = {ref.casefold() for ref in blank}
+    on_this_sheet: dict[str, str] = {}
+    for info in context.get("workingPapers") or []:
+        ref = plain(info.get("ref")).casefold() if isinstance(info, dict) else ""
+        if ref and info.get("key") == "conclusion":
+            on_this_sheet[ref] = "See the conclusion on this sheet"
+        elif ref and ref not in paper_sheets:
+            unrecorded.add(ref)
+    for sample in eng.get("samples") or []:
+        if isinstance(sample, dict) and belongs(sample.get("section"), aliases) and plain(sample.get("paper")):
+            on_this_sheet[plain(sample.get("paper")).casefold()] = "Items tested are in section 5 of this sheet"
     for proc in procedures:
         status = plain(proc.get("status")) or "Planned"
         reference = plain(proc.get("evidenceRef") or proc.get("alternativeSupport"))
@@ -568,6 +582,11 @@ def export_working_paper_xlsx(
         if recorded(proc.get("risk")):
             wording += f"\nRisk: {plain(proc['risk'])}"
         schedule = plain(proc.get("schedule"))
+        if done and schedule.casefold() not in paper_sheets:
+            if schedule.casefold() in on_this_sheet:
+                outcome.append(on_this_sheet[schedule.casefold()])
+            elif schedule.casefold() in unrecorded:
+                outcome.append(f"Nothing is recorded on {schedule}")
         body.append([proc.get("ref") or proc.get("id"), wording, Link(schedule, paper_sheets[schedule.casefold()]) if schedule.casefold() in paper_sheets else schedule,
                      "All" if str(assertion or "") == "_lead" else humanize(assertion) if assertion and str(assertion).islower() else assertion,
                      status, reference, "; ".join(filter(None, outcome)), tick(procedure_tick(proc)) if done else ""])
@@ -988,6 +1007,8 @@ def verify_workbook_casts(xlsx_path: str | Path) -> dict:
     wb_v = load_workbook(path, data_only=True)
 
     issues: list[str] = []
+    # A column heading such as "Total", or a label beside one value, isn't a total row.
+    label_fills = {HEADER_FILL.fgColor.rgb, SUBHEADER_FILL.fgColor.rgb}
     formula_count = 0
     sum_formula_count = 0
     total_rows_checked = 0
@@ -1001,7 +1022,7 @@ def verify_workbook_casts(xlsx_path: str | Path) -> dict:
                 row_vals = [ws_f.cell(r, c).value for c in range(1, ws_f.max_column + 1)]
                 # A label beside a single value, or a row printed as the preparer typed it, isn't a total this workbook adds up.
                 has_total_lbl = any(
-                    _is_total_label(v) and ws_f.cell(r, c).fill.fgColor.rgb != SUBHEADER_FILL.fgColor.rgb
+                    _is_total_label(v) and ws_f.cell(r, c).fill.fgColor.rgb not in label_fills
                     and not (ws_f.cell(r, c).font.name == FONT_NAME and not ws_f.cell(r, c).font.bold)
                     for c, v in enumerate(row_vals[:4], start=1))
                 row_formulas = 0
@@ -1084,12 +1105,8 @@ def verify_workbook_casts(xlsx_path: str | Path) -> dict:
     }
 
 
-def scan_workbook_stale_names(
-    xlsx_path: str | Path,
-    allowed_client_name: str = "",
-    forbidden_terms: list[str] | tuple[str, ...] | None = None,
-) -> dict:
-    """Scan every cell across all sheets for configured prior-client or forbidden terms."""
+def stale_name_patterns(allowed_client_name: str = "", forbidden_terms: list[str] | tuple[str, ...] | None = None) -> list[tuple[str, re.Pattern]]:
+    """The names of other clients that must not appear in this client's documents."""
     allowed_cf = str(allowed_client_name or "").strip().casefold()
 
     terms: list[str] = []
@@ -1113,11 +1130,19 @@ def scan_workbook_stale_names(
                 seen_cf.add(t_clean.casefold())
                 terms.append(t_clean)
 
-    patterns = [
+    return [
         (term, re.compile(rf"(?<![A-Za-z0-9]){re.escape(term)}(?![A-Za-z0-9])", re.IGNORECASE))
         for term in terms
     ]
 
+
+def scan_workbook_stale_names(
+    xlsx_path: str | Path,
+    allowed_client_name: str = "",
+    forbidden_terms: list[str] | tuple[str, ...] | None = None,
+) -> dict:
+    """Scan every cell across all sheets for configured prior-client or forbidden terms."""
+    patterns = stale_name_patterns(allowed_client_name, forbidden_terms)
     hits: list[dict[str, str]] = []
     wb = load_workbook(Path(xlsx_path), data_only=False, rich_text=True)
     try:

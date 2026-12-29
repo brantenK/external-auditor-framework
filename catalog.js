@@ -412,9 +412,16 @@
 
   // Universal Lead / Control Procedures included at the top of every section
   const UNIVERSAL_LEAD_PROCEDURES = [
-    { ref: "L1", assertion: "_lead", text: "Obtain the CY Trial Balance and General Ledger; reconcile the section population to the TB account-by-account (verifying zero hidden offsetting variances) and tie opening balances to PY signed AFS." },
-    { ref: "L2", assertion: "_lead", text: "Perform analytical review (CY vs PY movement in amount and %), identify fluctuations exceeding Performance Materiality or unusual trends, and corroborate management explanations with supporting evidence." },
-    { ref: "L3", assertion: "_lead", text: "Cast and cross-cast all client schedules and working paper tables, verify formula integrity, and protect CaseWare CWDoc/CWLINK/CWEval links where applicable." },
+    { ref: "L1", assertion: "_lead", text: "Agree each account on the lead sheet to the trial balance and the general ledger, one account at a time, so that opposite differences can't hide each other. Agree the opening balances to last year's signed financial statements." },
+    { ref: "L2", assertion: "_lead", text: "Compare each balance with last year. Explain every movement above performance materiality and any that looks unusual, and agree the client's explanations to evidence." },
+    { ref: "L3", assertion: "_lead", text: "Add up the client's schedules and this section's papers, down and across. Agree their totals to the lead sheet and follow up any difference." },
+  ];
+
+  // The wording these steps had before, in the same order.
+  const FORMER_LEAD_PROCEDURES = [
+    "Obtain the CY Trial Balance and General Ledger; reconcile the section population to the TB account-by-account (verifying zero hidden offsetting variances) and tie opening balances to PY signed AFS.",
+    "Perform analytical review (CY vs PY movement in amount and %), identify fluctuations exceeding Performance Materiality or unusual trends, and corroborate management explanations with supporting evidence.",
+    "Cast and cross-cast all client schedules and working paper tables, verify formula integrity, and protect CaseWare CWDoc/CWLINK/CWEval links where applicable.",
   ];
 
   // Vendor-neutral ISA procedures library keyed by primary area / lead-sheet reference.
@@ -1252,7 +1259,7 @@
   const PROCEDURE_PAPERS = {
     "700": { occurrence: ["700.70", "700.70", "700.70"], completeness: ["700.50", "700.80"], accuracy: ["700.40", "700.45"], cutoff: ["700.55", "700.65"], classification: ["700.40", "700.40"], presentation: ["700.90", "700.90"] },
     "720": { occurrence: ["720.40", "720.50", "720.40"], accuracy: ["720.50", "720.40", "720.40"], completeness: ["720.60", "720.60", "720.60"], cutoff: ["720.60", "720.60"], classification: ["720.40", "720.40", "720.70"], presentation: ["720.70", "720.50"] },
-    "750": { occurrence: ["750.40", "750.40", "750.40"], completeness: ["750.50", "750.50"], accuracy: ["750.40", "750.40"], cutoff: ["750.60"], classification: ["750.40"], presentation: ["750.80", "750.40"] },
+    "750": { occurrence: ["750.40", "750.40", "750.40"], completeness: ["750.50", "750.50"], accuracy: ["750.40", "750.40"], cutoff: ["750.60"], classification: ["750.40"], presentation: ["750.70", "750.40"] },
     "305": { existence: ["305.40", "305.70"], rights: ["305.50", "305.50"], completeness: ["305.10", "305.30", "305.40"], valuation: ["305.20", "305.60", "305.60"], classification: ["305.10"], presentation: ["305.80"] },
     "430": { existence: ["430.10", "430.30"], rights: ["430.70"], completeness: ["430.10", "430.60"], valuation: ["430.40", "430.80"], classification: ["430.50"], presentation: ["430.90"] },
     "630": { existence: ["630.10"], rights: ["630.70"], completeness: ["630.20", "630.50", "630.70"], valuation: ["630.70"], classification: ["630.80"], presentation: ["630.80"] },
@@ -1551,6 +1558,7 @@
   function isCatalogueText(text, sec, sectionCode, assertionId) {
     return PLACEHOLDER_PROCEDURE.test(text) || SUPERSEDED_PROCEDURES.includes(text)
       || [...UNIVERSAL_LEAD_PROCEDURES, ...FILE_WIDE_LEAD_PROCEDURES].some((p) => p.text === text)
+      || FORMER_LEAD_PROCEDURES.includes(text)
       || catalogueProcedures(sec, sectionCode, assertionId).some(([known]) => known === text);
   }
 
@@ -1584,6 +1592,8 @@
       return { ...p, active: false, status: "N/A", replaced: true, naReason: "Replaced by the specific procedures for this section." };
     });
     const have = new Set(kept.filter((p) => !p.replaced).map((p) => p.text));
+    // The shared lead sheet steps were only reworded, so one already worked on isn't asked for again.
+    FORMER_LEAD_PROCEDURES.forEach((text, index) => { if (have.has(text)) have.add(UNIVERSAL_LEAD_PROCEDURES[index].text); });
     const refs = new Set(kept.map((p) => p.ref)), ids = new Set(kept.map((p) => p.id));
     const next = (value, taken) => {
       if (!taken.has(value)) { taken.add(value); return value; }
