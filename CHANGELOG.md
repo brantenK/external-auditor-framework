@@ -39,6 +39,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **"Check the folder":** one document it could not list, such as one with brackets in its name, an empty one or a hidden Mac file, used to stop all the others. It now lists the rest and names each one it left out, with the reason. A document changed after it was listed is still never swapped in quietly.
 
 ### Fixed (saving while papers open)
+- **Reloading in the middle of a save:** the page now waits for the save it had already sent before it sends the next one, instead of being refused once and trying again.
 - **A save that waited for papers:** after opening many papers one after another, the next save waited until every one of them was made, which took up to a minute on a slow computer. A save no longer waits for a paper, and a paper that isn't wanted any more is given up.
 
 ### Fixed (Mac)

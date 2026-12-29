@@ -43,3 +43,36 @@ test("a save that lands while the file is being read starts the next edit from w
   assert.equal(eng.draft.base.sections, "first");
   assert.equal(eng.draft.changes.sections, "second");
 });
+
+test("after a reload in the middle of a save, the next save waits for the one already sent", async () => {
+  const run = async (lands) => {
+    const file = { id: "E", revision: "1", lastAppCommand: "C0" };
+    const disk = new Map([["E", { ...file }]]);
+    const eng = { id: "E", history: [], draft: { changes: {}, base: {}, history: [] } };
+    const store = { eaf: JSON.stringify([{ id: "E", changes: { note: "typed" }, base: {}, history: [], sent: "C1" }]) };
+    const sent = [], timers = [];
+    let clock = 1_000_000, reads = 0;
+    const box = {
+      disk, clone: (value) => structuredClone(value), ensureDraft: () => eng.draft, foldInSaved: () => [], console,
+      sessionStorage: { getItem: () => store.eaf, setItem: (_, value) => { store.eaf = value; } }, state: { engagements: [eng] },
+      savesItself: (entry) => Boolean(Object.keys(entry.draft.changes).length), Date: { now: () => clock },
+      refreshDisk: async () => { reads += 1; if (reads === lands) Object.assign(file, { revision: "2", lastAppCommand: "C1" }); disk.set("E", { ...file }); },
+      sendPendingChanges: () => { sent.push(disk.get("E").revision); eng.draft.changes = {}; },
+      setTimeout: (work, ms) => { timers.push([work, ms]); return timers.length; }, clearTimeout() {},
+    };
+    const wait = source.slice(source.indexOf("\n  let earlierSave = null;"), source.indexOf("\n  }\n", source.indexOf("function earlierSaveUnderWay(")) + 5);
+    vm.runInNewContext(`const RELOAD_KEY = "eaf"; let autosaveTimer = 0, refreshing = false, ownWrites = 0, lastKeyAt = 0;
+      ${wait} ${cut("keptDrafts")} ${cut("pickUpAfterReload")} ${cut("scheduleAutosave").replace("AUTOSAVE_DELAY", "1200")} ${cut("autosave")} pickUpAfterReload(state.engagements[0]);`, box);
+    for (let turn = 0; timers.length && turn < 100; turn += 1) {
+      const [work, ms] = timers.shift();
+      clock += ms;
+      work();
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    return { sent, waited: clock - 1_000_000 };
+  };
+  assert.deepEqual((await run(3)).sent, ["2"], "it goes out on the version the earlier save made");
+  const never = await run(0);
+  assert.deepEqual(never.sent, ["1"], "a save that never arrived does not hold the next one for good");
+  assert.ok(never.waited < 9500, `waited ${never.waited} ms`);
+});

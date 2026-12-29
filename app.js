@@ -1087,7 +1087,7 @@ let groupActorName = '';
     const sentIds = new Set((sent?.history || []).map((row) => row.id));
     try {
       const others = keptDrafts().filter((item) => item.id !== eng.id);
-      sessionStorage.setItem(RELOAD_KEY, JSON.stringify([...others, { id: eng.id, changes, base, history: history.filter((row) => !sentIds.has(row.id)) }]));
+      sessionStorage.setItem(RELOAD_KEY, JSON.stringify([...others, { id: eng.id, changes, base, history: history.filter((row) => !sentIds.has(row.id)), sent: sent?.id }]));
     } catch (_) { /* too large to keep: the browser's own warning still shows */ }
   }
 
@@ -1103,7 +1103,18 @@ let groupActorName = '';
     draft.history.push(...kept.history);
     Object.assign(eng, clone(kept.changes));
     foldInSaved(eng, disk.get(eng.id));
+    if (kept.sent) earlierSave = { id: eng.id, command: kept.sent, until: Date.now() + 8000 };
     scheduleAutosave(300);
+  }
+
+  // A save the page had sent before it was reloaded can still be on its way to the file. The next one waits
+  // for it, up to a limit, because a save made from the version before it would be refused.
+  let earlierSave = null;
+  function earlierSaveUnderWay(eng) {
+    if (earlierSave?.id !== eng.id) return false;
+    if (Date.now() < earlierSave.until && disk.get(eng.id)?.lastAppCommand !== earlierSave.command) return true;
+    earlierSave = null;
+    return false;
   }
 
   function markPending(eng, ...keys) {
@@ -1150,6 +1161,10 @@ let groupActorName = '';
       scheduleAutosave(350);
       return;
     }
+    if (earlierSaveUnderWay(eng)) {
+      refreshDisk(true).then(() => scheduleAutosave(350));
+      return;
+    }
     sendPendingChanges(eng, { quiet: true });
   }
 
@@ -1161,6 +1176,7 @@ let groupActorName = '';
     const until = Date.now() + 15000;
     while (Date.now() < until) {
       if (ownWrites || refreshing) await pause(50);
+      else if (earlierSaveUnderWay(eng)) { await refreshDisk(true); await pause(350); }
       else if (savesItself(eng) && !eng.draft.refused) sendPendingChanges(eng, { quiet: true });
       else break;
     }
