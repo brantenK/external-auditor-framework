@@ -52,8 +52,8 @@ html[data-look="a"] {
   & h2.card-title, & h3.card-title, & .card-title { font-size: 13px; font-weight: 650; font-stretch: 100%; } & .card-sub { font-size: 12.5px; }
 
   /* Ruled tables */
-  & .look-table th, & .look-table td, & .wp750-table th, & .wp750-table td, & .wp750-table .num, & .review-table th, & .review-table td { height: 23px; padding: 2px 8px; font-size: 12.5px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); vertical-align: middle; }
-  & .look-table thead th, & .wp750-table thead th, & .review-table thead th { height: 24px; color: var(--text); font-size: 12px; font-weight: 600; border-top: 1px solid var(--text); border-bottom: 1px solid var(--text); background: var(--surface-subtle); }
+  & .look-table th, & .look-table td, & .wp750-table th, & .wp750-table td, & .wp750-table .num, & .wp750-table .wp750-mono, & .review-table th, & .review-table td { height: 23px; padding: 2px 8px; font-size: 12.5px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); vertical-align: middle; }
+  & .look-table thead th, & .wp750-table thead th, & .wp750-table thead th.num, & .review-table thead th { height: 24px; color: var(--text); font-size: 12px; font-weight: 600; border-top: 1px solid var(--text); border-bottom: 1px solid var(--text); background: var(--surface-subtle); }
   & .look-table tbody tr:hover td, & .wp750-table tbody tr:hover td, & .review-table tbody tr:hover td { background: var(--surface-hover); }
   & .wp750-table .wp750-total td { height: 25px; border-top: 1px solid var(--text); border-bottom: 3px double var(--text); background: none; font-weight: 650; }
 

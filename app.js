@@ -7575,7 +7575,7 @@ let groupActorName = '';
     const afsPy = block.totalPy === undefined || block.totalPy === null || block.totalPy === "" ? pyTotal : block.totalPy;
     const oneBranch = lookName() && branches.length < 2;
     const accountsHtml = adjCols
-      ? `<thead><tr><th>Account</th><th>Account name</th><th class="num">Unadjusted</th><th class="num">Adjustments</th><th class="num">Final (current year)</th><th class="num">Prior year</th><th class="num">Variance</th><th class="num">Var %</th><th>Trial balance</th></tr></thead>
+      ? `<thead><tr><th>Account</th><th>Account name</th><th class="num">Unadjusted</th><th class="num">Adjustments</th><th class="num">Final (current year)</th><th class="num">Prior year</th><th class="num">Variance</th><th class="num">Var %</th><th>${lookName() ? "Agreed" : "Trial balance"}</th></tr></thead>
           <tbody>
             ${(block.accounts || [])
               .map((a) => {
@@ -7593,7 +7593,7 @@ let groupActorName = '';
             ${displayAdj ? `<tr><td colspan="4">Display adjustment (separate from branch/class totals)</td><td class="num">${wpMoney(displayAdj)}</td><td class="num" colspan="4"></td></tr>` : ""}
             <tr class="wp750-total"><td colspan="4">${esc(block.totalLabel || leadName || "Lead sheet")} per the annual financial statements</td><td class="num">${wpMoney(totals.total)}</td><td class="num">${wpMoney(afsPy)}</td><td class="num">${wpMoney(wpNum(totals.total) - wpNum(afsPy))}</td><td class="num"></td><td class="num">${wpTick("AFS", leadLabel)}</td></tr>
           </tfoot>`
-      : `<thead><tr><th>Account</th><th>Account name</th>${oneBranch ? "" : "<th>Branch</th>"}<th class="num">Current year</th><th class="num">Prior year</th><th class="num">Movement</th><th>Trial balance</th></tr></thead>
+      : `<thead><tr><th>Account</th><th>Account name</th>${oneBranch ? "" : "<th>Branch</th>"}<th class="num">Current year</th><th class="num">Prior year</th><th class="num">Movement</th><th>${lookName() ? "Agreed" : "Trial balance"}</th></tr></thead>
           <tbody>
             ${(block.accounts || [])
               .map(
