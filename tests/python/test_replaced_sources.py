@@ -170,6 +170,14 @@ def test_a_check_result_counts_only_for_the_papers_it_looked_at(folder):
             "reviewer", "Meeting note")
 
 
+def test_a_check_that_found_problems_is_not_a_pass(folder):
+    ref = engine.run_review_checks(folder.name)["cast"]["checkRef"]
+    output = engine.check_output(folder, ref)
+    output.write_text(json.dumps({**json.loads(output.read_text(encoding="utf-8")), "ok": False}), encoding="utf-8")
+    with pytest.raises(ValueError, match="found problems"):
+        engine._require_current_check(output, engine.read_engagement(folder))
+
+
 def test_last_years_figures_are_only_replaced_by_the_same_year(folder):
     prior = lambda period, text, **options: engine.stage_import(  # noqa: E731
         folder.name, "py.csv", kind="py", period=period, currency="", csv_text=text, commit=True, **options)
@@ -258,6 +266,14 @@ def test_a_stray_cell_in_the_last_corner_of_the_sheet_does_not_hang_the_app(fold
     started = time.monotonic()
     assert read(path)["rowCount"] == 2
     assert time.monotonic() - started < 30
+
+
+def test_a_figure_far_below_the_table_is_refused_without_filling_the_gap(folder, tmp_path):
+    read.folder = folder.name
+    path = tmp_path / "sparse.xlsx"
+    workbook(path, [*GOOD, '<row r="1048576"><c r="A1048576"><v>5</v></c></row>'])
+    with pytest.raises(engine.EngineError, match="below row 400,000"):
+        read(path)
 
 
 def test_entities_that_multiply_are_refused(folder, tmp_path):
