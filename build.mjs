@@ -98,6 +98,8 @@ const REQUIRED = [
   ["engine/audit_engine.py", "the audit engine"],
   ["engine/amounts.py", "the amount reader"],
   ["engine/wp_export.py", "the working-paper exporter"],
+  ["engine/wp_layout.py", "the working-paper layout"],
+  ["engine/wp_schedules.py", "the schedule exporter"],
   ["engine/workflow.py", "the 10-phase workflow state machine"],
   ["README.md", "the README"],
   ["LICENSE", "the license"],

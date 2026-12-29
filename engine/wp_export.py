@@ -1,7 +1,7 @@
 """Standard Excel working-paper & client-request exports for External Auditor Framework.
 
-Self-contained module built on openpyxl and local xlstyle.py with no external
-dependency on audit-skills and no hardcoded client figures or names.
+Self-contained module built on openpyxl and the local wp_layout, wp_schedules and xlstyle
+modules, with no external dependency and no hardcoded client figures or names.
 """
 from __future__ import annotations
 
@@ -10,37 +10,20 @@ import re
 from typing import Any
 
 from openpyxl import Workbook, load_workbook
-from openpyxl.cell.rich_text import CellRichText, InlineFont, TextBlock
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.styles import Alignment, Font
 from openpyxl.utils import column_index_from_string, get_column_letter
 
 try:
-    from .amounts import parse_typed_amount
-    from .xlstyle import BOX, FONT_NAME, HEADER_FILL, NUM, font
+    from .wp_layout import (NAVY_FILL, SUBHEADER_FILL, TOTAL_BORDER, TOTAL_FILL, WHITE_FILL, Column, Formula, Link, PaperSheet,
+                            Tick, apply_print_setup, format_money_text, humanize, plain, short_date, style_box, to_float, write_tick)
+    from .wp_schedules import belongs, document_tick, person, recorded, render, section_aliases, section_papers
+    from .xlstyle import BOX, FONT_NAME, HEADER_FILL, font
 except ImportError:  # pragma: no cover - direct engine-dir import
-    from amounts import parse_typed_amount
-    from xlstyle import BOX, FONT_NAME, HEADER_FILL, NUM, font
+    from wp_layout import (NAVY_FILL, SUBHEADER_FILL, TOTAL_BORDER, TOTAL_FILL, WHITE_FILL, Column, Formula, Link, PaperSheet,
+                           Tick, apply_print_setup, format_money_text, humanize, plain, short_date, style_box, to_float, write_tick)
+    from wp_schedules import belongs, document_tick, person, recorded, render, section_aliases, section_papers
+    from xlstyle import BOX, FONT_NAME, HEADER_FILL, font
 
-
-GREEN_HEX = "008000"
-RED_HEX = "FF0000"
-BLUE_HEX = "0070C0"
-NAVY_HEX = "1D2330"
-SUBHEADER_HEX = "EDF2F7"
-SECTION_BANNER_HEX = "E2E8F0"
-TOTAL_FILL_HEX = "F7FAFC"
-LUCIDA_FONT = "Lucida Handwriting"
-
-NAVY_FILL = PatternFill("solid", fgColor=NAVY_HEX)
-SUBHEADER_FILL = PatternFill("solid", fgColor=SUBHEADER_HEX)
-SECTION_BANNER_FILL = PatternFill("solid", fgColor=SECTION_BANNER_HEX)
-TOTAL_FILL = PatternFill("solid", fgColor=TOTAL_FILL_HEX)
-WHITE_FILL = PatternFill("solid", fgColor="FFFFFF")
-
-_THIN = Side(style="thin", color="808080")
-_DARK_TOP = Side(style="thin", color="1D2330")
-_DOUBLE_BOTTOM = Side(style="double", color="1D2330")
-TOTAL_BORDER = Border(top=_DARK_TOP, bottom=_DOUBLE_BOTTOM, left=_THIN, right=_THIN)
 
 EXCEL_ERRORS = ("#REF!", "#DIV/0!", "#VALUE!", "#NAME?", "#N/A", "#NUM!", "#NULL!")
 
@@ -55,115 +38,20 @@ _INTERNAL_CLAUSE_PATTERNS = (
     re.compile(r"\b(?:OM|PM|CT)\b"),
 )
 
-_TICK_PREFIX_RE = re.compile(r"^([VBO])\^([A-Za-z0-9_./-]+)$")
 _SUM_RANGE_RE = re.compile(
     r"^=SUM\(\s*\$?([A-Za-z]{1,3})\$?(\d+)\s*:\s*\$?([A-Za-z]{1,3})\$?(\d+)\s*\)$",
     re.IGNORECASE,
 )
 
 
-def _inline_green(size: int = 10, *, superscript: bool = False) -> InlineFont:
-    return InlineFont(
-        rFont=FONT_NAME,
-        sz=size,
-        b=True,
-        color=GREEN_HEX,
-        vertAlign="superscript" if superscript else None,
-    )
-
-
-def _inline_red(size: int = 10) -> InlineFont:
-    return InlineFont(rFont=FONT_NAME, sz=size, b=True, color=RED_HEX)
-
-
-def _inline_immaterial(size: int = 10) -> InlineFont:
-    return InlineFont(rFont=LUCIDA_FONT, sz=size, b=False, color=BLUE_HEX)
-
-
-def write_tick(
-    cell,
-    tick: str,
-    cross_ref: str = "",
-    *,
-    font_size: int = 10,
-) -> CellRichText | None:
-    """Write a standard formatted audit tickmark and optional red cross-reference.
-
-    - ``V``, ``B``, ``O`` prefixes with ``^SUFFIX`` render the prefix in bold
-      green Arial ``#008000`` and the suffix superscripted in bold green Arial.
-    - ``^``, ``^CC``, and ``®`` render non-superscripted in green ``#008000``.
-    - ``m`` (immaterial) renders in Lucida Handwriting blue ``#0070C0``.
-    - ``cross_ref`` renders in red ``#FF0000`` in the same cell.
-    """
-    raw_tick = str(tick or "").strip()
-    raw_ref = str(cross_ref or "").strip()
-    if not raw_tick and not raw_ref:
-        cell.value = None
-        return None
-
-    blocks: list[TextBlock] = []
-    if raw_tick:
-        tokens = raw_tick.split()
-        for idx, token in enumerate(tokens):
-            if idx > 0:
-                blocks.append(TextBlock(_inline_green(font_size), " "))
-            if token == "m":
-                blocks.append(TextBlock(_inline_immaterial(font_size), "m"))
-            elif token in {"^", "^CC", "®"}:
-                blocks.append(TextBlock(_inline_green(font_size), token))
-            else:
-                match = _TICK_PREFIX_RE.match(token)
-                if match:
-                    prefix, suffix = match.groups()
-                    blocks.append(TextBlock(_inline_green(font_size), prefix))
-                    blocks.append(TextBlock(_inline_green(font_size, superscript=True), suffix))
-                else:
-                    blocks.append(TextBlock(_inline_green(font_size), token))
-
-    if raw_ref:
-        if blocks:
-            blocks.append(TextBlock(_inline_red(font_size), f" {raw_ref}"))
-        else:
-            blocks.append(TextBlock(_inline_red(font_size), raw_ref))
-
-    rich = CellRichText(*blocks)
-    cell.value = rich
-    cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-    return rich
-
-
-def _apply_print_setup(ws, *, landscape: bool = True) -> None:
-    ws.views.sheetView[0].showGridLines = True
-    ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE if landscape else ws.ORIENTATION_PORTRAIT
-    ws.page_setup.paperSize = ws.PAPERSIZE_A4
-    ws.sheet_properties.pageSetUpPr.fitToPage = True
-    ws.page_setup.fitToWidth = 1
-    ws.page_setup.fitToHeight = 0
-
-
-def _to_float(value: Any, default: float | None = 0.0) -> float | None:
-    if value is None or (isinstance(value, str) and not value.strip()):
-        return default
-    if isinstance(value, bool):
-        return default
-    try:
-        return float(parse_typed_amount(value))
-    except (TypeError, ValueError):
-        return default
-
-
-def _format_money_text(value: Any) -> str:
-    num = _to_float(value, default=None)
-    if num is None:
-        return "Not set"
-    return f"{num:,.2f}"
-
-
 def _find_section(eng: dict, section_code: str) -> dict:
+    """The section by its code, or by another reference it is known under."""
     target = str(section_code or "").strip()
-    for sec in eng.get("sections") or []:
-        if isinstance(sec, dict) and str(sec.get("code") or "").strip() == target:
-            return sec
+    sections = [sec for sec in eng.get("sections") or [] if isinstance(sec, dict)]
+    for key in ("code", "areaId", "internationalRef", "casewareRef"):
+        for sec in sections:
+            if target and str(sec.get(key) or "").strip() == target:
+                return sec
     return {}
 
 
@@ -182,20 +70,655 @@ def _materiality_note(eng: dict, *, template_mode: bool) -> str:
     by = str(eng.get("materialityConfirmedBy") or "").strip()
     suffix = f" (confirmed by {by})" if is_confirmed and by else ""
     return (
-        f"{status_label}: OM {_format_money_text(mat.get('om'))} | "
-        f"PM {_format_money_text(mat.get('pm'))} | "
-        f"CT {_format_money_text(mat.get('ct'))}{suffix}"
+        f"{status_label}: OM {format_money_text(mat.get('om'))} | "
+        f"PM {format_money_text(mat.get('pm'))} | "
+        f"CT {format_money_text(mat.get('ct'))}{suffix}"
     )
 
 
-def _style_box(ws, row: int, start_col: int, end_col: int, *, fill=None, border=BOX, font_obj=None) -> None:
-    for col in range(start_col, end_col + 1):
-        c = ws.cell(row, col)
-        c.border = border
-        if fill is not None:
-            c.fill = fill
-        if font_obj is not None:
-            c.font = font_obj
+LEGEND_ROWS = (
+    ("B^TB", "Agreed to the trial balance import", "Lead sheet balance before journals"),
+    ("B^PYTB", "Agreed to the prior-year trial balance", "Lead sheet comparative"),
+    ("B^GL", "Agreed to the imported general ledger line", "Sample item"),
+    ("B^AFS", "Agreed to the annual financial statements", ""),
+    ("V^CINV", "Vouched to the supplier or sales invoice", ""),
+    ("V^CN", "Vouched to the credit note", ""),
+    ("V^DN", "Vouched to the delivery or goods received note", ""),
+    ("V^AGR", "Vouched to the contract, lease or agreement", ""),
+    ("V^BANK", "Vouched to the bank statement", ""),
+    ("V^DOC", "Vouched to another supporting document, named on the line", ""),
+    ("O^CONF", "Confirmation obtained from a third party", ""),
+    ("I^INS", "Inspected the asset, record or document", ""),
+    ("A^REV", "Analytical procedure performed", ""),
+    ("E^ENQ", "Enquiry made of management or staff", ""),
+    ("P^DONE", "Procedure performed as described. See the evidence reference", "Used where the procedure covers more than one kind of work"),
+    ("^", "Column added up in this workbook", "Last row of a table"),
+    ("^CC", "Cross-cast: row and column totals agree", ""),
+    ("®", "Recalculated", ""),
+    ("m", "Immaterial: below clearly trivial, no further work", ""),
+)
+
+
+def _build_legends_sheet(wb: Workbook, firm_name: str = "", used: set[str] | None = None) -> None:
+    ws = wb.create_sheet("Legends")
+    sheet = PaperSheet(ws, [16, 14, 58, 44, 16], "Legends")
+    prefix = f"{firm_name.strip().upper()} — " if firm_name and firm_name.strip() else ""
+    sheet.title(f"{prefix}TICKMARK AND STATUS LEGENDS", "")
+    sheet.gap()
+    sheet.table(
+        [Column("Tickmark", "tick"), Column("Written as"), Column("Meaning"), Column("Where it is used"), Column("In this workbook")],
+        [[Tick(tick), tick, meaning, where or "On the item or procedure tested", "Yes" if tick in (used or ()) else "-"]
+         for tick, meaning, where in LEGEND_ROWS])
+    sheet.gap()
+    sheet.banner("STATUS AND ADJUSTMENT KEY")
+    sheet.table(
+        [Column("Code / status"), Column("Category"), Column("Definition"), Column("Treatment"), Column("Notes")],
+        [
+            ["Not started", "Work status", "Procedure or sample item not yet started", "Open", "-"],
+            ["Planned", "Work status", "Procedure chosen for this file and not yet performed", "Open", "-"],
+            ["In progress", "Work status", "Work underway; awaiting completion or evidence", "Open", "-"],
+            ["Tested", "Work status", "Audit testing performed and documented", "Ready for first review", "-"],
+            ["Verified", "Work status", "Verified to supporting evidence with no exceptions", "Complete", "-"],
+            ["Agreed", "Schedule result", "The amounts compared on the schedule agree", "Complete", "-"],
+            ["Recorded", "Schedule result", "A register or assessment with no two amounts to compare", "Read the entries", "-"],
+            ["Exception", "Work status", "Difference identified and logged in the exceptions register", "Resolve before sign-off", "-"],
+            ["N/A", "Work status", "Not applicable to this engagement or section", "Document the reason", "-"],
+            ["OVR", "Adjustment type", "Difference below clearly trivial", "Not adjusted; summary only", "Below CT"],
+            ["RCL", "Adjustment type", "Reclassification within the same statement only", "Never P&L to BS", "Same statement"],
+            ["AUD", "Adjustment type", "Audit adjustment", "Post to the AFS or carry to the misstatement summary", "-"],
+        ])
+
+
+# --- Who signed ----------------------------------------------------------------
+
+_STAGES = (("prepared", "Prepared by"), ("reviewed", "First review"), ("final", "Final review"))
+
+
+def _signatory(record: dict) -> str:
+    """The person named on a recorded sign-off. A verified signing identity comes first."""
+    principal = str(record.get("principal") or "").strip()
+    named = str(record.get("requestedBy") or "").strip()
+    if principal and named and named.casefold() != principal.casefold():
+        return f"{principal} ({named})"
+    return principal or named or f"{str(record.get('actor') or 'Name not recorded').strip()} (no name recorded)"
+
+
+def _signoffs(eng: dict) -> tuple[dict[str, str], list[str]]:
+    """Name and date for each sign-off that still stands, and a line for each that no longer does.
+
+    Only the review gate counts. Initials typed on a schedule are not a sign-off, and a
+    sign-off recorded on an earlier revision of the file is never shown as current.
+    """
+    review = eng.get("review") if isinstance(eng.get("review"), dict) else {}
+    revision = str(eng.get("revision") or "")
+    current: dict[str, str] = {}
+    for stage, _ in _STAGES:
+        record = review.get(stage)
+        if isinstance(record, dict) and record and not eng.get("reviewStale") and record.get("revision") in (None, "", revision):
+            current[stage] = f"{_signatory(record)}, {short_date(record.get('date'))}".rstrip(", ")
+    lapsed = []
+    for stage, label in _STAGES[1:]:
+        if stage in current:
+            continue
+        for event in reversed(eng.get("history") or []):
+            past = event.get("review") if isinstance(event, dict) else None
+            record = past.get(stage) if isinstance(past, dict) else None
+            if isinstance(record, dict) and record:
+                lapsed.append(f"{label} recorded by {_signatory(record)} on {short_date(record.get('date'))} no longer stands: "
+                              "the file changed or was reopened after it. The paper needs review again.")
+                break
+    return current, lapsed
+
+
+# --- Ticks for procedures ----------------------------------------------------------
+
+_PROCEDURE_TICKS = (
+    ("®", r"\b(?:recalculat|recomput|reperform|recast)"),
+    ("O^CONF", r"\bconfirmation"),
+    ("V^CINV", r"\bvouch\w*\b[^.]*\binvoice"),
+    ("V^BANK", r"\bbank statement"),
+    ("I^INS", r"\b(?:inspect|physically|attend)"),
+    ("A^REV", r"\b(?:analytical|trend|expectation)"),
+    ("E^ENQ", r"\b(?:enquir|inquir|discuss)"),
+    ("B^TB", r"\b(?:reconcile|agree|tie)\w*\b[^.]*\btrial balance"),
+)
+
+
+def procedure_tick(proc: dict) -> str:
+    """The tick recorded on the procedure, or the one its wording calls for.
+
+    A procedure that names one kind of work gets that tick. One that names several, or
+    none that is recognised, gets the plain "performed" tick and not a guess.
+    """
+    if str(proc.get("tick") or "").strip():
+        return str(proc["tick"]).strip()
+    text = str(proc.get("description") or proc.get("title") or proc.get("text") or "")
+    found = [tick for tick, pattern in _PROCEDURE_TICKS if re.search(pattern, text, re.I)]
+    return found[0] if len(found) == 1 else "P^DONE"
+
+
+# --- Rows for the main paper ----------------------------------------------------------
+
+def _ledger_index(eng: dict) -> dict[str, float]:
+    lines = {}
+    for line in eng.get("glLines") or []:
+        if isinstance(line, dict) and line.get("sourceKey"):
+            lines[str(line["sourceKey"])] = round((to_float(line.get("debit"), 0.0) or 0.0) - (to_float(line.get("credit"), 0.0) or 0.0), 2)
+    return lines
+
+
+def _resolve_testing_rows(eng: dict, aliases: set[str], section: dict) -> list[dict]:
+    lead = section.get("leadSheet") if isinstance(section.get("leadSheet"), dict) else {}
+    captures = lead.get("testingRows") if isinstance(lead.get("testingRows"), dict) else {}
+    vouched = {str(row.get("sampleId")): row for cls in lead.get("classes") or [] if isinstance(cls, dict)
+               for row in cls.get("rows") or [] if isinstance(row, dict) and row.get("sampleId")}
+    ledger = _ledger_index(eng)
+    rows: list[dict] = []
+    for sample in eng.get("samples") or []:
+        if not isinstance(sample, dict) or not (belongs(sample.get("section"), aliases) or belongs(sample.get("paper"), aliases)):
+            continue
+        sample_key = str(sample.get("sampleId") or sample.get("reference") or "")
+        capture = captures.get(sample_key)
+        captured = isinstance(capture, dict)
+        capture = capture if captured else {}
+        document = capture.get("doc") if captured else sample.get("doc")
+        doc = document if isinstance(document, dict) else {}
+        work = sample.get("work") if isinstance(sample.get("work"), dict) else {}
+        voucher = vouched.get(sample_key) or {}
+        if not recorded(doc) and recorded(voucher.get("doc")):  # Captured on the 750.40 schedule.
+            doc = voucher["doc"]
+        excs = sample.get("exceptions") or []
+        evidence_ref = capture.get("evidenceRef") or doc.get("evidenceRef") or sample.get("evidenceRef")
+        number = doc.get("docNumber") or doc.get("invoiceNumber")
+        refs = (number, evidence_ref or doc.get("ref") or doc.get("docRef"))
+        ledger_amount = to_float(sample.get("amount"), None)
+        figures = [value for value in (to_float(doc.get(key), None) for key in ("excl", "incl", "amount")) if value is not None]
+        doc_amount = next((value for value in figures if ledger_amount is not None and abs(value - ledger_amount) <= 0.005), None)
+        if doc_amount is None:
+            doc_amount = next((value for value in (to_float(doc.get(key), None) for key in ("incl", "excl", "amount")) if value is not None), None)
+        result = capture.get("result", sample.get("result"))
+        notes = capture.get("notes", "") if captured else work.get("notes", "")
+        exception_ref = capture.get("exceptionRef", "") if captured else ""
+        exception_ref = exception_ref or (", ".join(str(x) for x in excs) if isinstance(excs, list) else str(excs))
+        agrees = doc_amount is not None and ledger_amount is not None and abs(doc_amount - ledger_amount) <= 0.005
+        kind = doc.get("docType") or sample.get("docType") or ("invoice" if doc.get("invoiceNumber") else "")
+        doc_tick = (capture.get("docTick") if captured else work.get("tick")) or (document_tick(kind) if agrees else "")
+        source_row = str(sample.get("sourceRow") or "")
+        in_ledger = source_row in ledger and ledger_amount is not None and abs(abs(ledger[source_row]) - abs(ledger_amount)) <= 0.005
+        rows.append({
+            "id": sample.get("sampleId") or "",
+            "accountRef": sample.get("reference") or sample.get("sourceRow") or "",
+            "date": sample.get("date") or "",
+            "description": sample.get("description") or "",
+            "ledgerAmount": ledger_amount,
+            "ledgerTick": work.get("ledgerTick") or ("B^GL" if in_ledger else ""),
+            "docRef": " / ".join(dict.fromkeys(str(ref) for ref in refs if ref)),
+            "docDate": doc.get("date") or doc.get("docDate") or "",
+            "docAmount": doc_amount,
+            "docTick": doc_tick if doc_amount is not None and (doc.get("date") or doc.get("docDate")) else "",
+            "workDone": " — ".join(str(part) for part in (result or sample.get("stage") or ("" if number or notes else "Not yet tested"), notes) if part),
+            "exceptionRef": exception_ref,
+        })
+    for holder in (section.get("testingRows"), lead.get("testingRows")):
+        for extra in holder if isinstance(holder, list) else []:
+            if isinstance(extra, dict):
+                rows.append({key: extra.get(key) or "" for key in ("id", "accountRef", "date", "description", "ledgerTick", "docRef",
+                                                                    "docDate", "docTick", "workDone", "exceptionRef")}
+                            | {"ledgerAmount": to_float(extra.get("ledgerAmount"), None), "docAmount": to_float(extra.get("docAmount"), None)})
+    return rows
+
+
+def _exception_columns(eng: dict):
+    amounts = {str(item.get("id")): item for item in (eng.get("misstatementSummary") or {}).get("items") or []
+               if isinstance(item, dict) and item.get("source") == "exception"}
+
+    def build(exceptions: list[dict]) -> tuple[list[Column], list[list]]:
+        columns = [Column("Exception", width=14), Column("What was found", width=44, span=3), Column("Amount", "money", total=True),
+                   Column("Source", width=16, span=2), Column("Assertion"), Column("Treatment"), Column("Status"),
+                   Column("How it was cleared", width=40, span=3)]
+        rows = []
+        for exc in exceptions:
+            item = amounts.get(str(exc.get("id"))) or {}
+            amount = next((value for value in (to_float(exc.get(key), None) for key in ("amount", "variance")) if value is not None), None)
+            if amount is None:
+                expected, actual = to_float(exc.get("expected"), None), to_float(exc.get("actual"), None)
+                amount = actual - expected if expected is not None and actual is not None else item.get("amount") or None
+            found = [plain(exc.get("description") or exc.get("title"))]
+            found += [f"{label}: {plain(exc.get(key))}" for label, key in (("Expected", "expected"), ("Actual", "actual")) if recorded(exc.get(key))]
+            cleared = [f"Evidence: {plain(exc.get('clearedEvidence'))}" if recorded(exc.get("clearedEvidence")) else "", plain(exc.get("clearedNote")),
+                       f"By {plain(exc.get('clearedBy'))}, {short_date(exc.get('clearedAt'))}".rstrip(", ") if recorded(exc.get("clearedBy")) else ""]
+            rows.append([
+                exc.get("id"), "\n".join(filter(None, found)) or "No description recorded", amount if amount is not None else "Not recorded",
+                exc.get("sourceRef") or exc.get("sampleId"), exc.get("assertion"),
+                " / ".join(dict.fromkeys(filter(None, (plain(exc.get("disposition")), plain(exc.get("classification") or exc.get("type") or item.get("classification")))))),
+                exc.get("status"), "\n".join(filter(None, cleared)) or ("Not yet cleared" if exc.get("status") in (None, "", "Open") else ""),
+            ])
+        return columns, rows
+    return build
+
+
+def _section_journals(eng: dict, codes: set[str], refs: set[str]) -> list[dict]:
+    def touches(jnl: dict) -> bool:
+        heads = {re.split(r"\s*[-:–—]\s*|\s+", str(jnl.get(side) or "").strip(), maxsplit=1)[0] for side in ("drAccount", "crAccount")}
+        return str(jnl.get("id") or "") in refs or bool(heads & codes)
+    return [jnl for jnl in eng.get("journals") or [] if isinstance(jnl, dict) and touches(jnl)]
+
+
+def _sample_rows(eng: dict, section: dict, aliases: set[str], tested: int) -> list[list]:
+    """One row per saved selection. Without one, only what is recorded: the population is never assumed."""
+    rows = []
+    for design in eng.get("sampleDesigns") or []:
+        if not isinstance(design, dict) or not (belongs(design.get("section"), aliases) or belongs(design.get("paper"), aliases)):
+            continue
+        method = humanize(design.get("approvedMethod"))
+        notes = [f"Design {design.get('designId')}" if design.get("designId") else "",
+                 f"key items above {format_money_text(design.get('keyItemThreshold'))}" if recorded(design.get("keyItemThreshold")) else "",
+                 f"excluded: {plain(design.get('exclusions'))}" if recorded(design.get("exclusions")) else "",
+                 f"credits of {format_money_text(design.get('creditTotal'))} tested separately" if design.get("creditCount") and not design.get("includeCredits") else "",
+                 f"population {design.get('populationVersion')}" if design.get("populationVersion") else "",
+                 f"replaced earlier selection: {design.get('replacementReason')}" if design.get("replacementReason") else ""]
+        start = design.get("start") if recorded(design.get("start")) else design.get("seed")
+        coverage = to_float(design.get("eligibleCoveragePct"), None)
+        credits = 0 if design.get("includeCredits") else design.get("creditCount") or 0
+        rows.append([design.get("paper") or design.get("section"), " / ".join(filter(None, (method, plain(design.get("stratum"))))),
+                     design.get("populationCount"), design.get("eligibleTotal"), design.get("excludedCount") or 0, credits,
+                     design.get("keyItemCount") or 0,
+                     Formula("={Population (N)}-{Excluded}-{Credits apart}-{Key items}"), plain(start) or "-", design.get("interval") or "-",
+                     design.get("effectiveSize"), "; ".join(filter(None, notes)), coverage / 100 if coverage is not None else "-"])
+    if rows:
+        return rows
+    meta = section.get("sampling") if isinstance(section.get("sampling"), dict) else {}
+    population, size = to_float(meta.get("populationCount"), None), to_float(meta.get("sampleSize"), None)
+    if population is None and size is None and not tested:
+        return []
+    missing = "Not recorded"
+    return [["", plain(meta.get("residualMethod") or meta.get("approach")) or missing, population if population is not None else missing, missing,
+             to_float(meta.get("exclusions"), None) if recorded(meta.get("exclusions")) else missing, missing,
+             to_float(meta.get("keyItems"), None) if recorded(meta.get("keyItems")) else missing, missing, plain(meta.get("startSeed")) or "-", "-",
+             size if size is not None else tested, "No saved selection for this section, so the population can't be shown.", "-"]]
+
+
+def _lead_figures(acct: dict) -> tuple[float | None, float | None, float | None, float | None]:
+    """Before journals, journals, final and prior year, as recorded on the lead sheet."""
+    def first(*keys):
+        return next((value for value in (to_float(acct.get(key), None) for key in keys) if value is not None), None)
+    final = first("final", "cy", "currentYear", "cyBalance", "currentYearBalance")
+    adjustments = first("adjustments")
+    unadjusted = first("unadjusted")
+    if unadjusted is None:
+        unadjusted = final - (adjustments or 0.0) if final is not None else first("balance", "tb", "tbBalance")
+    return unadjusted, adjustments, final, first("py", "priorYear", "pyBalance", "prior", "priorYearBalance")
+
+
+def _agrees(value: float | None, source: Any) -> bool:
+    """A credit may be shown as a positive figure on a lead sheet, so the sign is not compared."""
+    other = to_float(source, None)
+    return value is not None and other is not None and abs(abs(value) - abs(other)) <= 0.005
+
+
+def _sheet_name(ref: str, taken: set[str]) -> str:
+    base = re.sub(r"[\[\]\*\?:/\\']", "-", ref).strip()[:28] or "Paper"
+    name, number = base, 2
+    while name.casefold() in taken:
+        name, number = f"{base[:26]} {number}", number + 1
+    taken.add(name.casefold())
+    return name
+
+
+def export_working_paper_xlsx(
+    eng: dict,
+    section_code: str,
+    out_path: str | Path,
+    *,
+    template_mode: bool = False,
+    firm_name: str = "",
+    context: dict | None = None,
+    figures: dict | None = None,
+) -> Path:
+    """Export one section as a workbook another auditor can follow without the app.
+
+    The first sheet is the section's own paper. Each schedule with something recorded on it
+    follows on its own sheet, then the ledger tie-out, the misstatements and the legends.
+    ``context`` holds catalogue titles and fresh calculator results, ``figures`` the imported
+    balances the lead sheet is ticked against. Both are optional: without them a title falls
+    back to the reference and a balance that wasn't compared carries no tick.
+    """
+    eng, context, figures = eng or {}, context or {}, figures or {}
+    code = str(section_code or "").strip() or "WP"
+    section = _find_section(eng, code)
+    lead = section.get("leadSheet") if isinstance(section.get("leadSheet"), dict) else {}
+    aliases = section_aliases({**section, "code": code}, context) | {str(section.get("code") or code).casefold()}
+
+    section_name = str(lead.get("name") or section.get("name") or context.get("title") or f"Section {code}").strip()
+    ref_text = " / ".join(dict.fromkeys(filter(None, (code, str(context.get("internationalRef") or "").strip()))))
+    eff_firm = str(firm_name or eng.get("firmName") or "").strip()
+    banner = f"{eff_firm.upper()} — AUDIT WORKING PAPER" if eff_firm else "AUDIT WORKING PAPER"
+    framework = str(eng.get("framework") or "IFRS for SMEs").strip()
+    client_name = "" if template_mode else str(eng.get("clientName") or "").strip()
+    year_end = "" if template_mode else str(lead.get("yearEnd") or eng.get("yearEnd") or "").strip()
+    signed, lapsed = ({}, []) if template_mode else _signoffs(eng)
+    own_preparer = "" if template_mode else (person(lead.get("preparedBy"), lead.get("preparedAt"))
+                                             or person(section.get("preparedBy"), section.get("preparedAt")) or plain(eng.get("preparedBy")))
+    prepared = own_preparer or signed.get("prepared", "")
+    performed = "" if template_mode else person(section.get("performedBy") or lead.get("performedBy"), section.get("performedAt") or lead.get("performedAt"))
+
+    def header(paper_ref: str, prepared_by: str, performed_by: str) -> list[tuple[str, Any]]:
+        return [
+            ("Client name", client_name), ("Prepared by", prepared_by), ("Performed by", performed_by),
+            ("Year end", year_end), ("First review", signed.get("reviewed", "")), ("Final review", signed.get("final", "")),
+            ("Section", f"{ref_text} — {section_name}"), ("WP reference", paper_ref), ("Framework", framework),
+        ]
+
+    papers, blank = ([], []) if template_mode else section_papers(eng, section, context)
+    taken = {"legends", "ledger tie-out", "misstatements"}
+    main_sheet = _sheet_name(f"WP {code}", taken)
+    for paper in papers:
+        paper.sheet = _sheet_name(paper.ref, taken)
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = main_sheet
+    sheet = PaperSheet(ws, [16, 30, 15, 15, 15, 11, 15, 12, 15, 13, 14, 30, 13], ref_text)
+    width = sheet.cols
+    sheet.title(banner, f"Working paper {ref_text} — {section_name}")
+    sheet.pairs(header(ref_text, prepared, performed), across=3)
+    sheet.pairs([("Materiality", _materiality_note(eng, template_mode=template_mode))])
+    for text in lapsed:
+        sheet.note(text, warn=True)
+
+    # 1. Objective
+    accounts = [] if template_mode else [row for row in lead.get("accounts") or [] if isinstance(row, dict)]
+    if not accounts and not template_mode:
+        accounts = [{"code": row.get("accountCode") or "", "name": row.get("accountName") or "", "cy": row.get("tbBalance"),
+                     "py": row.get("pyBalance"), "status": row.get("status") or row.get("sourceRef") or ""}
+                    for row in eng.get("tbRecons") or [] if isinstance(row, dict) and belongs(row.get("section"), aliases)]
+    labels = context.get("assertionLabels") if isinstance(context.get("assertionLabels"), dict) else {}
+    assertions = [str(labels.get(item) or humanize(item)) for item in section.get("assertions") or [] if str(item).strip()]
+    total_cy = sum(_lead_figures(row)[2] or 0.0 for row in accounts)
+    default_objective = f"Obtain sufficient appropriate audit evidence over {section_name} ({code}) under {framework}"
+    if accounts:
+        default_objective += f", with a balance of {total_cy:,.2f} at {year_end or 'year end'}"
+    if assertions:
+        default_objective += f", for {', '.join(item.lower() for item in assertions)}"
+    default_objective += "."
+    risks = [] if template_mode else [row for row in (eng.get("planning") or {}).get("risks") or []
+                                      if isinstance(row, dict) and belongs(row.get("section"), aliases) and recorded(row.get("description"))]
+    risk_text = "\n".join(f"{plain(row.get('description'))} (Response: {plain(row.get('response')) or 'none recorded'})" for row in risks)
+    sheet.gap()
+    sheet.banner("1. AUDIT OBJECTIVE, RISK & ASSERTIONS")
+    items: list[tuple[str, Any]] = [
+        ("Objective", default_objective if template_mode else plain(section.get("objective")) or default_objective),
+        ("Audit risk", "" if template_mode else risk_text or plain(section.get("auditRisk") or lead.get("risk")) or "No specific risk recorded for this section."),
+        ("Assertions", ", ".join(assertions) or ("" if template_mode else "None selected for this section.")),
+    ]
+    if context.get("isaRefs"):
+        items.append(("Standards", ", ".join(map(str, context["isaRefs"]))))
+    sources = [f"{row['kind']}: {row['file']} ({row['rows']} rows{', ' + row['period'] if row['period'] else ''})" for row in figures.get("sources") or []]
+    if sources and accounts:
+        items.append(("Source of figures", "; ".join(sources)))
+    if not template_mode:
+        items += [(label, plain(holder.get(key))) for label, holder, key in (("Scope note", section, "scopeNote"), ("Rationale", section, "rationale"),
+                                                                              ("Section notes", section, "notes")) if recorded(holder.get(key))]
+    sheet.pairs(items)
+
+    # 2. Lead sheet
+    used: set[str] = set()
+
+    def tick(mark: str, ref: str = "") -> Tick:
+        used.update(mark.split())
+        return Tick(mark, ref)
+
+    sheet.gap()
+    sheet.banner("2. LEAD SHEET / TRIAL BALANCE TIE-OUT")
+    lead_total = None
+    recons = [row for row in eng.get("tbRecons") or [] if isinstance(row, dict)]
+    codes = {str(row.get("code") or row.get("accountCode") or "").strip() for row in accounts} - {""}
+    ledger_rows = [row for row in recons if str(row.get("accountCode") or "").strip() in codes]
+    journal_refs = {str(ref) for row in accounts for ref in row.get("adjustmentRefs") or []}
+    if accounts or template_mode:
+        tb, prior = figures.get("trialBalance") or {}, figures.get("priorTrialBalance") or {}
+        imported = {str(row.get("accountCode") or "").strip(): row.get("tbBalance") for row in recons}
+        body, untied = [], []
+        for acct in accounts or [{}, {}]:
+            number = str(acct.get("code") or acct.get("accountCode") or "").strip()
+            unadjusted, adjustments, final, py = _lead_figures(acct)
+            tb_value = tb[number]["unadjusted"] if number in tb else imported.get(number)
+            notes = [plain(acct.get("status"))]
+            if recorded(tb_value) and unadjusted is not None and not _agrees(unadjusted, tb_value):
+                untied.append(number)
+                notes.append(f"Trial balance shows {format_money_text(tb_value)}")
+            if number in prior and py is not None and not _agrees(py, prior[number]):
+                notes.append(f"Prior-year trial balance shows {format_money_text(prior[number])}")
+            if acct.get("adjustmentRefs"):
+                notes.append(f"Adjusted by {', '.join(map(str, acct['adjustmentRefs']))}")
+            if recorded(acct.get("mappingBasis")):
+                notes.append(plain(acct["mappingBasis"]))
+            has_ledger = any(str(row.get("accountCode") or "").strip() == number for row in ledger_rows)
+            body.append([
+                number, acct.get("name") or acct.get("accountName"), unadjusted, adjustments if adjustments is not None or template_mode else 0,
+                Formula("={Per trial balance}+{Journals}") if unadjusted is not None or template_mode else final,
+                tick("B^TB") if _agrees(unadjusted, tb_value) else "", py, tick("B^PYTB") if number in prior and _agrees(py, prior[number]) else "",
+                Formula("={Final CY}-{Prior year}"), Formula('=IF(N({Prior year})=0,"n/a",({Final CY}-{Prior year})/ABS({Prior year}))'),
+                Link("Ledger tie-out", "Ledger tie-out") if has_ledger else "", "; ".join(filter(None, notes)),
+            ])
+        used.add("^")
+        placed = sheet.table([
+            Column("Account"), Column("Account name"), Column("Per trial balance", "money", total=True), Column("Journals", "money", total=True),
+            Column("Final CY", "money", total=True), Column("CY tick", "tick"), Column("Prior year", "money", total=True), Column("PY tick", "tick"),
+            Column("Movement", "money", total=True), Column("Movement %", "percent"), Column("Ref"), Column("Notes", span=2),
+        ], body, total="Total lead sheet", totals={
+            "CY tick": Tick("^"), "PY tick": Tick("^"),
+            "Movement %": Formula('=IF(N({Prior year})=0,"n/a",({Final CY}-{Prior year})/ABS({Prior year}))')})
+        lead_total = placed["total"]
+        if untied:
+            sheet.note(f"Not agreed to the trial balance: {', '.join(untied)}. Resolve before relying on this lead sheet.", warn=True)
+        elif accounts and not tb and not imported:
+            sheet.note("These balances were not compared with a trial balance, so they carry no tick.", warn=True)
+    elif section.get("linkedTo") or lead.get("linkedTo"):
+        sheet.note(f"This section has no accounts of its own. Its balances are on lead sheet {section.get('linkedTo') or lead.get('linkedTo')}.")
+    else:
+        sheet.note("No accounts: this section covers the file as a whole. The work is on the schedules listed in section 6.")
+
+    # 3. Sample
+    testing = [] if template_mode else _resolve_testing_rows(eng, aliases, section)
+    samples = [["", "", None, None, None, None, None, None, "", "", None, "", None]] if template_mode else _sample_rows(eng, section, aliases, len(testing))
+    sheet.gap()
+    sheet.banner("3. SAMPLE SIZE & SELECTION GRID")
+    if samples:
+        sheet.table([
+            Column("Paper"), Column("Method and stratum"), Column("Population (N)", "count"), Column("Eligible value", "money"), Column("Excluded", "count"),
+            Column("Credits apart", "count"), Column("Key items", "count"), Column("Residual", "count"), Column("Start / seed"), Column("Interval"),
+            Column("Sample (n)", "count"), Column("Basis"), Column("Value covered", "percent"),
+        ], samples)
+    else:
+        sheet.note("No sample was selected for this section.")
+
+    # 4. Procedures
+    sheet.gap()
+    sheet.banner("4. AUDIT PROCEDURES")
+    procedures = [] if template_mode else [row for row in section.get("procedures") or [] if isinstance(row, dict)]
+    evidence_cited: set[str] = set()
+    body = []
+    for proc in procedures:
+        status = plain(proc.get("status")) or "Planned"
+        reference = plain(proc.get("evidenceRef") or proc.get("alternativeSupport"))
+        evidence_cited.add(reference)
+        done = status.casefold() in {"tested", "verified"}
+        outcome = [plain(proc.get(key)) for key in ("result", "conclusion", "notes")]
+        if proc.get("alternativeProcedure") is True:
+            outcome.append(f"Alternative procedure: {plain(proc.get('alternativeReason'))}")
+        if not done and recorded(proc.get("naReason")):
+            outcome.append(f"Not applicable: {plain(proc['naReason'])}")
+        assertion = proc.get("assertionLabel") or labels.get(proc.get("assertionId")) or proc.get("assertionId") or proc.get("assertion")
+        body.append([proc.get("ref") or proc.get("id"), plain(proc.get("description") or proc.get("title") or proc.get("text")),
+                     "All" if str(assertion or "") == "_lead" else humanize(assertion) if assertion and str(assertion).islower() else assertion,
+                     status, reference, "; ".join(filter(None, outcome)), tick(procedure_tick(proc)) if done else ""])
+    columns = [Column("Ref"), Column("Procedure", span=6), Column("Assertion", span=2), Column("Status"), Column("Evidence"), Column("Result"), Column("Tick", "tick")]
+    if body or template_mode:
+        placed = sheet.table(columns, body or [[""] * 7 for _ in range(3)])
+        first, last, status_col = placed["first"], placed["last"], placed["letters"]["Status"]
+        sheet.pairs([("Procedures", Formula(f"=COUNTA(A{first}:A{last})")),
+                     ("Performed", Formula(f'=COUNTIF({status_col}{first}:{status_col}{last},"Tested")+COUNTIF({status_col}{first}:{status_col}{last},"Verified")'))], across=2)
+    else:
+        sheet.note("No procedures are recorded for this section.", warn=True)
+
+    # 5. Items tested
+    sheet.gap()
+    sheet.banner("5. SUBSTANTIVE TESTING SCHEDULE")
+    if testing or template_mode:
+        sheet.groups([("LEDGER / SOURCE", 6), ("SUPPORTING DOCUMENT", 5), ("WORK DONE", 2)])
+        body = [[row["id"], row["description"], row["accountRef"], row["date"], row["ledgerAmount"], tick(row["ledgerTick"]) if row["ledgerTick"] else "",
+                 row["docRef"], row["docDate"], row["docAmount"], Formula('=IF(COUNT({Ledger amount},{Doc amount})=2,ROUND({Ledger amount}-{Doc amount},2),"")'),
+                 tick(row["docTick"]) if row["docTick"] else "", row["workDone"], row["exceptionRef"]] for row in testing]
+        if template_mode:
+            body = [["", "", "", "", None, "", "", "", None, Formula('=IF(COUNT({Ledger amount},{Doc amount})=2,ROUND({Ledger amount}-{Doc amount},2),"")'),
+                     "", "", ""] for _ in range(5)]
+        placed = sheet.table([
+            Column("Item"), Column("Description"), Column("Account / ref"), Column("Date"), Column("Ledger amount", "money", total=True),
+            Column("Ledger tick", "tick"), Column("Document / evidence"), Column("Doc date"), Column("Doc amount", "money", total=True), Column("Variance", "money"),
+            Column("Doc tick", "tick"), Column("Work done"), Column("Exception"),
+        ], body, total="Total tested", totals={"Ledger tick": Tick("^"), "Variance": Formula('=IF(COUNT(J{first}:J{last})=0,"",SUM(J{first}:J{last}))')})
+        total_row = placed["total"]
+        if lead_total:
+            sheet.pairs([("Balance per lead sheet", Formula(f"=E{lead_total}")), ("Not tested in detail", Formula(f"=ABS(E{lead_total})-ABS(E{total_row})"))], across=2)
+        for row in testing:
+            evidence_cited.update(part.strip() for part in str(row["docRef"]).split("/"))
+    else:
+        sheet.note("No items were tested by sample on this section." + (" The work is on the schedules in section 6." if papers else ""))
+
+    # 6. Schedules
+    sheet.gap()
+    sheet.banner("6. SCHEDULES SUPPORTING THIS PAPER")
+    if papers:
+        sheet.table([Column("Ref"), Column("Schedule"), Column("Status"), Column("Result", span=2), Column("Exceptions", span=2), Column("Conclusion", span=6)],
+                    [[Link(paper.ref, paper.sheet), paper.name, paper.status or "-", paper.result or "-", ", ".join(plain(row.get("id")) for row in paper.exceptions) or "-",
+                      paper.conclusion or ("Not recorded" if paper.needs_conclusion else "See section 9")] for paper in papers])
+    elif not template_mode:
+        sheet.note("No schedules are recorded for this section.")
+    if blank:
+        sheet.note(f"Standard schedules with nothing recorded on them: {', '.join(blank)}.")
+
+    # 7. Exceptions
+    build_exceptions = _exception_columns(eng)
+    exceptions = [] if template_mode else [row for row in eng.get("exceptions") or [] if isinstance(row, dict)
+                                           and (belongs(row.get("section"), aliases) or belongs(row.get("paper"), aliases)
+                                                or any(row in paper.exceptions for paper in papers))]
+    sheet.gap()
+    sheet.banner("7. EXCEPTIONS")
+    if exceptions or template_mode:
+        columns, body = build_exceptions(exceptions)
+        sheet.table(columns, body or [["", "", None, "", "", "", "", ""] for _ in range(2)], total="Total exceptions")
+        evidence_cited.update(plain(row.get("clearedEvidence")) for row in exceptions)
+    else:
+        sheet.note("No exceptions were raised on this section.")
+
+    # 8. Journals
+    journals = [] if template_mode else _section_journals(eng, codes, journal_refs)
+    sheet.gap()
+    sheet.banner("8. JOURNALS AND MISSTATEMENTS")
+    if journals:
+        sheet.table([Column("Journal"), Column("Reason", span=2), Column("Type"), Column("Amount", "money"), Column("Status"), Column("Debit", span=2),
+                     Column("Credit", span=2), Column("Evidence"), Column("Effect on this lead sheet", span=2)],
+                    [[row.get("id"), plain(row.get("basis") or row.get("description")), row.get("type"),
+                      row.get("amount") if recorded(row.get("amount")) else row.get("drAmount"), row.get("status"), row.get("drAccount"), row.get("crAccount"),
+                      row.get("postingEvidenceRef"), "Included in the Journals column" if str(row.get("id")) in journal_refs else "Not posted, so not in the balances above"]
+                     for row in journals])
+        evidence_cited.update(plain(row.get("postingEvidenceRef")) for row in journals)
+    else:
+        sheet.note("No journals affect this section.")
+    summary = eng.get("misstatementSummary") if isinstance(eng.get("misstatementSummary"), dict) else {}
+    has_summary = bool(summary.get("items")) and not template_mode
+    if has_summary:
+        sheet.pairs([("Misstatement summary", Link("See the Misstatements sheet for the whole file", "Misstatements"))])
+
+    # 9. Conclusion
+    sheet.gap()
+    sheet.banner("9. CONCLUSION & OPEN ITEMS")
+    raw_open = [] if template_mode else lead.get("openItems") or section.get("openItems") or []
+    conclusion = "" if template_mode else plain(lead.get("conclusion") or section.get("conclusion")) or "No conclusion recorded for this section."
+    sheet.pairs([("Audit conclusion", conclusion), ("Open items / notes", "" if template_mode else plain(raw_open) or "None recorded")])
+
+    # Evidence index, so a reference can be traced without the app
+    if not template_mode:
+        for paper in papers:
+            evidence_cited.add(paper.evidence)
+        cited_text = " ".join(filter(None, evidence_cited)) + " " + plain([lead, section.get("schedules")])
+        index = [row for row in eng.get("evidence") or [] if isinstance(row, dict) and recorded(row.get("ref"))
+                 and re.search(rf"(?<![\w-]){re.escape(str(row['ref']))}(?![\w-])", cited_text)]
+        if index:
+            sheet.gap()
+            sheet.banner("10. EVIDENCE REFERRED TO")
+            sheet.table([Column("Ref"), Column("Title", span=3), Column("File", span=5), Column("Indexed"), Column("SHA-256 (start)", span=3)],
+                        [[row.get("ref"), row.get("title") or row.get("description") or row.get("kind"), row.get("file") or row.get("externalLocator"),
+                          short_date(row.get("indexedAt") or row.get("addedAt") or row.get("date")), str(row.get("sha256") or "")[:24]] for row in index])
+
+    for paper in papers:
+        names = [column for table in paper.tables for row in table.rows for column in row if isinstance(column, Tick)]
+        for mark in names:
+            used.update(mark.tick.split())
+        render(wb, paper, header(" / ".join(filter(None, (paper.ref, paper.other_ref))), paper.prepared or prepared, paper.performed or performed),
+               banner, main_sheet, build_exceptions, lapsed)
+    if ledger_rows:
+        _ledger_sheet(wb, ledger_rows, header(f"{code} ledger tie-out", prepared, performed), banner, main_sheet, lapsed)
+    if has_summary:
+        _misstatement_sheet(wb, eng, summary, header(f"{code} misstatements", prepared, performed), banner, main_sheet, lapsed)
+    _build_legends_sheet(wb, firm_name=eff_firm, used=used)
+
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(out)
+    return out
+
+
+def _ledger_sheet(wb, rows: list[dict], header, banner: str, main_sheet: str, warnings: list[str]) -> None:
+    sheet = PaperSheet(wb.create_sheet("Ledger tie-out"), [16, 34, 16, 16, 16, 16, 14, 14, 34], "Ledger tie-out")
+    sheet.title(banner, "Trial balance to general ledger, by account")
+    sheet.pairs(header, across=3)
+    for text in warnings:
+        sheet.note(text, warn=True)
+    sheet.gap()
+    sheet.pairs([("Purpose", "Show that each balance on the lead sheet is the balance in the general ledger."),
+                 ("Lead sheet", Link(f"See {main_sheet}", main_sheet))])
+    sheet.gap()
+    sheet.table([
+        Column("Account"), Column("Account name"), Column("Trial balance", "money", total=True), Column("Ledger opening", "money", total=True),
+        Column("Ledger movement", "money", total=True), Column("Ledger closing", "money", total=True), Column("Variance", "money", total=True),
+        Column("Status"), Column("Source and explanation"),
+    ], [[row.get("accountCode"), row.get("accountName"), row.get("tbBalance"), row.get("glOpening"), row.get("glMovement"), row.get("glClosing"),
+         Formula("={Trial balance}-{Ledger closing}"), row.get("status"),
+         "; ".join(filter(None, (plain(row.get(key)) for key in ("sourceRef", "source", "disposition", "note", "clearedEvidence", "exceptionId"))))]
+        for row in rows], total="Total")
+
+
+def _misstatement_sheet(wb, eng: dict, summary: dict, header, banner: str, main_sheet: str, warnings: list[str]) -> None:
+    sheet = PaperSheet(wb.create_sheet("Misstatements"), [16, 24, 48, 16, 18, 16, 20, 14], "Misstatements")
+    sheet.title(banner, "Summary of misstatements for the whole file")
+    sheet.pairs(header, across=3)
+    for text in warnings:
+        sheet.note(text, warn=True)
+    sheet.gap()
+    sheet.pairs([("Purpose", "Compare all misstatements found with materiality. Items on other sections are included."),
+                 ("Lead sheet", Link(f"See {main_sheet}", main_sheet))])
+    sheet.gap()
+    exceptions = {str(row.get("id")): row for row in eng.get("exceptions") or [] if isinstance(row, dict)}
+    body = []
+    for item in summary["items"]:
+        exc = exceptions.get(str(item.get("id")), {})
+        found = plain(exc.get("description") or exc.get("title") or exc.get("actual")) or plain(item.get("description"))
+        counted = "Counted with " + str(item.get("linkedExceptionId")) if item.get("deduplicated") else ""
+        body.append([item.get("id"), exc.get("section") or "Journal", found, item.get("amount"), humanize(item.get("classification")), item.get("status"),
+                     exc.get("assertion") or item.get("assertion"), counted or "-"])
+    sheet.table([Column("Ref"), Column("Section"), Column("Description"), Column("Amount", "money"), Column("Classification"), Column("Status"),
+                 Column("Assertion"), Column("Note")], body)
+    sheet.gap()
+    mat = eng.get("materiality") if isinstance(eng.get("materiality"), dict) else {}
+    sheet.pairs([
+        ("Corrected", summary.get("corrected")), ("Uncorrected, factual", summary.get("uncorrected")),
+        ("Projected", summary.get("projected")), ("Uncorrected in all", summary.get("totalUncorrected")),
+        ("Overall materiality", to_float(mat.get("om"), None)), ("Uncorrected above it", "Yes" if summary.get("aboveOverallMateriality") else "No"),
+        ("Performance materiality", to_float(mat.get("pm"), None)), ("Uncorrected above it", "Yes" if summary.get("abovePerformanceMateriality") else "No"),
+        ("Clearly trivial", to_float(mat.get("ct"), None)), ("Uncorrected above it", "Yes" if summary.get("aboveClearlyTrivial") else "No"),
+    ], across=2)
 
 
 def _write_kv_pair(
@@ -220,708 +743,7 @@ def _write_kv_pair(
     val_cell = ws.cell(row, val_start, None if blank else (value if value != "" else None))
     val_cell.font = font(False, 10)
     val_cell.alignment = Alignment(vertical="center", wrap_text=True)
-    _style_box(ws, row, val_start, val_end, fill=WHITE_FILL, border=BOX)
-
-
-def _write_section_banner(ws, row: int, title: str, max_col: int) -> None:
-    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=max_col)
-    c = ws.cell(row, 1, title)
-    c.font = Font(name=FONT_NAME, bold=True, size=10, color=NAVY_HEX)
-    c.alignment = Alignment(vertical="center")
-    _style_box(ws, row, 1, max_col, fill=SECTION_BANNER_FILL, border=BOX)
-    ws.row_dimensions[row].height = 20
-
-
-def _build_legends_sheet(wb: Workbook, firm_name: str = "") -> None:
-    ws = wb.create_sheet("Legends")
-    _apply_print_setup(ws, landscape=True)
-
-    ws.merge_cells("A1:E1")
-    legend_prefix = f"{firm_name.strip().upper()} — " if firm_name and firm_name.strip() else ""
-    title = ws.cell(1, 1, f"{legend_prefix}WORKING PAPER TICKMARK & STATUS LEGENDS")
-    title.font = Font(name=FONT_NAME, bold=True, size=11, color="FFFFFF")
-    title.alignment = Alignment(vertical="center")
-    _style_box(ws, 1, 1, 5, fill=NAVY_FILL, border=BOX)
-    ws.row_dimensions[1].height = 24
-
-    headers = ("Tickmark", "Notation", "Meaning / Audit Evidence Standard", "Colour & Font", "Example Note / Cross-Ref")
-    for idx, label in enumerate(headers, start=1):
-        c = ws.cell(3, idx, label)
-        c.font = font(True, 10)
-        c.fill = HEADER_FILL
-        c.border = BOX
-        c.alignment = Alignment(vertical="center", wrap_text=True)
-    ws.row_dimensions[3].height = 22
-
-    legend_rows = [
-        ("B^TB", "B^TB", "Agreed to current-year Trial Balance", "Bold Green Arial (#008000), superscript suffix", ""),
-        ("B^PYTB", "B^PYTB", "Agreed to prior-year Trial Balance", "Bold Green Arial (#008000), superscript suffix", ""),
-        ("B^AFS", "B^AFS", "Agreed to Annual Financial Statements", "Bold Green Arial (#008000), superscript suffix", ""),
-        ("V^CINV", "V^CINV", "Vouched to supplier / client invoice", "Bold Green Arial (#008000), superscript suffix", "Note 1"),
-        ("O^REC", "O^...", "Observed / obtained third-party record or confirmation (e.g. O^REC, O^BANK)", "Bold Green Arial (#008000), superscript suffix", ""),
-        ("^", "^", "Cast / footed vertically (column total verified)", "Bold Green Arial (#008000), non-superscripted", ""),
-        ("^CC", "^CC", "Cross-cast horizontally (row totals reconciled)", "Bold Green Arial (#008000), non-superscripted", ""),
-        ("®", "®", "Recalculated / recomputed independently", "Bold Green Arial (#008000), non-superscripted", ""),
-        ("m", "m", "Immaterial (below clearly trivial threshold; no further work)", "Lucida Handwriting Blue (#0070C0)", ""),
-    ]
-
-    r = 4
-    for tick_val, notation, meaning, style_desc, xref in legend_rows:
-        t_cell = ws.cell(r, 1)
-        write_tick(t_cell, tick_val, cross_ref=xref)
-        t_cell.border = BOX
-
-        for col_idx, val in ((2, notation), (3, meaning), (4, style_desc), (5, xref or "-")):
-            c = ws.cell(r, col_idx, val)
-            c.font = font(False, 10)
-            c.border = BOX
-            c.alignment = Alignment(vertical="center", wrap_text=True)
-        if xref:
-            ws.cell(r, 5).font = Font(name=FONT_NAME, bold=True, size=10, color=RED_HEX)
-        ws.row_dimensions[r].height = 20
-        r += 1
-
-    r += 1
-    ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=5)
-    ws.cell(r, 1, "STATUS & ADJUSTMENT CLASSIFICATION KEY").font = Font(name=FONT_NAME, bold=True, size=10, color=NAVY_HEX)
-    _style_box(ws, r, 1, 5, fill=SECTION_BANNER_FILL, border=BOX)
-    r += 1
-
-    for idx, label in enumerate(("Code / Status", "Category", "Definition", "Reporting / Treatment", "Notes"), start=1):
-        c = ws.cell(r, idx, label)
-        c.font = font(True, 10)
-        c.fill = HEADER_FILL
-        c.border = BOX
-        c.alignment = Alignment(vertical="center")
-    r += 1
-
-    status_rows = [
-        ("Not started", "Work Status", "Procedure or sample item not yet started", "Open workpaper item", "-"),
-        ("In progress", "Work Status", "Work underway; awaiting completion or evidence", "Open workpaper item", "-"),
-        ("Tested", "Work Status", "Audit testing performed and documented", "Ready for first review", "-"),
-        ("Verified", "Work Status", "Verified to supporting evidence with no exceptions", "Complete", "-"),
-        ("Exception", "Work Status", "Discrepancy identified; logged to Exceptions register", "Requires resolution", "-"),
-        ("N/A", "Work Status", "Not applicable to this engagement or section", "Document rationale", "-"),
-        ("OVR", "Adjustment Type", "Over / Immaterial difference (< clearly trivial)", "Non-adjusting; summary only", "Below CT"),
-        ("RCL", "Adjustment Type", "Reclassification within the same statement only", "Never P&L to BS", "Same-statement"),
-        ("AUD", "Adjustment Type", "Audit adjustment (material or cross-statement)", "Post to AFS / Misstatement summary", "Material / Cross-statement"),
-    ]
-    for row_vals in status_rows:
-        for idx, val in enumerate(row_vals, start=1):
-            c = ws.cell(r, idx, val)
-            c.font = font(idx == 1, 10)
-            c.border = BOX
-            c.alignment = Alignment(vertical="center", wrap_text=True)
-        ws.row_dimensions[r].height = 19
-        r += 1
-
-    for col_letter, width in (("A", 16), ("B", 18), ("C", 46), ("D", 38), ("E", 22)):
-        ws.column_dimensions[col_letter].width = width
-
-
-def _resolve_testing_rows(eng: dict, section_code: str, section: dict, *, template_mode: bool) -> list[dict]:
-    if template_mode:
-        return []
-    code = str(section_code or "").strip()
-    captures = (section.get("leadSheet") or {}).get("testingRows")
-    captures = captures if isinstance(captures, dict) else {}
-    rows: list[dict] = []
-    for sample in eng.get("samples") or []:
-        if not isinstance(sample, dict):
-            continue
-        if str(sample.get("section") or "").strip() == code:
-            sample_key = str(sample.get("sampleId") or sample.get("reference") or "")
-            capture = captures.get(sample_key)
-            captured = isinstance(capture, dict)
-            capture = capture if captured else {}
-            document = capture.get("doc") if captured else sample.get("doc")
-            doc = document if isinstance(document, dict) else {}
-            work = sample.get("work") if isinstance(sample.get("work"), dict) else {}
-            excs = sample.get("exceptions") or []
-            evidence_ref = capture.get("evidenceRef", doc.get("evidenceRef", sample.get("evidenceRef")))
-            refs = (doc.get("docNumber"), evidence_ref or doc.get("ref") or doc.get("docRef"))
-            ledger_amount = _to_float(sample.get("amount"), None)
-            if captured:
-                incl_val = _to_float(doc.get("incl"), None)
-                excl_val = _to_float(doc.get("excl"), None)
-                raw_val = _to_float(doc.get("amount"), None)
-                if excl_val is not None and ledger_amount is not None and abs(excl_val - ledger_amount) <= 0.005:
-                    doc_amount = excl_val
-                elif incl_val is not None:
-                    doc_amount = incl_val
-                elif excl_val is not None:
-                    doc_amount = excl_val
-                else:
-                    doc_amount = raw_val
-            else:
-                doc_amount = _to_float(doc.get("amount"), None)
-            doc_tick = capture.get("docTick", "") if captured else work.get("tick", "")
-            result = capture.get("result", sample.get("result"))
-            notes = capture.get("notes", "") if captured else work.get("notes", "")
-            exception_ref = capture.get("exceptionRef", "") if captured else (
-                ", ".join(str(x) for x in excs) if isinstance(excs, list) else str(excs)
-            )
-            rows.append({
-                "id": sample.get("sampleId") or "",
-                "accountRef": sample.get("reference") or sample.get("sourceRow") or "",
-                "date": sample.get("date") or "",
-                "description": sample.get("description") or "",
-                "ledgerAmount": ledger_amount,
-                "ledgerTick": work.get("ledgerTick") or "",
-                "docRef": " / ".join(dict.fromkeys(str(ref) for ref in refs if ref)),
-                "docDate": doc.get("date") or "",
-                "docAmount": doc_amount,
-                "docTick": doc_tick if doc_amount is not None and doc.get("date") else "",
-                "workDone": " — ".join(str(part) for part in (result or sample.get("stage"), notes) if part),
-                "exceptionRef": exception_ref,
-            })
-    for extra in section.get("testingRows") or []:
-        if isinstance(extra, dict):
-            rows.append({
-                "id": extra.get("id") or "",
-                "accountRef": extra.get("accountRef") or "",
-                "date": extra.get("date") or "",
-                "description": extra.get("description") or "",
-                "ledgerAmount": _to_float(extra.get("ledgerAmount"), None),
-                "ledgerTick": extra.get("ledgerTick") or "",
-                "docRef": extra.get("docRef") or "",
-                "docDate": extra.get("docDate") or "",
-                "docAmount": _to_float(extra.get("docAmount"), None),
-                "docTick": extra.get("docTick") or "",
-                "workDone": extra.get("workDone") or "",
-                "exceptionRef": extra.get("exceptionRef") or "",
-            })
-    return rows
-
-
-def export_working_paper_xlsx(
-    eng: dict,
-    section_code: str,
-    out_path: str | Path,
-    *,
-    template_mode: bool = False,
-    firm_name: str = "",
-) -> Path:
-    """Export an editable, formula-driven audit working-paper workbook."""
-    eng = eng or {}
-    code = str(section_code or "").strip() or "WP"
-    section = _find_section(eng, code)
-    lead_sheet = section.get("leadSheet") if isinstance(section.get("leadSheet"), dict) else {}
-
-    section_name = str(
-        lead_sheet.get("name")
-        or section.get("name")
-        or f"Section {code}"
-    ).strip()
-    wp_title = f"Working Paper — {section_name}"
-    item_tested = str(
-        section.get("itemTested")
-        or lead_sheet.get("name")
-        or section_name
-    ).strip()
-
-    wb = Workbook()
-    ws = wb.active
-    sheet_code = re.sub(r"[\[\]\*\?:/\\]", "-", code)[:24]
-    ws.title = f"WP {sheet_code}".strip()[:31]
-    _apply_print_setup(ws, landscape=True)
-
-    max_col = 13  # A..M
-
-    # --- Top Header Block ---
-    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=8)
-    ws.merge_cells(start_row=1, start_column=9, end_row=1, end_column=max_col)
-    eff_firm = str(firm_name or eng.get("firmName") or "").strip()
-    banner = f"{eff_firm.upper()} — AUDIT WORKING PAPER" if eff_firm else "AUDIT WORKING PAPER"
-    hdr_left = ws.cell(1, 1, banner)
-    hdr_left.font = Font(name=FONT_NAME, bold=True, size=11, color="FFFFFF")
-    hdr_left.alignment = Alignment(vertical="center")
-    hdr_right = ws.cell(1, 9, f"{wp_title} | Ref: {code}")
-    hdr_right.font = Font(name=FONT_NAME, bold=True, size=10, color="FFFFFF")
-    hdr_right.alignment = Alignment(horizontal="right", vertical="center")
-    _style_box(ws, 1, 1, max_col, fill=NAVY_FILL, border=BOX)
-    ws.row_dimensions[1].height = 24
-
-    client_name = "" if template_mode else str(eng.get("clientName") or "").strip()
-    year_end = "" if template_mode else str(lead_sheet.get("yearEnd") or eng.get("yearEnd") or "").strip()
-    framework = str(eng.get("framework") or "IFRS for SMEs").strip()
-    prepared_by = "" if template_mode else str(section.get("preparedBy") or eng.get("preparedBy") or "").strip()
-    performed_by = "" if template_mode else str(section.get("performedBy") or prepared_by).strip()
-
-    # Review cells MUST ALWAYS remain blank.
-    _write_kv_pair(ws, 2, 1, 2, 4, "Client Name", client_name, blank=template_mode)
-    _write_kv_pair(ws, 2, 5, 6, 7, "Year End", year_end, blank=template_mode)
-    _write_kv_pair(ws, 2, 8, 9, 10, "Prepared by", prepared_by, blank=template_mode)
-    _write_kv_pair(ws, 2, 11, 12, 13, "First review", None, blank=True)
-    ws.row_dimensions[2].height = 20
-
-    _write_kv_pair(ws, 3, 1, 2, 4, "Section Ref & Name", f"{code} — {section_name}")
-    _write_kv_pair(ws, 3, 5, 6, 7, "Framework", framework)
-    _write_kv_pair(ws, 3, 8, 9, 10, "Performed by", performed_by, blank=template_mode)
-    _write_kv_pair(ws, 3, 11, 12, 13, "Final review", None, blank=True)
-    ws.row_dimensions[3].height = 20
-
-    _write_kv_pair(ws, 4, 1, 2, 7, "Item Tested", item_tested)
-    _write_kv_pair(ws, 4, 8, 9, 13, "WP Reference", code)
-    ws.row_dimensions[4].height = 20
-
-    _write_kv_pair(ws, 5, 1, 2, 13, "Materiality", _materiality_note(eng, template_mode=template_mode))
-    ws.row_dimensions[5].height = 20
-
-    # --- Objective, Audit Risk, Assertions ---
-    r = 7
-    _write_section_banner(ws, r, "1. AUDIT OBJECTIVE, RISK & ASSERTIONS", max_col)
-    r += 1
-
-    default_obj = f"Obtain sufficient appropriate audit evidence over {section_name} ({code}) under {framework}."
-    objective = default_obj if template_mode else str(section.get("objective") or default_obj).strip()
-
-    risks_list = []
-    if not template_mode:
-        for rk in (eng.get("planning") or {}).get("risks") or []:
-            if isinstance(rk, dict) and str(rk.get("section") or "").strip() == code:
-                desc = str(rk.get("description") or "").strip()
-                resp = str(rk.get("response") or "").strip()
-                if desc:
-                    risks_list.append(f"{desc} (Response: {resp})" if resp else desc)
-    audit_risk = "" if template_mode else ("; ".join(risks_list) if risks_list else str(section.get("auditRisk") or "No specific section risk noted."))
-
-    assertions = ", ".join(str(a).strip() for a in (section.get("assertions") or []) if str(a).strip())
-    if not assertions:
-        assertions = "Occurrence / Existence, Completeness, Accuracy / Valuation, Cut-off, Classification"
-
-    _write_kv_pair(ws, r, 1, 2, 13, "Objective", objective)
-    ws.row_dimensions[r].height = 22
-    r += 1
-    _write_kv_pair(ws, r, 1, 2, 13, "Audit Risk", audit_risk, blank=template_mode)
-    ws.row_dimensions[r].height = 24
-    r += 1
-    _write_kv_pair(ws, r, 1, 2, 13, "Assertions", assertions)
-    ws.row_dimensions[r].height = 20
-
-    # --- Lead Sheet Summary ---
-    r += 2
-    _write_section_banner(ws, r, "2. LEAD SHEET / TRIAL BALANCE TIE-OUT", max_col)
-    r += 1
-
-    ls_headers = (
-        "Account Code", "Account Name", "CY Balance", "Tick",
-        "PY Balance", "Tick", "Movement (CY-PY)", "Movement %", "Recon / Source",
-    )
-    for col_idx, label in enumerate(ls_headers, start=1):
-        c = ws.cell(r, col_idx, label)
-        c.font = font(True, 9)
-        c.fill = HEADER_FILL
-        c.border = BOX
-        c.alignment = Alignment(horizontal="right" if col_idx in (3, 5, 7, 8) else "left", vertical="center", wrap_text=True)
-    ws.row_dimensions[r].height = 22
-    r += 1
-
-    ls_accounts = [] if template_mode else list(lead_sheet.get("accounts") or [])
-    if not ls_accounts and not template_mode:
-        for recon in eng.get("tbRecons") or []:
-            if isinstance(recon, dict) and str(recon.get("section") or "").strip() == code:
-                ls_accounts.append({
-                    "code": recon.get("accountCode") or "",
-                    "name": recon.get("accountName") or "",
-                    "cy": recon.get("tbBalance"),
-                    "py": recon.get("pyBalance"),
-                    "status": recon.get("status") or recon.get("sourceRef") or "",
-                })
-    if not ls_accounts:
-        ls_accounts = [{"code": "", "name": "", "cy": None, "py": None, "status": ""} for _ in range(2)]
-
-    ls_start = r
-    for acct in ls_accounts:
-        ws.cell(r, 1, acct.get("code") or None).font = font(False, 10)
-        ws.cell(r, 2, acct.get("name") or None).font = font(False, 10)
-
-        cy_val = _to_float(acct.get("cy"), None)
-        cy_cell = ws.cell(r, 3, cy_val)
-        cy_cell.font = font(False, 10)
-        cy_cell.number_format = NUM
-        cy_cell.alignment = Alignment(horizontal="right", vertical="center")
-        if cy_val is not None:
-            write_tick(ws.cell(r, 4), "B^TB")
-
-        py_val = _to_float(acct.get("py"), None)
-        py_cell = ws.cell(r, 5, py_val)
-        py_cell.font = font(False, 10)
-        py_cell.number_format = NUM
-        py_cell.alignment = Alignment(horizontal="right", vertical="center")
-        if py_val is not None:
-            write_tick(ws.cell(r, 6), "B^PYTB")
-
-        mov_cell = ws.cell(r, 7, f"=IFERROR(C{r}-E{r},0)")
-        mov_cell.font = font(False, 10)
-        mov_cell.number_format = NUM
-        mov_cell.alignment = Alignment(horizontal="right", vertical="center")
-
-        pct_cell = ws.cell(r, 8, f"=IFERROR((C{r}-E{r})/E{r},0)")
-        pct_cell.font = font(False, 10)
-        pct_cell.number_format = "0.0%"
-        pct_cell.alignment = Alignment(horizontal="right", vertical="center")
-
-        source_note = str(acct.get("status") or "").strip()
-        if acct.get("adjustmentRefs"):
-            carried = (f"TB {_format_money_text(acct.get('unadjusted'))}, adjusted {_format_money_text(acct.get('adjustments'))}"
-                       f" by {', '.join(map(str, acct['adjustmentRefs']))}")
-            source_note = f"{source_note}; {carried}" if source_note else carried
-        ws.cell(r, 9, source_note or None).font = font(False, 10)
-        _style_box(ws, r, 1, 9, border=BOX)
-        ws.row_dimensions[r].height = 19
-        r += 1
-    ls_end = r - 1
-
-    ls_total_row = r
-    ws.cell(r, 1, "Total Lead Sheet").font = font(True, 10)
-    c_tot = ws.cell(r, 3, f"=SUM(C{ls_start}:C{ls_end})")
-    c_tot.number_format = NUM
-    c_tot.alignment = Alignment(horizontal="right", vertical="center")
-    write_tick(ws.cell(r, 4), "^")
-
-    e_tot = ws.cell(r, 5, f"=SUM(E{ls_start}:E{ls_end})")
-    e_tot.number_format = NUM
-    e_tot.alignment = Alignment(horizontal="right", vertical="center")
-    write_tick(ws.cell(r, 6), "^")
-
-    g_tot = ws.cell(r, 7, f"=SUM(G{ls_start}:G{ls_end})")
-    g_tot.number_format = NUM
-    g_tot.alignment = Alignment(horizontal="right", vertical="center")
-
-    h_tot = ws.cell(r, 8, f"=IFERROR((C{ls_total_row}-E{ls_total_row})/E{ls_total_row},0)")
-    h_tot.number_format = "0.0%"
-    h_tot.alignment = Alignment(horizontal="right", vertical="center")
-
-    _style_box(ws, r, 1, 9, fill=TOTAL_FILL, border=TOTAL_BORDER)
-    for idx in (1, 3, 5, 7, 8):
-        ws.cell(r, idx).font = font(True, 10)
-    ws.row_dimensions[r].height = 20
-
-    # --- Sample Size Grid ---
-    r += 2
-    _write_section_banner(ws, r, "3. SAMPLE SIZE & SELECTION GRID", max_col)
-    r += 1
-
-    sample_headers = (
-        "Population (N)", "Sample Size (n)", "Key Items", "Exclusions",
-        "Residual Pop.", "Residual Method", "Start / Seed", "Interval",
-    )
-    for col_idx, label in enumerate(sample_headers, start=1):
-        c = ws.cell(r, col_idx, label)
-        c.font = font(True, 9)
-        c.fill = HEADER_FILL
-        c.border = BOX
-        c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-    ws.row_dimensions[r].height = 22
-    r += 1
-
-    testing_rows = _resolve_testing_rows(eng, code, section, template_mode=template_mode)
-    sampling_meta = section.get("sampling") if isinstance(section.get("sampling"), dict) else {}
-    if template_mode:
-        pop_n = None
-        samp_n = None
-        key_items = None
-        exclusions = None
-        residual_method = "Systematic / Count-based"
-        start_seed = None
-    else:
-        pop_n = _to_float(sampling_meta.get("populationCount"), float(len(testing_rows)) if testing_rows else 0.0)
-        samp_n = _to_float(sampling_meta.get("sampleSize"), float(len(testing_rows)) if testing_rows else 0.0)
-        key_items = _to_float(sampling_meta.get("keyItems"), 0.0)
-        exclusions = _to_float(sampling_meta.get("exclusions"), 0.0)
-        residual_method = str(sampling_meta.get("residualMethod") or "Systematic (sorted by amount)").strip()
-        start_seed = str(sampling_meta.get("startSeed") or "1").strip()
-
-    ws.cell(r, 1, pop_n).number_format = "#,##0"
-    ws.cell(r, 2, samp_n).number_format = "#,##0"
-    ws.cell(r, 3, key_items).number_format = "#,##0"
-    ws.cell(r, 4, exclusions).number_format = "#,##0"
-    ws.cell(r, 5, f"=IFERROR(A{r}-C{r}-D{r},0)").number_format = "#,##0"
-    ws.cell(r, 6, residual_method)
-    ws.cell(r, 7, start_seed)
-    ws.cell(r, 8, f"=IFERROR(ROUNDUP(E{r}/B{r},0),0)").number_format = "#,##0"
-    _style_box(ws, r, 1, 8, border=BOX, font_obj=font(False, 10))
-    for col_idx in (1, 2, 3, 4, 5, 7, 8):
-        ws.cell(r, col_idx).alignment = Alignment(horizontal="right", vertical="center")
-    ws.row_dimensions[r].height = 20
-
-    # --- Audit Procedures Table ---
-    r += 2
-    _write_section_banner(ws, r, "4. AUDIT PROCEDURES", max_col)
-    r += 1
-
-    proc_headers = ("Proc Ref", "Assertion", "Audit Procedure", "Status", "Evidence Ref", "WP Tick")
-    for col_idx, label in enumerate(proc_headers, start=1):
-        c = ws.cell(r, col_idx, label)
-        c.font = font(True, 9)
-        c.fill = HEADER_FILL
-        c.border = BOX
-        c.alignment = Alignment(vertical="center", wrap_text=True)
-    ws.row_dimensions[r].height = 21
-    r += 1
-
-    procs = [] if template_mode else [p for p in (section.get("procedures") or []) if isinstance(p, dict)]
-    if not procs:
-        procs = [{"ref": "", "assertionId": "", "description": "", "status": "", "evidenceRef": ""} for _ in range(3)]
-
-    proc_start = r
-    for proc in procs:
-        ws.cell(r, 1, proc.get("ref") or None).font = font(False, 10)
-        ws.cell(r, 2, proc.get("assertionId") or proc.get("assertion") or None).font = font(False, 10)
-        ws.cell(r, 3, proc.get("description") or proc.get("title") or proc.get("text") or None).font = font(False, 10)
-        status_val = str(proc.get("status") or "").strip()
-        ws.cell(r, 4, status_val or None).font = font(False, 10)
-        ev_ref = str(proc.get("evidenceRef") or "").strip()
-        ws.cell(r, 5, ev_ref or None).font = font(False, 10)
-        if status_val.casefold() in {"tested", "verified"} or ev_ref:
-            write_tick(ws.cell(r, 6), proc.get("tick") or "V^CINV", cross_ref=ev_ref)
-        _style_box(ws, r, 1, 6, border=BOX)
-        ws.row_dimensions[r].height = 20
-        r += 1
-    proc_end = r - 1
-
-    ws.cell(r, 1, "Procedures Count").font = font(True, 10)
-    ws.cell(r, 2, f"=COUNTA(A{proc_start}:A{proc_end})").font = font(True, 10)
-    ws.cell(r, 3, "Tested / Verified").font = font(True, 10)
-    ws.cell(r, 4, f'=COUNTIF(D{proc_start}:D{proc_end},"Tested")+COUNTIF(D{proc_start}:D{proc_end},"Verified")').font = font(True, 10)
-    pct_proc = ws.cell(r, 5, f"=IFERROR(D{r}/B{r},0)")
-    pct_proc.font = font(True, 10)
-    pct_proc.number_format = "0.0%"
-    _style_box(ws, r, 1, 6, fill=TOTAL_FILL, border=TOTAL_BORDER)
-    ws.row_dimensions[r].height = 20
-
-    # --- Substantive Testing Table ---
-    r += 2
-    _write_section_banner(ws, r, "5. SUBSTANTIVE TESTING SCHEDULE", max_col)
-    r += 1
-
-    # Group band separating Ledger / Source, Supporting Document, Work Done
-    ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=6)
-    ws.merge_cells(start_row=r, start_column=7, end_row=r, end_column=11)
-    ws.merge_cells(start_row=r, start_column=12, end_row=r, end_column=13)
-    for start_c, end_c, title_txt in (
-        (1, 6, "LEDGER / SOURCE"),
-        (7, 11, "SUPPORTING DOCUMENT"),
-        (12, 13, "WORK DONE"),
-    ):
-        cell = ws.cell(r, start_c, title_txt)
-        cell.font = Font(name=FONT_NAME, bold=True, size=9, color="FFFFFF")
-        cell.alignment = Alignment(horizontal="center", vertical="center")
-        _style_box(ws, r, start_c, end_c, fill=NAVY_FILL, border=BOX)
-    ws.row_dimensions[r].height = 19
-    r += 1
-
-    test_headers = (
-        "Item / Sample ID",
-        "Account / Ref",
-        "Date",
-        "Description / Party",
-        "Ledger Amount (CY)",
-        "Tick",
-        "Supporting Doc / Ref",
-        "Doc Date",
-        "Doc Amount",
-        "Variance",
-        "Tick",
-        "Work Done / Notes",
-        "Exception Ref",
-    )
-    for col_idx, label in enumerate(test_headers, start=1):
-        c = ws.cell(r, col_idx, label)
-        c.font = font(True, 9)
-        c.fill = HEADER_FILL
-        c.border = BOX
-        c.alignment = Alignment(
-            horizontal="right" if col_idx in (5, 9, 10) else ("center" if col_idx in (6, 11) else "left"),
-            vertical="center",
-            wrap_text=True,
-        )
-    ws.row_dimensions[r].height = 24
-    r += 1
-
-    if not testing_rows:
-        testing_rows = [
-            {
-                "id": "", "accountRef": "", "date": "", "description": "",
-                "ledgerAmount": None, "ledgerTick": "", "docRef": "", "docDate": "",
-                "docAmount": None, "docTick": "", "workDone": "", "exceptionRef": "",
-            }
-            for _ in range(5)
-        ]
-
-    test_start = r
-    for item in testing_rows:
-        ws.cell(r, 1, item.get("id") or None).font = font(False, 10)
-        ws.cell(r, 2, item.get("accountRef") or None).font = font(False, 10)
-        ws.cell(r, 3, item.get("date") or None).font = font(False, 10)
-        ws.cell(r, 4, item.get("description") or None).font = font(False, 10)
-
-        led_amt = _to_float(item.get("ledgerAmount"), None)
-        led_cell = ws.cell(r, 5, led_amt)
-        led_cell.font = font(False, 10)
-        led_cell.number_format = NUM
-        led_cell.alignment = Alignment(horizontal="right", vertical="center")
-
-        if item.get("ledgerTick"):
-            write_tick(ws.cell(r, 6), str(item["ledgerTick"]))
-
-        ws.cell(r, 7, item.get("docRef") or None).font = font(False, 10)
-        ws.cell(r, 8, item.get("docDate") or None).font = font(False, 10)
-
-        doc_amt = _to_float(item.get("docAmount"), None)
-        doc_cell = ws.cell(r, 9, doc_amt)
-        doc_cell.font = font(False, 10)
-        doc_cell.number_format = NUM
-        doc_cell.alignment = Alignment(horizontal="right", vertical="center")
-
-        var_cell = ws.cell(r, 10, f'=IF(COUNT(E{r},I{r})=2,ROUND(E{r}-I{r},2),"")')
-        var_cell.font = font(False, 10)
-        var_cell.number_format = NUM
-        var_cell.alignment = Alignment(horizontal="right", vertical="center")
-
-        exc_ref = str(item.get("exceptionRef") or "").strip()
-        if item.get("docTick") or exc_ref:
-            write_tick(ws.cell(r, 11), str(item.get("docTick") or ""), cross_ref=exc_ref)
-
-        ws.cell(r, 12, item.get("workDone") or None).font = font(False, 10)
-        ws.cell(r, 13, exc_ref or None).font = Font(name=FONT_NAME, bold=bool(exc_ref), size=10, color=RED_HEX if exc_ref else "000000")
-
-        _style_box(ws, r, 1, max_col, border=BOX)
-        ws.row_dimensions[r].height = 20
-        r += 1
-    test_end = r - 1
-
-    # Formula Totals Row
-    tested_tot_row = r
-    ws.cell(r, 1, "Total Tested").font = font(True, 10)
-    tot_led = ws.cell(r, 5, f"=SUM(E{test_start}:E{test_end})")
-    tot_led.number_format = NUM
-    tot_led.alignment = Alignment(horizontal="right", vertical="center")
-    write_tick(ws.cell(r, 6), "^")
-
-    tot_doc = ws.cell(r, 9, f"=SUM(I{test_start}:I{test_end})")
-    tot_doc.number_format = NUM
-    tot_doc.alignment = Alignment(horizontal="right", vertical="center")
-
-    comparisons = f"J{test_start}:J{test_end}"
-    tot_var = ws.cell(r, 10, f'=IF(COUNT({comparisons})=0,"",SUM({comparisons}))')
-    tot_var.number_format = NUM
-    tot_var.alignment = Alignment(horizontal="right", vertical="center")
-    write_tick(ws.cell(r, 11), "^CC")
-
-    ws.cell(r, 12, "Tested coverage vs Lead Sheet:")
-    cov_cell = ws.cell(r, 13, f"=IFERROR(E{tested_tot_row}/C{ls_total_row},0)")
-    cov_cell.number_format = "0.0%"
-    cov_cell.alignment = Alignment(horizontal="right", vertical="center")
-
-    _style_box(ws, r, 1, max_col, fill=TOTAL_FILL, border=TOTAL_BORDER)
-    for col_idx in (1, 5, 9, 10, 12, 13):
-        ws.cell(r, col_idx).font = font(True, 10)
-    ws.row_dimensions[r].height = 21
-    r += 1
-
-    # Tie-out to Lead Sheet row
-    ws.cell(r, 1, "Balance per Lead Sheet").font = font(True, 10)
-    ls_link = ws.cell(r, 5, f"=C{ls_total_row}")
-    ls_link.font = font(True, 10)
-    ls_link.number_format = NUM
-    ls_link.alignment = Alignment(horizontal="right", vertical="center")
-    write_tick(ws.cell(r, 6), "B^TB")
-    ws.cell(r, 8, "Untested / Residual:").font = font(False, 10)
-    rem_cell = ws.cell(r, 9, f"=IFERROR(E{r}-E{tested_tot_row},0)")
-    rem_cell.font = font(False, 10)
-    rem_cell.number_format = NUM
-    rem_cell.alignment = Alignment(horizontal="right", vertical="center")
-    _style_box(ws, r, 1, max_col, fill=WHITE_FILL, border=BOX)
-    ws.row_dimensions[r].height = 20
-
-    # --- Exceptions Table ---
-    r += 2
-    _write_section_banner(ws, r, "6. EXCEPTIONS & MISSTATEMENTS", max_col)
-    r += 1
-
-    exc_headers = (
-        "Exception ID", "Section", "Source / Sample Ref", "Description",
-        "Amount", "Classification", "Status", "Cleared Evidence / Disposition",
-    )
-    for col_idx, label in enumerate(exc_headers, start=1):
-        c = ws.cell(r, col_idx, label)
-        c.font = font(True, 9)
-        c.fill = HEADER_FILL
-        c.border = BOX
-        c.alignment = Alignment(horizontal="right" if col_idx == 5 else "left", vertical="center", wrap_text=True)
-    ws.row_dimensions[r].height = 21
-    r += 1
-
-    section_excs = []
-    if not template_mode:
-        for exc in eng.get("exceptions") or []:
-            if isinstance(exc, dict) and str(exc.get("section") or "").strip() == code:
-                section_excs.append(exc)
-    if not section_excs:
-        section_excs = [{} for _ in range(2)]
-
-    exc_start = r
-    for exc in section_excs:
-        ws.cell(r, 1, exc.get("id") or None).font = font(False, 10)
-        ws.cell(r, 2, exc.get("section") or (None if not exc else code)).font = font(False, 10)
-        ws.cell(r, 3, exc.get("sourceRef") or exc.get("sampleId") or None).font = font(False, 10)
-        ws.cell(r, 4, exc.get("description") or exc.get("title") or None).font = font(False, 10)
-        amt_cell = ws.cell(r, 5, _to_float(exc.get("amount"), None))
-        amt_cell.font = font(False, 10)
-        amt_cell.number_format = NUM
-        amt_cell.alignment = Alignment(horizontal="right", vertical="center")
-        ws.cell(r, 6, exc.get("classification") or exc.get("type") or None).font = font(False, 10)
-        ws.cell(r, 7, exc.get("status") or None).font = font(False, 10)
-        ws.cell(r, 8, exc.get("clearedEvidence") or exc.get("disposition") or None).font = font(False, 10)
-        _style_box(ws, r, 1, 8, border=BOX)
-        ws.row_dimensions[r].height = 20
-        r += 1
-    exc_end = r - 1
-
-    ws.cell(r, 1, "Total Exceptions").font = font(True, 10)
-    exc_tot = ws.cell(r, 5, f"=SUM(E{exc_start}:E{exc_end})")
-    exc_tot.font = font(True, 10)
-    exc_tot.number_format = NUM
-    exc_tot.alignment = Alignment(horizontal="right", vertical="center")
-    write_tick(ws.cell(r, 6), "^")
-    _style_box(ws, r, 1, 8, fill=TOTAL_FILL, border=TOTAL_BORDER)
-    ws.row_dimensions[r].height = 20
-
-    # --- Conclusion Box ---
-    r += 2
-    _write_section_banner(ws, r, "7. CONCLUSION & OPEN ITEMS", max_col)
-    r += 1
-
-    conclusion = "" if template_mode else str(lead_sheet.get("conclusion") or section.get("conclusion") or "").strip()
-    open_items = ""
-    if not template_mode:
-        raw_open = lead_sheet.get("openItems") or section.get("openItems") or []
-        if isinstance(raw_open, list):
-            open_items = "; ".join(str(x).strip() for x in raw_open if str(x or "").strip())
-        else:
-            open_items = str(raw_open or "").strip()
-
-    _write_kv_pair(ws, r, 1, 2, max_col, "Audit Conclusion", conclusion, blank=template_mode)
-    ws.row_dimensions[r].height = 30
-    r += 1
-    _write_kv_pair(ws, r, 1, 2, max_col, "Open Items / Notes", open_items, blank=template_mode)
-    ws.row_dimensions[r].height = 24
-
-    widths = {
-        "A": 18, "B": 16, "C": 13, "D": 28, "E": 17, "F": 12,
-        "G": 22, "H": 13, "I": 17, "J": 15, "K": 12, "L": 28, "M": 15,
-    }
-    for col_letter, width in widths.items():
-        ws.column_dimensions[col_letter].width = width
-
-    _build_legends_sheet(wb, firm_name=eff_firm)
-
-    out = Path(out_path)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    wb.save(out)
-    return out
+    style_box(ws, row, val_start, val_end, fill=WHITE_FILL, border=BOX)
 
 
 def _sanitize_client_text(text: Any) -> str:
@@ -961,14 +783,14 @@ def export_client_request_xlsx(eng: dict, out_path: str | Path) -> Path:
     wb = Workbook()
     ws = wb.active
     ws.title = "Client Request List"
-    _apply_print_setup(ws, landscape=True)
+    apply_print_setup(ws, landscape=True)
 
     max_col = 8  # A..H
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=max_col)
     hdr = ws.cell(1, 1, "CLIENT EVIDENCE & CONFIRMATION REQUEST LIST")
     hdr.font = Font(name=FONT_NAME, bold=True, size=11, color="FFFFFF")
     hdr.alignment = Alignment(vertical="center")
-    _style_box(ws, 1, 1, max_col, fill=NAVY_FILL, border=BOX)
+    style_box(ws, 1, 1, max_col, fill=NAVY_FILL, border=BOX)
     ws.row_dimensions[1].height = 24
 
     client_name = str(eng.get("clientName") or "").strip()
@@ -1053,7 +875,7 @@ def export_client_request_xlsx(eng: dict, out_path: str | Path) -> Path:
         doc_type = _sanitize_client_text(sample.get("docType") or "Supporting Document")
         ref = _sanitize_client_text(sample.get("reference") or "")
         desc = _sanitize_client_text(sample.get("description") or "")
-        amt = _to_float(sample.get("amount"), None)
+        amt = to_float(sample.get("amount"), None)
         amt_txt = f" | Amount: {amt:,.2f}" if amt is not None else ""
         item_desc = f"{doc_type}: {ref} — {desc}".strip(" :—") + amt_txt
 
@@ -1088,7 +910,7 @@ def export_client_request_xlsx(eng: dict, out_path: str | Path) -> Path:
     cnt = ws.cell(r, 3, f"=COUNTA(A{data_start}:A{data_end})")
     cnt.font = font(True, 10)
     cnt.alignment = Alignment(horizontal="left", vertical="center")
-    _style_box(ws, r, 1, max_col, fill=TOTAL_FILL, border=TOTAL_BORDER)
+    style_box(ws, r, 1, max_col, fill=TOTAL_FILL, border=TOTAL_BORDER)
     ws.row_dimensions[r].height = 20
 
     widths = {
