@@ -3041,6 +3041,12 @@ let groupActorName = '';
     }));
   }
 
+  // "FY2026" for the file's own year, and the year before it for the comparatives.
+  function yearLabel(eng, step = 0) {
+    const year = Number(/\d{4}/.exec(`${eng?.fy || ""} ${eng?.yearEnd || ""}`)?.[0]);
+    return year ? `FY${year + step}` : step ? "Prior year" : "Current year";
+  }
+
   function wpNormalizeAccountKey(value) {
     const raw = String(value == null ? "" : value).trim();
     if (!raw) return "";
@@ -3888,21 +3894,21 @@ let groupActorName = '';
   function renderWizardTab(container) {
     const eng = getActiveEngagement();
     const steps = [
-      { n: 1, title: "1. Audit Section", sub: wizard.sectionCode ? `Sec ${wizard.sectionCode}` : "Choose section" },
-      { n: 2, title: "2. Assertions", sub: wizard.assertions.length ? `${wizard.assertions.length} selected` : "Pick assertions" },
-      { n: 3, title: "3. Sheet Layout", sub: wizard.sheetLayout === "separate_per_assertion" ? "Separate sheets" : wizard.sheetLayout === "combined" ? "Combined sheet" : "Roll forward PY" },
-      { n: 4, title: "4. Procedures", sub: wizard.procedures.length ? `${wizard.procedures.filter((p) => p.active).length} active` : "Review checklist" },
-      { n: 5, title: "5. Sampling & Run", sub: "Sample & execute" },
+      { n: 1, title: "Section", sub: wizard.sectionCode ? `${wizard.sectionCode}` : "Choose one" },
+      { n: 2, title: "Assertions", sub: wizard.assertions.length ? `${wizard.assertions.length} selected` : "What to test" },
+      { n: 3, title: "Excel layout", sub: wizard.sheetLayout === "separate_per_assertion" ? "Separate sheets" : wizard.sheetLayout === "combined" ? "Combined sheet" : "Same as last year" },
+      { n: 4, title: "Procedures", sub: wizard.procedures.length ? `${wizard.procedures.filter((p) => p.active).length} active` : "The work to do" },
+      { n: 5, title: "Sampling", sub: "How to choose items" },
     ];
 
     container.innerHTML = `
       <div class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Guided Audit Setup — ${esc(eng.shortName)} FY${esc(eng.fy)}</h2>
-            <div class="card-sub">Answer each audit judgement question below. Your decisions are saved to this company's profile and recorded in the AI Work History.</div>
+            <h2 class="card-title">Set up a paper: ${esc(eng.shortName)} FY${esc(eng.fy)}</h2>
+            <div class="card-sub">Decide what to test and how. The work itself is then recorded on the paper.</div>
           </div>
-          ${wizard.editingId ? `<button type="button" class="btn btn-sm" id="btnResetWiz">+ Start Different Section</button>` : ""}
+          ${wizard.editingId ? `<button type="button" class="btn btn-sm" id="btnResetWiz">Set up another section</button>` : ""}
         </div>
 
         <div class="stepper">
@@ -3936,7 +3942,7 @@ let groupActorName = '';
       pill.addEventListener("click", () => {
         const target = Number(pill.dataset.step);
         if (target > 1 && !wizard.sectionCode) {
-          toastProblem("Select which audit section you are auditing first.");
+          toastProblem("Choose a section first.");
           return;
         }
         if (target > 2 && wizard.assertions.length === 0) {
@@ -4016,22 +4022,21 @@ let groupActorName = '';
       ${dormantTemplates.length ? `
         <details class="card dormant-library-card" style="margin-bottom:14px">
           <summary class="dormant-library-summary">
-            <span>Optional Section Library (Dormant until scoped) &mdash; ${dormantTemplates.length} templates (A23–A27)</span>
-            <span class="badge badge-neutral">Dormant until activated</span>
+            <span>${dormantTemplates.length} more sections you can add</span>
           </summary>
-          <div class="card-sub" style="margin:6px 0 10px">Dormant templates do not create zero-value lead entries, inflate progress counts, or trigger completion blockers unless explicitly activated for this engagement.</div>
+          <div class="card-sub" style="margin:6px 0 10px">For balances this client may not have. They count for nothing until you add them.</div>
           <div class="dormant-grid">
             ${dormantTemplates.map((s) => {
               const activeMatch = (eng?.sections || []).find((sec) => !wpIsDormantSection(sec) && (sec.code === s.code || sec.areaId === s.areaId));
               return `
                 <div class="dormant-template-card">
-                  <div class="option-code">${esc(s.areaId || s.code)} · ${esc(s.stage || "P6")} · Optional Template</div>
+                  <div class="option-code">${esc(s.areaId || s.code)} · ${esc(s.stage || "P6")}</div>
                   <div class="option-title">${esc(s.name)}</div>
                   <div class="option-desc">${esc(s.desc)}</div>
                   <div class="dormant-template-actions">
                     ${activeMatch
-                      ? `<button type="button" class="btn btn-sm" data-sec="${esc(s.code)}">Select active template</button>`
-                      : `<button type="button" class="btn btn-sm btn-soft" data-wiz-activate-dormant="${esc(s.areaId || s.code)}">Activate template for this engagement</button>`}
+                      ? `<button type="button" class="btn btn-sm" data-sec="${esc(s.code)}">Use this section</button>`
+                      : `<button type="button" class="btn btn-sm btn-soft" data-wiz-activate-dormant="${esc(s.areaId || s.code)}">Add this section</button>`}
                   </div>
                 </div>`;
             }).join("")}
@@ -4040,9 +4045,9 @@ let groupActorName = '';
 
       <div style="margin-top:8px">
         <button type="button" class="option-card ${wizard.sectionCode === "CUSTOM" ? "selected" : ""}" data-sec="CUSTOM" style="width:100%">
-          <div class="option-code">CUSTOM SECTION</div>
-          <div class="option-title">Custom / Client-Specific Section</div>
-          <div class="option-desc">Define your own section code, name, and Balance Sheet / Income Statement assertion set.</div>
+          <div class="option-code">YOUR OWN</div>
+          <div class="option-title">A section of your own</div>
+          <div class="option-desc">Give it a number and a name, and say which statement it belongs to.</div>
         </button>
       </div>
 
@@ -4063,8 +4068,8 @@ let groupActorName = '';
       }
 
       <div class="wizard-footer">
-        <span class="field-hint">All procedures are pre-mapped to each section &amp; assertion.</span>
-        <button type="button" class="btn btn-primary" id="btnStep1Next" ${!wizard.sectionCode ? "disabled" : ""}>Next: Choose Assertions →</button>
+        <span class="field-hint">Each section comes with its procedures.</span>
+        <button type="button" class="btn btn-primary" id="btnStep1Next" ${!wizard.sectionCode ? "disabled" : ""}>Next: assertions</button>
       </div>
     `;
 
@@ -4130,11 +4135,11 @@ let groupActorName = '';
     body.innerHTML = `
       <div class="toolbar" style="margin-top:0">
         <div>
-          <strong>Which assertions are you testing for Section ${esc(meta.code)} — ${esc(meta.name)}?</strong>
-          <div class="field-hint">ISA 315 Revised (${esc(meta.category)} assertions). Tick every assertion in scope.</div>
+          <strong>What are you testing in ${esc(meta.name)}?</strong>
+          <div class="field-hint">Choose every assertion that applies.</div>
         </div>
         <div class="pill-row">
-          <button type="button" class="btn btn-sm" id="btnAllA">Select All</button>
+          <button type="button" class="btn btn-sm" id="btnAllA">Choose all</button>
           <button type="button" class="btn btn-sm" id="btnClearA">Clear</button>
         </div>
       </div>
@@ -4147,8 +4152,8 @@ let groupActorName = '';
             return `
             <button type="button" class="option-card ${on ? "selected" : ""}" data-assertion="${esc(a.id)}">
               <div style="display:flex;justify-content:space-between;align-items:center">
-                <span class="option-code">${esc(a.code)} · ${on ? "SELECTED" : "OFF"}</span>
-                <span class="badge badge-neutral">${procCount} proc${procCount === 1 ? "" : "s"}</span>
+                <span class="option-code">${esc(a.code)} · ${on ? "CHOSEN" : "NOT CHOSEN"}</span>
+                <span class="badge badge-neutral">${procCount} procedure${procCount === 1 ? "" : "s"}</span>
               </div>
               <div class="option-title">${esc(a.label)}</div>
               <div class="option-desc">${esc(a.desc)}</div>
@@ -4158,8 +4163,8 @@ let groupActorName = '';
       </div>
 
       <div class="wizard-footer">
-        <button type="button" class="btn" id="btnStep2Back">← Back to Section</button>
-        <button type="button" class="btn btn-primary" id="btnStep2Next" ${wizard.assertions.length === 0 ? "disabled" : ""}>Next: Sheet Layout →</button>
+        <button type="button" class="btn" id="btnStep2Back">Back</button>
+        <button type="button" class="btn btn-primary" id="btnStep2Next" ${wizard.assertions.length === 0 ? "disabled" : ""}>Next: Excel layout</button>
       </div>
     `;
 
@@ -4202,32 +4207,32 @@ let groupActorName = '';
 
     body.innerHTML = `
       <div style="margin-bottom:14px">
-        <strong>Do you want each assertion on its own Excel sheet, or combined?</strong>
-        <div class="field-hint">Choose how the working paper tabs will be structured for Section ${esc(meta.code)} — ${esc(meta.name)}.</div>
+        <strong>How should the Excel copy of ${esc(meta.name)} be laid out?</strong>
+        <div class="field-hint">This is for an AI assistant or a colleague who prepares the workbook. Save to Excel on the paper has its own layout.</div>
       </div>
 
       <div class="grid-3">
         <button type="button" class="option-card ${wizard.sheetLayout === "separate_per_assertion" ? "selected" : ""}" data-layout="separate_per_assertion">
-          <div class="option-code">SEPARATE TABS</div>
-          <div class="option-title">Separate sheet per assertion</div>
-          <div class="option-desc">Creates a dedicated tab for each selected assertion (e.g. Existence, Rights, Valuation, Completeness) plus Procedures, Analytical, Journals &amp; Legends.</div>
+          <div class="option-code">SEPARATE SHEETS</div>
+          <div class="option-title">A sheet for each assertion</div>
+          <div class="option-desc">Existence, valuation and the others each get their own sheet.</div>
         </button>
 
         <button type="button" class="option-card ${wizard.sheetLayout === "combined" ? "selected" : ""}" data-layout="combined">
-          <div class="option-code">COMBINED SHEET</div>
-          <div class="option-title">Combined substantive testing sheet</div>
-          <div class="option-desc">Groups all selected assertions into structured blocks on a single Substantive Testing sheet with Procedures/Lead, Analytical, Journals &amp; Legends.</div>
+          <div class="option-code">ONE SHEET</div>
+          <div class="option-title">All the testing on one sheet</div>
+          <div class="option-desc">The assertions follow each other in blocks.</div>
         </button>
 
         <button type="button" class="option-card ${wizard.sheetLayout === "roll_forward" ? "selected" : ""}" data-layout="roll_forward">
-          <div class="option-code">MATCH EXISTING</div>
-          <div class="option-title">Match PY / open CaseWare workbook</div>
-          <div class="option-desc">Inspects your open Excel / PY working paper and preserves its exact tab layout while protecting all CWDoc/CWLINK/CWEval cells.</div>
+          <div class="option-code">AS IT WAS</div>
+          <div class="option-title">The same as last year's workbook</div>
+          <div class="option-desc">Keeps its sheets, and leaves its CaseWare formulas alone.</div>
         </button>
       </div>
 
       <div style="margin-top:12px">
-        <div class="detail-box-label">Preview of Excel Workbook Tabs</div>
+        <div class="detail-box-label">Sheets in the workbook</div>
         <div class="sheet-preview">
           ${tabsPreview.map((t) => `<span class="excel-tab">${esc(t)}</span>`).join("")}
         </div>
@@ -4235,23 +4240,15 @@ let groupActorName = '';
 
       <div class="grid-2" style="margin-top:16px">
         <div class="field">
-          <label>Where should the AI write this working paper?</label>
-          <select id="deliveryMode" class="select-input" style="width:100%">
-            <option value="standalone_xlsx" ${wizard.deliveryMode === "standalone_xlsx" ? "selected" : ""}>Live open Excel workbook (CaseWare formula-safe)</option>
-            <option value="standalone_xlsx" ${wizard.deliveryMode === "standalone_xlsx" ? "selected" : ""}>New standalone .xlsx inside 04_Working_Papers/</option>
-          </select>
-          <div class="field-hint">CaseWare .xls files are never converted; CWDoc/CWLINK/CWEval formulas are always protected.</div>
-        </div>
-        <div class="field">
-          <label>Target Workbook Name</label>
+          <label for="wbNameInput">Name of the workbook</label>
           <input id="wbNameInput" class="input" value="${esc(defaultWb)}" />
-          <div class="field-hint">Matches open workbook name or output file name in 04_Working_Papers/.</div>
+          <div class="field-hint">Kept in 04_Working_Papers.</div>
         </div>
       </div>
 
       <div class="wizard-footer">
-        <button type="button" class="btn" id="btnStep3Back">← Back to Assertions</button>
-        <button type="button" class="btn btn-primary" id="btnStep3Next">Next: Review Full Procedures →</button>
+        <button type="button" class="btn" id="btnStep3Back">Back</button>
+        <button type="button" class="btn btn-primary" id="btnStep3Next">Next: procedures</button>
       </div>
     `;
 
@@ -4260,9 +4257,6 @@ let groupActorName = '';
         wizard.sheetLayout = btn.dataset.layout;
         renderMainContent();
       });
-    });
-    document.getElementById("deliveryMode").addEventListener("change", (e) => {
-      wizard.deliveryMode = e.target.value;
     });
     document.getElementById("wbNameInput").addEventListener("input", (e) => {
       wizard.workbookName = e.target.value;
@@ -4299,10 +4293,10 @@ let groupActorName = '';
     body.innerHTML = `
       <div class="toolbar" style="margin-top:0">
         <div>
-          <strong>Audit Procedures — Section ${esc(meta.code)}: ${esc(meta.name)}</strong>
-          <div class="field-hint">${activeCount} active · ${naCount} N/A · Edit wording directly to match CaseWare, untick to mark N/A with reason, or add custom procedures.</div>
+          <strong>Procedures for ${esc(meta.name)}</strong>
+          <div class="field-hint">${activeCount} to do, ${naCount} not applicable. Change the wording, untick what does not apply, or add your own.</div>
         </div>
-        <button type="button" class="btn btn-soft btn-sm" id="btnAddCustomProc">+ Add Custom Procedure</button>
+        <button type="button" class="btn btn-soft btn-sm" id="btnAddCustomProc">Add a procedure</button>
       </div>
       ${updated.added.length ? `<div class="banner banner-info" style="margin-bottom:12px"><div>
           <strong>${updated.added.length} standard procedure${updated.added.length === 1 ? "" : "s"} for this section ${updated.added.length === 1 ? "isn't" : "aren't"} in the file yet.</strong>
@@ -4315,7 +4309,7 @@ let groupActorName = '';
         <div class="proc-group">
           <div class="proc-group-header">
             <span>${esc(g.label)}</span>
-            <span class="badge badge-neutral">${g.items.filter((x) => x.proc.active).length} / ${g.items.length} active</span>
+            <span class="badge badge-neutral">${g.items.filter((x) => x.proc.active).length} of ${g.items.length}</span>
           </div>
           ${g.items
             .map(({ proc, idx }) => {
@@ -4328,16 +4322,16 @@ let groupActorName = '';
                   ${proc.schedule || proc.risk ? `<div class="field-hint">${[proc.schedule && `Record on ${proc.schedule}`, proc.risk && `Risk: ${proc.risk}`].filter(Boolean).map(esc).join(" &middot; ")}</div>` : ""}
                   ${
                     !proc.active
-                      ? `<input type="text" class="input proc-na-input" data-pna="${idx}" placeholder="Reason why N/A (logged to audit trail)..." value="${esc(proc.naReason || "")}" />`
+                      ? `<input type="text" class="input proc-na-input" data-pna="${idx}" placeholder="Why it does not apply" value="${esc(proc.naReason || "")}" />`
                       : ""
                   }
                   ${
                     proc.active && proc.status === "Tested"
-                      ? `<input type="text" class="input proc-na-input" data-pev="${idx}" placeholder="Evidence reference for Tested (sheet/row, document, hash) *" value="${esc(proc.evidenceRef || "")}" />`
+                      ? `<input type="text" class="input proc-na-input" data-pev="${idx}" placeholder="Evidence" value="${esc(proc.evidenceRef || "")}" />`
                       : ""
                   }
                   ${proc.active && proc.status === "Tested" ? `
-                    <label class="field-hint" for="procReassess-${idx}">Reassessment reason (only if this procedure was reassessed)</label>
+                    <label class="field-hint" for="procReassess-${idx}">Why it was assessed again, if it was</label>
                     <input type="text" class="input proc-na-input" id="procReassess-${idx}" data-prereason="${idx}" value="${esc(proc.reassessed ? proc.reassessmentReason : "")}" />
                   ` : ""}
                 </div>
@@ -4354,8 +4348,8 @@ let groupActorName = '';
         .join("")}
 
       <div class="wizard-footer">
-        <button type="button" class="btn" id="btnStep4Back">← Back to Sheet Layout</button>
-        <button type="button" class="btn btn-primary" id="btnStep4Next">Next: Sampling Questions →</button>
+        <button type="button" class="btn" id="btnStep4Back">Back</button>
+        <button type="button" class="btn btn-primary" id="btnStep4Next">Next: sampling</button>
       </div>
     `;
 
@@ -4431,19 +4425,19 @@ let groupActorName = '';
 
     body.innerHTML = `
       <div style="margin-bottom:12px">
-        <strong>How do you want to sample Section ${esc(meta.code)} — ${esc(meta.name)}?</strong>
-        <div class="field-hint">Never hardcoded — confirm risk, approach, stratification threshold, and how credits/reversals are treated.</div>
+        <strong>How will you choose items in ${esc(meta.name)}?</strong>
+        <div class="field-hint">The plan is kept with the paper. You choose the sample itself under Data.</div>
       </div>
 
       ${
         !m.pm
-          ? `<div class="banner banner-warn"><div>Performance Materiality (PM) is not confirmed yet for ${esc(eng.shortName)}. You can still save the section plan, or set OM/PM/CT in Company &amp; Preferences before pulling the sample.</div></div>`
-          : `<div class="banner banner-ok"><div>Confirmed Materiality: <strong>OM ${esc(formatMoney(m.om))}</strong> · <strong>PM ${esc(formatMoney(m.pm))}</strong> · <strong>CT ${esc(formatMoney(m.ct))}</strong></div></div>`
+          ? `<div class="banner banner-warn"><div>Materiality is not confirmed yet. You can save this plan now, and confirm materiality before choosing the sample.</div></div>`
+          : `<div class="banner banner-ok"><div>Materiality <strong>${esc(formatMoney(m.om))}</strong>, performance materiality <strong>${esc(formatMoney(m.pm))}</strong>, clearly trivial <strong>${esc(formatMoney(m.ct))}</strong></div></div>`
       }
 
       <div class="grid-2">
         <div class="field">
-          <label>Sampling Approach</label>
+          <label for="sampApproach">How to choose</label>
           <select id="sampApproach" class="select-input" style="width:100%">
             ${CAT.SAMPLING_APPROACHES.map(
               (a) => `<option value="${esc(a.id)}" ${wizard.sampling.approach === a.id ? "selected" : ""}>${esc(a.label)}</option>`
@@ -4453,22 +4447,22 @@ let groupActorName = '';
         </div>
 
         <div class="field">
-          <label>Assessed Risk of Material Misstatement</label>
+          <label for="sampRisk">Risk of a material error</label>
           <select id="sampRisk" class="select-input" style="width:100%">
             ${["Low", "Moderate", "High"]
-              .map((r) => `<option value="${r}" ${wizard.sampling.risk === r ? "selected" : ""}>${r} Risk</option>`)
+              .map((r) => `<option value="${r}" ${wizard.sampling.risk === r ? "selected" : ""}>${r}</option>`)
               .join("")}
           </select>
-          <div class="field-hint">Drives standard systematic sampling grid when sampling residual population.</div>
+          <div class="field-hint">A higher risk needs more items.</div>
         </div>
 
         <div class="field">
-          <label>Key-Item Threshold (${esc(currencyCodeFor(eng))} or Rule)</label>
+          <label for="sampThreshold">Test every item above (${esc(currencyCodeFor(eng))})</label>
           <input id="sampThreshold" class="input" placeholder="${m.pm ? "e.g. >= PM (" + formatMoney(m.pm) + ") or custom amount" : "e.g. >= PM once confirmed, or " + currencySymbolFor(eng) + "50,000"}" value="${esc(wizard.sampling.threshold)}" />
         </div>
 
         <div class="field">
-          <label>Sampling Unit</label>
+          <label for="sampUnit">What one item is</label>
           <select id="sampUnit" class="select-input" style="width:100%">
             ${["Invoice / Document", "GL Posting Line", "Bank Account / Reconciling Item", "Employee / Payroll Month", "Asset / FAR Line", "Loan / Lease Facility", "Debtor / Creditor Balance"]
               .map((u) => `<option value="${esc(u)}" ${wizard.sampling.unit === u ? "selected" : ""}>${esc(u)}</option>`)
@@ -4477,7 +4471,7 @@ let groupActorName = '';
         </div>
 
         <div class="field">
-          <label>Treatment of Credits &amp; Reversals</label>
+          <label for="sampCredits">Credits and reversals</label>
           <select id="sampCredits" class="select-input" style="width:100%">
             ${[
               "Separate pool & reconcile",
@@ -4488,11 +4482,11 @@ let groupActorName = '';
               .map((c) => `<option value="${esc(c)}" ${wizard.sampling.creditsHandling === c ? "selected" : ""}>${esc(c)}</option>`)
               .join("")}
           </select>
-          <div class="field-hint">Ensures clean, auditable coverage denominator (per Audit-KB-v2 sampling review rules).</div>
+          <div class="field-hint">So the coverage percentage is measured against the right total.</div>
         </div>
 
         <div class="field">
-          <label>Current Audit Phase</label>
+          <label for="wizPhase">Stage of the audit</label>
           <select id="wizPhase" class="select-input" style="width:100%">
             ${CAT.PHASES.map((ph) => `<option value="${esc(ph)}" ${wizard.phase === ph ? "selected" : ""}>${esc(ph)}</option>`).join("")}
           </select>
@@ -4502,27 +4496,26 @@ let groupActorName = '';
       <div style="margin-top:12px">
         <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-weight:600">
           <input type="checkbox" id="sampClientReq" ${wizard.sampling.clientRequestWorkbook ? "checked" : ""} />
-          Generate external Client Request Workbook (stripped of internal materiality, PM, and auditor notes)
+          Also prepare a request list for the client, without materiality or your notes
         </label>
       </div>
 
       <div class="card" style="margin-top:14px;background:var(--surface-subtle)">
-        <div class="detail-box-label">Summary of Your Audit Decisions (Will Be Logged to AI Work History)</div>
+        <div class="detail-box-label">Your decisions</div>
         <div style="margin-top:6px;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;font-size:12.5px">
-          <div><strong>Section:</strong> ${esc(meta.code)} — ${esc(meta.name)}</div>
+          <div><strong>Section:</strong> ${esc(meta.name)}</div>
           <div><strong>Assertions (${wizard.assertions.length}):</strong> ${esc(wizard.assertions.join(", "))}</div>
-          <div><strong>Layout:</strong> ${esc(wizard.sheetLayout === "separate_per_assertion" ? "Separate sheet per assertion" : wizard.sheetLayout === "combined" ? "Combined testing sheet" : "Roll forward PY / open WB")}</div>
-          <div><strong>Excel Tabs:</strong> ${esc(tabs.join(" | "))}</div>
-          <div><strong>Procedures:</strong> ${activeProcs.length} active (${wizard.procedures.length - activeProcs.length} N/A)</div>
-          <div><strong>Delivery:</strong> ${esc(wizard.deliveryMode === "standalone_xlsx" ? "Standalone .xlsx (CaseWare formula-safe)" : "Standalone .xlsx")}</div>
+          <div><strong>Layout:</strong> ${esc(wizard.sheetLayout === "separate_per_assertion" ? "A sheet for each assertion" : wizard.sheetLayout === "combined" ? "One testing sheet" : "Same as last year")}</div>
+          <div><strong>Sheets:</strong> ${esc(tabs.join(", "))}</div>
+          <div><strong>Procedures:</strong> ${activeProcs.length} to do, ${wizard.procedures.length - activeProcs.length} not applicable</div>
         </div>
       </div>
 
       <div class="wizard-footer">
-        <button type="button" class="btn" id="btnStep5Back">← Back to Procedures</button>
+        <button type="button" class="btn" id="btnStep5Back">Back</button>
         <div class="pill-row">
-          <button type="button" class="btn" id="btnSavePlanOnly">Save Plan &amp; Log to History</button>
-          <button type="button" class="btn btn-primary" id="btnSaveAndRun">Save &amp; Send to External Audit Agent →</button>
+          <button type="button" class="btn btn-primary" id="btnSavePlanOnly">Save the plan</button>
+          <button type="button" class="btn" id="btnSaveAndRun">Save and hand to the AI assistant</button>
         </div>
       </div>
     `;
@@ -4803,13 +4796,73 @@ let groupActorName = '';
     </div></div>`;
   }
 
+  // Month by month from the ledger. Income counts as positive, and so does each cost.
+  let monthlyAccount = "";
+  function monthsFromLedger(eng) {
+    const place = new Map();
+    for (const sec of eng.sections || []) {
+      const known = CAT.SECTIONS.find((item) => item.code === sec.code || item.areaId === sec.areaId) || sec;
+      if (known.type !== "IS" || sec.scoped === false) continue;
+      const kind = sec.code === "700" ? "revenue" : sec.code === "720" ? "cost" : ["A19", "A26"].includes(known.areaId) ? "income" : "expense";
+      for (const acct of sec.leadSheet?.accounts || []) place.set(wpNormalizeAccountKey(acct.code || acct.accountCode), { kind, code: acct.code || acct.accountCode, name: acct.name || acct.accountName || "" });
+    }
+    const end = /^(\d{4})-(\d{2})/.exec(String(eng.yearEnd || ""));
+    if (!end) return { months: [], accounts: [], outside: 0 };
+    const months = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(Number(end[1]), Number(end[2]) - 12 + i, 1)).toISOString().slice(0, 7))
+      .map((key) => ({ key, revenue: 0, cost: 0, income: 0, expense: 0, chosen: 0 }));
+    const byKey = new Map(months.map((month) => [month.key, month]));
+    let outside = 0;
+    for (const line of eng.glLines || []) {
+      const key = wpNormalizeAccountKey(line.accountCode);
+      const acct = place.get(key);
+      if (!acct) continue;
+      const month = byKey.get(String(line.date || "").slice(0, 7));
+      if (!month) { outside += 1; continue; }
+      const net = wpNum(line.debit) - wpNum(line.credit);
+      const value = ["revenue", "income"].includes(acct.kind) ? -net : net;
+      month[acct.kind] += value;
+      if (key === monthlyAccount) month.chosen += value;
+    }
+    return { months, accounts: [...place].map(([key, acct]) => ({ key, ...acct })).sort((a, b) => String(a.code).localeCompare(String(b.code))), outside };
+  }
+
+  function ledgerMonthsHtml(eng) {
+    const { months, accounts, outside } = monthsFromLedger(eng);
+    if (!(eng.glLines || []).length || !accounts.length) {
+      return `<div class="empty-state"><p>Nothing to show yet.</p><p class="card-sub">${(eng.glLines || []).length ? "Fill the lead sheets first, so the app knows which accounts are income and costs." : "Bring in the general ledger to see income and costs for each month."}</p>
+        <button type="button" class="btn btn-primary" id="monthlyGo">Go to client records</button></div>`;
+    }
+    const name = (key) => new Date(`${key}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+    const money = (value) => esc(formatMoney2(wpRound2(value), eng));
+    const pct = (part, whole) => (Math.abs(whole) > 0.005 ? `${((part / whole) * 100).toFixed(1)}%` : "–");
+    const total = (field) => months.reduce((sum, month) => sum + month[field], 0);
+    const chosen = accounts.find((acct) => acct.key === monthlyAccount);
+    const top = Math.max(1, ...months.map((month) => Math.abs(month.chosen)));
+    const average = total("chosen") / 12;
+    const picker = `<div class="field monthly-pick"><label for="monthlyAccount">Show</label><select class="select-input" id="monthlyAccount"><option value="">Income and costs</option>
+      ${accounts.map((acct) => `<option value="${esc(acct.key)}" ${acct.key === monthlyAccount ? "selected" : ""}>${esc([acct.code, acct.name].filter(Boolean).join(" · "))}</option>`).join("")}</select></div>`;
+    const line = (label, month, tag = "td") => `<tr><${tag}>${label}</${tag}>${[month.revenue, month.cost, month.revenue - month.cost].map((value) => `<td class="num">${money(value)}</td>`).join("")}
+      <td class="num">${pct(month.revenue - month.cost, month.revenue)}</td>${[month.income, month.expense, month.revenue - month.cost + month.income - month.expense].map((value) => `<td class="num">${money(value)}</td>`).join("")}</tr>`;
+    return `<div class="card" id="ledgerMonths">
+      <div class="card-header"><div><h2 class="card-title">${chosen ? esc([chosen.code, chosen.name].filter(Boolean).join(" · ")) : "Income and costs"}</h2>
+        <div class="card-sub">From the ledger as it was brought in, before audit journals.${outside ? ` ${outside} posting${outside === 1 ? " is" : "s are"} dated outside the year and left out.` : ""}</div></div>${picker}</div>
+      <div class="table-scroll"><table class="review-table monthly-table">${chosen ? `
+        <thead><tr><th>Month</th><th class="num">Amount</th><th class="num">Against the average month</th><th aria-hidden="true"></th></tr></thead><tbody>
+        ${months.map((month) => `<tr><td>${name(month.key)}</td><td class="num">${money(month.chosen)}</td><td class="num">${money(month.chosen - average)}</td>
+          <td class="monthly-bar" aria-hidden="true"><i class="${month.chosen < 0 ? "is-below" : ""}" style="width:${(Math.abs(month.chosen) / top * 100).toFixed(1)}%"></i></td></tr>`).join("")}</tbody>
+        <tfoot><tr><th>Year</th><td class="num">${money(total("chosen"))}</td><td></td><td></td></tr></tfoot>` : `
+        <thead><tr><th>Month</th><th class="num">Revenue</th><th class="num">Cost of sales</th><th class="num">Gross profit</th><th class="num">Margin</th><th class="num">Other income</th><th class="num">Expenses and tax</th><th class="num">Result</th></tr></thead><tbody>
+        ${months.map((month) => line(name(month.key), month)).join("")}</tbody>
+        <tfoot>${line("Year", { revenue: total("revenue"), cost: total("cost"), income: total("income"), expense: total("expense") }, "th")}</tfoot>`}</table></div></div>`;
+  }
+
   function renderMonthlyTab(container) {
     const eng = getActiveEngagement();
     const rows = eng.monthlyAnalysis || [];
     const t = eng.monthlyTotals || {};
     container.innerHTML = `
       <div class="page-heading">
-        <div><h1>Monthly analysis</h1><p>Revenue and cost of sales month by month for FY${esc(eng.fy || "")}, with the prior year alongside</p></div>
+        <div><h1>Month by month</h1><p>See which months stand out, then ask why.</p></div>
       </div>
       ${rows.length ? `
       <div class="card">
@@ -4828,8 +4881,10 @@ let groupActorName = '';
             <td><strong>${esc(t.pyRevenue || "")}</strong></td><td><strong>${esc(t.pyCostOfSales || "")}</strong></td>
             <td><strong>${esc(t.movement || "")}</strong></td></tr></tfoot></table></div>
       </div>`
-      : `<div class="empty-state"><p>No monthly analysis recorded for this engagement.</p><p class="card-sub">Build it from the general ledger: revenue and cost of sales per month, gross profit and margin, with the prior year alongside.</p></div>`}
+      : ledgerMonthsHtml(eng)}
     `;
+    document.getElementById("monthlyAccount")?.addEventListener("change", (event) => { monthlyAccount = event.target.value; renderMonthlyTab(container); document.getElementById("monthlyAccount").focus(); });
+    document.getElementById("monthlyGo")?.addEventListener("click", () => switchTab("data"));
   }
 
   function renderPlanningTab(container) {
@@ -5364,28 +5419,28 @@ let groupActorName = '';
     if (!standardsPdfState.checked) checkLocalStandardPdf();
     const isAvail = standardsPdfState.status === "available";
     const stdMeta = (CAT && CAT.IFRS_SMES) || { title: "IFRS for SMEs Accounting Standard", edition: "Bring-Your-Own licensed PDF", sections: [] };
-    container.innerHTML = `<div class="page-heading"><div><h1>Standards library</h1><p>Bring-Your-Own-PDF viewer with official public links to IFRS Foundation and IAASB pronouncements.</p></div></div>
+    container.innerHTML = `<div class="page-heading"><div><h1>Standards library</h1><p>Read your own copy of the standard here, or open the official sites.</p></div></div>
     <div class="card">
       <div class="card-header">
         <div><h2 class="card-title">${esc(stdMeta.title || "IFRS for SMEs Accounting Standard")}</h2>
-        <p class="card-sub">No copyrighted standards PDFs are bundled in this open repository.</p></div>
+        <p class="card-sub">The standards are protected by copyright, so the app does not come with them.</p></div>
         <div class="pill-row">
           ${isAvail
             ? `<a class="btn btn-primary btn-sm" href="${esc(standardsPdfState.url)}" target="_blank" rel="noopener">Open PDF in new tab</a>
                <a class="btn btn-sm" href="${esc(standardsPdfState.url)}" download="ifrs-for-smes.pdf">Download PDF</a>`
-            : `<button type="button" class="btn btn-sm" id="btnRecheckPdf">Recheck local PDF</button>`}
+            : `<button type="button" class="btn btn-sm" id="btnRecheckPdf">Look again</button>`}
         </div>
       </div>
       ${isAvail
-        ? `<div class="banner banner-ok">Local licensed PDF detected at <code>/api/standards/ifrs-for-smes.pdf</code>.</div>
+        ? `<div class="banner banner-ok">This is the copy you added.</div>
            <iframe class="standards-frame" src="${esc(standardsPdfState.url)}" title="Local Standards PDF"></iframe>`
         : `<div class="banner banner-info"><div>
-             <strong>Bring your own licensed copy</strong>
-             <p style="margin:4px 0 0">${esc(standardsPdfState.error || "Place your licensed PDF copy at <dataRoot>/_standards/ifrs-for-smes.pdf and click Recheck local PDF.")}</p>
+             <strong>Add your own copy</strong>
+             <p style="margin:4px 0 0">${esc(standardsPdfState.error || "Save your PDF as ifrs-for-smes.pdf in the _standards folder of your data folder, then press Look again.")}</p>
            </div></div>`}
     </div>
     <div class="card">
-      <h2 class="card-title">Official public standards links</h2>
+      <h2 class="card-title">Official sites</h2>
       <ul style="margin:8px 0 0 18px;line-height:1.9">
         <li><a href="${esc(refs.ifrsForSmes?.url || "https://www.ifrs.org/issued-standards/ifrs-for-smes/")}" target="_blank" rel="noopener"><strong>IFRS Foundation</strong> — IFRS for SMEs Accounting Standard</a></li>
         <li><a href="${esc(refs.iaasb?.url || "https://www.iaasb.org/standards-pronouncements")}" target="_blank" rel="noopener"><strong>IAASB</strong> — International Standards on Auditing (ISAs) &amp; ISQM 1</a></li>
@@ -5437,7 +5492,7 @@ let groupActorName = '';
         company: state.engagements.find(e => e.id === component.engagementId)?.clientName || component.engagementId,
       }));
       const pkgOptions = ['Received', 'Pending', 'Missing'];
-      container.innerHTML = `<div class="page-heading"><div><h1>Group planning</h1><p>Link company engagements, component materiality, instructions, FX rates and group clearance readiness.</p></div></div>
+      container.innerHTML = `<div class="page-heading"><div><h1>Group planning</h1><p>Bring the companies of a group together, with materiality, instructions and exchange rates for each.</p></div></div>
       ${groupIssue ? `<div class="banner banner-warn">${esc(groupIssue)}</div>` : ''}
       ${!connected ? '<div class="banner banner-info">Connect to the engagement feed to load and save group records.</div>' : ''}
       <div id="groupClearanceWrap">${groupClearanceReadinessHtml(initialReadinessComponents, consolidation, missing, selected?.closeoutReadiness)}</div>
@@ -6580,7 +6635,7 @@ let groupActorName = '';
       </div>
       <div class="modal-footer">
         <button type="button" class="btn" id="mCancel">Keep dormant</button>
-        <button type="button" class="btn btn-primary" id="btnConfirmActivateTemplate">Activate template for this engagement</button>
+        <button type="button" class="btn btn-primary" id="btnConfirmActivateTemplate">Add this section</button>
       </div>
     `);
     document.getElementById("mClose")?.addEventListener("click", closeModal);
@@ -6643,7 +6698,7 @@ let groupActorName = '';
             </div>
             <div class="area-library-actions">
               ${a.dormantByDefault && !isActive
-                ? `<button type="button" class="btn btn-sm btn-soft" data-lib-activate="${esc(a.areaId)}">Activate template for this engagement</button>`
+                ? `<button type="button" class="btn btn-sm btn-soft" data-lib-activate="${esc(a.areaId)}">Add this section</button>`
                 : `<button type="button" class="btn btn-sm ${isActive ? "" : "btn-primary"}" data-lib-open="${esc(a.areaId)}">${isActive ? "Open schedules" : "Add &amp; open"}</button>`}
             </div>
           </div>`;
@@ -7079,10 +7134,9 @@ let groupActorName = '';
     return `
       <details class="card dormant-library-card" style="margin-top:14px">
         <summary class="dormant-library-summary">
-          <span>Optional Section Library (Dormant until scoped) &mdash; ${dormantAreas.length} optional templates (A23–A27)</span>
-          <span class="badge badge-neutral">Dormant until activated</span>
+          <span>${dormantAreas.length} more sections you can add</span>
         </summary>
-        <div class="card-sub" style="margin:6px 0 10px">Optional templates remain dormant and never create zero-value lead entries, inflate assertion/section counts, or trigger completion blockers until explicitly activated.</div>
+        <div class="card-sub" style="margin:6px 0 10px">For balances this client may not have. They count for nothing until you add them.</div>
         <div class="dormant-grid">
           ${dormantAreas.map((a) => {
             const isScoped = activeSet.has(a.areaId);
@@ -7090,14 +7144,14 @@ let groupActorName = '';
               <div class="dormant-template-card" data-dormant-area="${esc(a.areaId)}">
                 <div class="dormant-template-head">
                   <span class="badge badge-neutral">${esc(a.areaId)} &middot; ${esc(a.stage)}</span>
-                  <span class="badge ${isScoped ? "badge-verified" : "badge-neutral"}">${isScoped ? "Scoped &amp; Active" : "Dormant"}</span>
+                  <span class="badge ${isScoped ? "badge-verified" : "badge-neutral"}">${isScoped ? "In this file" : "Not in this file"}</span>
                 </div>
                 <strong>${esc(a.title)}</strong>
                 <div class="card-sub">${(a.schedules || []).length} schedules (${(a.schedules || []).map((s) => esc(s.ref)).join(", ")})</div>
                 <div class="dormant-template-actions">
                   ${isScoped
                     ? `<button type="button" class="btn btn-sm" data-open-area-lead="${esc(a.areaId)}">Open schedules</button>`
-                    : `<button type="button" class="btn btn-sm btn-soft" data-activate-dormant="${esc(a.areaId)}">Activate template for this engagement</button>`}
+                    : `<button type="button" class="btn btn-sm btn-soft" data-activate-dormant="${esc(a.areaId)}">Add this section</button>`}
                 </div>
               </div>`;
           }).join("")}
@@ -7841,7 +7895,7 @@ let groupActorName = '';
       <div class="card wp750-card">
         <h2 class="card-title">Classes carried to the statement of comprehensive income</h2>
         <div class="table-scroll"><table class="wp750-table">
-          <thead><tr><th style="width:34px">#</th><th>Expense class</th><th class="num">FY2026</th><th class="num">FY2025</th><th class="num">Movement</th><th class="num">% of section</th><th>Disclosure</th></tr></thead>
+          <thead><tr><th style="width:34px">#</th><th>Expense class</th><th class="num">${esc(yearLabel(eng))}</th><th class="num">${esc(yearLabel(eng, -1))}</th><th class="num">Movement</th><th class="num">% of section</th><th>Disclosure</th></tr></thead>
           <tbody>
             ${classes
               .map((cls, i) => {
@@ -8198,7 +8252,7 @@ let groupActorName = '';
       <div class="card wp750-card">
         <h2 class="card-title">${esc(ref)} &middot; Current against prior year by account${block.branchAnalytical ? " and branch" : ""}</h2>
         <div class="table-scroll"><table class="wp750-table">
-          <thead><tr><th>Account</th><th>Account name</th><th>Branch</th><th class="num">FY2026</th><th class="num">FY2025</th><th class="num">Movement R</th><th class="num">Movement %</th><th>Above PM?</th><th style="width:230px">Commentary</th></tr></thead>
+          <thead><tr><th>Account</th><th>Account name</th><th>Branch</th><th class="num">${esc(yearLabel(eng))}</th><th class="num">${esc(yearLabel(eng, -1))}</th><th class="num">Movement</th><th class="num">Movement %</th><th>Above PM?</th><th style="width:230px">Commentary</th></tr></thead>
           <tbody>
             ${(block.accounts || [])
               .map((a) => {
@@ -8224,7 +8278,7 @@ let groupActorName = '';
         <h2 class="card-title">${esc(ref)} &middot; Index of class schedules</h2>
         <div class="card-sub">One Substantive Vouching Schedule schedule per class. Document counts are what has actually been captured.</div>
         <div class="table-scroll"><table class="wp750-table wp750-register">
-          <thead><tr><th style="width:34px">#</th><th>Expense class</th><th class="num">FY2026</th><th style="width:110px">Schedule</th><th>Basis of selection</th><th class="num" style="width:76px">Documents</th><th style="width:170px">Status</th></tr></thead>
+          <thead><tr><th style="width:34px">#</th><th>Expense class</th><th class="num">${esc(yearLabel(eng))}</th><th style="width:110px">Schedule</th><th>Basis of selection</th><th class="num" style="width:76px">Documents</th><th style="width:170px">Status</th></tr></thead>
           <tbody>
             ${classes.length ? "" : `<tr><td colspan="7" class="wp750-empty">No expense class schedule yet. Classes are created from the lead sheet accounts once the trial balance is imported.</td></tr>`}
             ${classes
@@ -8900,7 +8954,7 @@ let groupActorName = '';
         ${wpWorkPaperTitle(def, "sales_analysis", "Sales analysis",
           "Monthly sales, current against prior year. The graph is not enough: every movement is explained. Must agree to the annual financial statements.")}
         <div class="table-scroll"><table class="wp750-table">
-          <thead><tr><th style="width:120px">Month</th><th class="num" style="width:150px">FY2026</th><th class="num" style="width:150px">FY2025</th><th class="num" style="width:130px">Movement</th><th class="num" style="width:90px">Movement %</th><th style="width:190px">Explanation</th></tr></thead>
+          <thead><tr><th style="width:120px">Month</th><th class="num" style="width:150px">${esc(yearLabel(eng))}</th><th class="num" style="width:150px">${esc(yearLabel(eng, -1))}</th><th class="num" style="width:130px">Movement</th><th class="num" style="width:90px">Movement %</th><th style="width:190px">Explanation</th></tr></thead>
           <tbody>
             ${months
               .map((m) => {
@@ -10648,66 +10702,71 @@ let groupActorName = '';
     });
   }
 
+  const ASSERTION_CHOICES = ["Accuracy", "Existence", "Completeness", "Valuation", "Cut-off", "Classification", "Occurrence", "Presentation & Disclosure", "Rights & Obligations"];
+
   function openAddExceptionModal() {
     const eng = getActiveEngagement();
     const defaultOwner = state.preferences.preparerInitials || effectiveInitials("AUD");
+    const sections = wpActiveScopedSections(eng);
+    const here = activeTab === "workpapers" ? String(wpSelectedKey || "").trim() : "";
     showModal(`
       <div class="modal-header">
         <div>
-          <h3 class="card-title">Log Audit Exception</h3>
-          <div class="card-sub">Every exception requires a source ref, expected vs actual result, owner, and disposition.</div>
+          <h3 class="card-title">Add an exception</h3>
+          <div class="card-sub">Something that did not agree with what you expected. It stays on file, and is cleared later with evidence.</div>
         </div>
-        <button type="button" class="btn btn-ghost btn-sm" id="mClose">✕</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="mClose" aria-label="Close">✕</button>
       </div>
       <div class="inline-form-grid">
-        <div class="field">
-          <label>Section</label>
-          <select id="exSec" class="select-input" style="width:100%">
-            ${CAT.SECTIONS.map((s) => `<option value="${esc(s.code)} - ${esc(s.name)}">${esc(s.code)} - ${esc(s.name)}</option>`).join("")}
+        <div class="field span-2">
+          <label for="exSec">Section</label>
+          <select id="exSec" class="select-input">
+            ${(sections.length ? sections : CAT.SECTIONS).map((s) => `<option value="${esc(s.code)} - ${esc(s.name)}" ${s.code === here ? "selected" : ""}>${esc(wpIndexSectionRef(s))} · ${esc(s.name)}</option>`).join("")}
           </select>
         </div>
         <div class="field">
-          <label>Assertion</label>
-          <input id="exAssert" class="input" placeholder="e.g. Accuracy / Occurrence / Cut-off" />
+          <label for="exAssert">Assertion</label>
+          <input id="exAssert" class="input" list="exAssertList" placeholder="Optional" />
+          <datalist id="exAssertList">${ASSERTION_CHOICES.map((a) => `<option value="${esc(a)}"></option>`).join("")}</datalist>
         </div>
-        <div class="field" style="grid-column:1/-1">
-          <label>Source Reference (Sheet / Row / Invoice #) *</label>
-          <input id="exSource" class="input ctx-mono" placeholder="e.g. GL Export row 412 / INV-2026-089" />
+        <div class="field span-all">
+          <label for="exSource">Where it was found</label>
+          <input id="exSource" class="input" placeholder="e.g. Invoice INV-2026-089, or ledger line 412" />
         </div>
-        <div class="field">
-          <label>Expected Result *</label>
-          <input id="exExp" class="input" placeholder="e.g. Net amount R15,000 per tax invoice" />
+        <div class="field span-all">
+          <label for="exExp">What you expected</label>
+          <input id="exExp" class="input" placeholder="e.g. 15,000 before VAT, as on the invoice" />
         </div>
-        <div class="field">
-          <label>Actual Recorded *</label>
-          <input id="exAct" class="input" placeholder="e.g. ${esc(currencySymbolFor(eng))}17,250 (tax included in expense)" />
-        </div>
-        <div class="field">
-          <label>Variance (${esc(currencyCodeFor(eng))})</label>
-          <input id="exVar" class="input" placeholder="e.g. 2250" />
+        <div class="field span-all">
+          <label for="exAct">What was recorded</label>
+          <input id="exAct" class="input" placeholder="e.g. 17,250, with the VAT included in the expense" />
         </div>
         <div class="field">
-          <label>Projected Variance (${esc(currencyCodeFor(eng))}, optional)</label>
-          <input id="exProjVar" class="input" placeholder="If sample error extrapolated" />
+          <label for="exVar">Difference (${esc(currencyCodeFor(eng))})</label>
+          <input id="exVar" class="input" inputmode="decimal" placeholder="0" />
         </div>
         <div class="field">
-          <label>Owner</label>
-          <input id="exOwner" class="input" value="${esc(defaultOwner)}" placeholder="Initials" />
+          <label for="exProjVar">Likely error in the whole population</label>
+          <input id="exProjVar" class="input" inputmode="decimal" placeholder="If found in a sample" />
         </div>
         <div class="field">
-          <label>Disposition</label>
-          <select id="exDisp" class="select-input" style="width:100%">
-            <option value="Further Evidence">Request Further Evidence</option>
-            <option value="OVR">OVR (Below Clearly Trivial)</option>
-            <option value="RCL">RCL (Same-Statement Reclass)</option>
-            <option value="AUD">AUD (Material / Cross-Statement Adjustment)</option>
-            <option value="Projected">Projected (Sample Extrapolation)</option>
+          <label for="exOwner">Followed up by</label>
+          <input id="exOwner" class="input" value="${esc(defaultOwner)}" />
+        </div>
+        <div class="field span-all">
+          <label for="exDisp">What happens next</label>
+          <select id="exDisp" class="select-input">
+            <option value="Further Evidence">Ask for more evidence</option>
+            <option value="AUD">Propose a correcting journal (AUD)</option>
+            <option value="RCL">Propose moving it within the same statement (RCL)</option>
+            <option value="OVR">Leave it, it is below clearly trivial (OVR)</option>
+            <option value="Projected">Count the likely error in the whole population</option>
           </select>
         </div>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn" id="mCancel">Cancel</button>
-        <button type="button" class="btn btn-primary" id="mSaveEx">Save Exception</button>
+        <button type="button" class="btn btn-primary" id="mSaveEx">Add the exception</button>
       </div>
     `);
     document.getElementById("mClose").addEventListener("click", closeModal);
@@ -10716,9 +10775,12 @@ let groupActorName = '';
       const sourceRef = document.getElementById("exSource").value.trim();
       const expected = document.getElementById("exExp").value.trim();
       const actual = document.getElementById("exAct").value.trim();
-      if (!sourceRef || !expected || !actual) {
-        toastProblem("Source reference, expected result, and actual result are required.");
-        return;
+      for (const [value, id, words] of [[sourceRef, "exSource", "Say where it was found."], [expected, "exExp", "Say what you expected."], [actual, "exAct", "Say what was recorded."]]) {
+        if (!value) { toastProblem(words, id); return; }
+      }
+      for (const id of ["exVar", "exProjVar"]) {
+        const typed = document.getElementById(id).value.trim();
+        if (typed && parseMoney(typed) === null) { toastProblem("Enter the amount as a number, for example 2250.", id); return; }
       }
       const disposition = document.getElementById("exDisp").value;
       const projVar = document.getElementById("exProjVar").value.trim();
@@ -10751,7 +10813,7 @@ let groupActorName = '';
       saveState();
       closeModal();
       renderAll();
-      toast(`Exception ${ex.id} logged.`);
+      toast(`Exception ${ex.id} added.`);
     });
   }
 
@@ -10761,21 +10823,21 @@ let groupActorName = '';
     showModal(`
       <div class="modal-header">
         <div><h3 class="card-title">Clear exception ${esc(ex.id)}</h3>
-          <div class="card-sub">Clearing requires both resolved evidence reference and a retest note. A click alone is not evidence.</div></div>
+          <div class="card-sub">Say what settled it and how you tested it again.</div></div>
         <button type="button" class="btn btn-ghost btn-sm" id="mClose">✕</button>
       </div>
       <div class="modal-body">
         <p><strong>${esc(ex.section)}</strong> · ${esc(ex.assertion)}<br><span class="card-sub">${esc(ex.sourceRef)} · ${esc(ex.expected)} vs ${esc(ex.actual)}</span></p>
-        <div class="field"><label for="exEvidence">Cleared evidence reference *</label>
+        <div class="field"><label for="exEvidence">Evidence that settled it</label>
           <input class="input ctx-mono" id="exEvidence" placeholder="e.g. INV-2026-089 p2, or 05_Evidence/EXC-0003-credit-note.pdf" required></div>
-        <div class="field"><label for="exNote">Retest / resolution note *</label>
+        <div class="field"><label for="exNote">What was tested again, and the result</label>
           <input class="input" id="exNote" placeholder="e.g. Retested item &amp; verified credit note CN-114 posted on 12 Aug 2026" required></div>
         <div class="field"><label for="exActor">Cleared by</label>
           <input class="input" id="exActor" value="${esc(state.preferences.preparerInitials || effectiveInitials("AUD"))}" readonly></div>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn" id="mCancel">Cancel</button>
-        <button type="button" class="btn btn-primary" id="mClearEx">Clear with evidence &amp; retest</button>
+        <button type="button" class="btn btn-primary" id="mClearEx">Clear the exception</button>
       </div>`);
     document.getElementById("mClose").addEventListener("click", closeModal);
     document.getElementById("mCancel").addEventListener("click", closeModal);
@@ -10784,7 +10846,7 @@ let groupActorName = '';
       const retestNote = document.getElementById("exNote").value.trim();
       const actor = document.getElementById("exActor").value.trim() || state.preferences.preparerInitials || effectiveInitials("AUD");
       if (!evidence || !retestNote) {
-        toastProblem("Record both the cleared evidence reference and a retest note before clearing this exception.");
+        toastProblem(evidence ? "Say what was tested again, and the result." : "Enter the evidence that settled it.", evidence ? "exNote" : "exEvidence");
         return;
       }
       ex.status = "Cleared";
@@ -10825,129 +10887,147 @@ let groupActorName = '';
     const warnings = [];
 
     if (type === "RCL" && drStmt !== crStmt) {
-      errors.push("Journal Rule Violation: RCL must have Dr Statement === Cr Statement (never P&L <-> BS). Switch type to AUD.");
+      errors.push("A reclassification stays within one statement. This one crosses from the income statement to the balance sheet, so choose Adjustment.");
     }
     const ct = parseMoney((eng.materiality || {}).ct);
     if (type === "OVR") {
       if (ct !== null && ct > 0 && amt !== null && amt >= ct) {
-        errors.push(`OVR must be < Clearly Trivial (${formatMoney(ct)}). Reduce amount below CT or switch type to AUD.`);
+        errors.push(`This is not below clearly trivial (${formatMoney(ct)}), so choose Adjustment.`);
       } else if (ct === null || ct <= 0) {
-        warnings.push("Clearly Trivial (CT) is not confirmed yet — confirm CT to verify OVR threshold.");
+        warnings.push("Clearly trivial is not confirmed yet, so this can't be checked against it.");
       }
     }
     const hasInitialsPrefix = (initials && desc.startsWith(`${initials} - `))
       || (configuredPrefix && desc.startsWith(configuredPrefix));
     if (!hasInitialsPrefix) {
-      errors.push(`Description must start with preparer initials ("${initials} - ...") or configured prefix ("${configuredPrefix || `${initials} - `}").`);
+      errors.push(`Start the description with "${configuredPrefix || `${initials} - `}".`);
     }
     if ((status === "Adjusted" || status === "Posted") && !postingEvidenceRef) {
-      errors.push(`Status "${status}" requires a Posting evidence ref (e.g. GL batch / CaseWare / AFS ref).`);
+      errors.push(`A journal marked ${status} needs proof that the client posted it.`);
     }
     return { blocking: errors.length > 0, errors, warnings };
+  }
+
+  // Every trial balance account with the statement it belongs to, from the lead sheet it is on.
+  function accountStatements(eng) {
+    const types = new Map(CAT.SECTIONS.map((sec) => [sec.code, sec.type]));
+    const statements = new Map();
+    for (const sec of eng.sections || []) {
+      const type = types.get(sec.code) || types.get(sec.areaId);
+      for (const acct of sec.leadSheet?.accounts || []) if (["BS", "IS"].includes(type)) statements.set(String(acct.code || acct.accountCode || "").trim(), type === "IS" ? "PL" : "BS");
+    }
+    return new Map((eng.adjustedTb?.accounts || []).map((row) => {
+      const code = String(row.accountCode || "").trim();
+      return [code, { code, label: [code, row.accountName].filter(Boolean).join(" "), statement: statements.get(code) || "" }];
+    }));
   }
 
   function openAddJournalModal() {
     const eng = getActiveEngagement();
     const initials = state.preferences.preparerInitials || effectiveInitials("AUD");
     const prefix = state.preferences.journalPrefix || `${initials} - Being entry to `;
-    const assertionOptions = [
-      "Accuracy", "Existence", "Completeness", "Valuation", "Cut-off",
-      "Classification", "Occurrence", "Presentation & Disclosure", "Rights & Obligations",
-    ];
+    const statementOf = accountStatements(eng);
+    const side = (id, words) => `
+        <div class="field span-2">
+          <label for="${id}">${words}</label>
+          <input id="${id}" class="input" list="jnAccounts" placeholder="Type a number or a name" />
+        </div>
+        <div class="field">
+          <label for="${id}Stmt">Statement</label>
+          <select id="${id}Stmt" class="select-input">
+            <option value="BS" ${id === "jnDr" ? "selected" : ""}>Balance sheet</option>
+            <option value="PL" ${id === "jnCr" ? "selected" : ""}>Income statement</option>
+          </select>
+        </div>`;
     showModal(`
       <div class="modal-header">
         <div>
-          <h3 class="card-title">Add Audit Journal (OVR / RCL / AUD)</h3>
-          <div class="card-sub">Validates OVR &lt; CT, RCL same-statement, "${esc(initials)} - ..." prefix, and posting evidence for Adjusted/Posted.</div>
+          <h3 class="card-title">Add a journal</h3>
+          <div class="card-sub">A correction to propose to the client.</div>
         </div>
-        <button type="button" class="btn btn-ghost btn-sm" id="mClose">✕</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="mClose" aria-label="Close">✕</button>
       </div>
-      <div id="jnlWarn" class="banner banner-warn" style="display:none"></div>
+      <div id="jnlWarn" class="banner banner-warn" style="display:none" role="status"></div>
+      <datalist id="jnAccounts">${[...statementOf.values()].map((row) => `<option value="${esc(row.label)}"></option>`).join("")}</datalist>
       <div class="inline-form-grid">
+        ${side("jnDr", "Debit account")}
+        ${side("jnCr", "Credit account")}
         <div class="field">
-          <label>Journal Type</label>
-          <select id="jnType" class="select-input" style="width:100%">
-            <option value="AUD">AUD — Adjusting (Material / Cross-Statement)</option>
-            <option value="RCL">RCL — Reclassification (Same-Statement Only)</option>
-            <option value="OVR">OVR — Overs / Non-Adjusting (Below CT)</option>
+          <label for="jnAmt">Amount (${esc(currencyCodeFor(eng))})</label>
+          <input id="jnAmt" class="input" inputmode="decimal" placeholder="e.g. 45000" />
+        </div>
+        <div class="field span-2">
+          <label for="jnType">Kind of journal</label>
+          <select id="jnType" class="select-input">
+            <option value="AUD">Adjustment (AUD): corrects the figures</option>
+            <option value="RCL">Reclassification (RCL): moves within one statement</option>
+            <option value="OVR">Below clearly trivial (OVR): noted, not corrected</option>
+          </select>
+        </div>
+        <div class="field span-all">
+          <label for="jnDesc">What it corrects</label>
+          <input id="jnDesc" class="input" value="${esc(prefix)}" />
+        </div>
+        <div class="field">
+          <label for="jnBasis">Kind of error</label>
+          <select id="jnBasis" class="select-input">
+            <option value="Factual">Factual: no doubt about it</option>
+            <option value="Judgmental">Judgement: we see it differently</option>
+            <option value="Projected">Projected from a sample</option>
           </select>
         </div>
         <div class="field">
-          <label>Amount (${esc(currencyCodeFor(eng))}) *</label>
-          <input id="jnAmt" class="input" placeholder="e.g. 45000" />
-        </div>
-        <div class="field">
-          <label>Assertion</label>
-          <input id="jnAssertion" class="input" list="jnAssertionList" placeholder="e.g. Accuracy / Cut-off" />
+          <label for="jnAssertion">Assertion</label>
+          <input id="jnAssertion" class="input" list="jnAssertionList" placeholder="Accuracy" />
           <datalist id="jnAssertionList">
-            ${assertionOptions.map((a) => `<option value="${esc(a)}"></option>`).join("")}
+            ${ASSERTION_CHOICES.map((a) => `<option value="${esc(a)}"></option>`).join("")}
           </datalist>
         </div>
         <div class="field">
-          <label>Status</label>
-          <select id="jnStatus" class="select-input" style="width:100%">
+          <label for="jnOwner">Prepared by</label>
+          <input id="jnOwner" class="input" value="${esc(initials)}" />
+        </div>
+        <div class="field">
+          <label for="jnStatus">Status</label>
+          <select id="jnStatus" class="select-input">
             ${JOURNAL_STATUSES.map((s) => `<option value="${s}" ${s === "Proposed" ? "selected" : ""}>${s}</option>`).join("")}
           </select>
         </div>
-        <div class="field">
-          <label>Owner</label>
-          <input id="jnOwner" class="input" value="${esc(initials)}" placeholder="Initials" />
-        </div>
-        <div class="field">
-          <label>Basis</label>
-          <input id="jnBasis" class="input" list="jnBasisList" placeholder="Factual / Judgmental / Projected" />
-          <datalist id="jnBasisList">
-            <option value="Factual"></option>
-            <option value="Judgmental"></option>
-            <option value="Projected"></option>
-          </datalist>
-        </div>
-        <div class="field">
-          <label>Debit Account *</label>
-          <input id="jnDr" class="input" placeholder="e.g. Prepayments (BS)" />
-        </div>
-        <div class="field">
-          <label>Debit Statement</label>
-          <select id="jnDrStmt" class="select-input" style="width:100%">
-            <option value="BS">Balance Sheet (BS)</option>
-            <option value="PL">Profit &amp; Loss (P&amp;L)</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>Credit Account *</label>
-          <input id="jnCr" class="input" placeholder="e.g. General Expenses (P&amp;L)" />
-        </div>
-        <div class="field">
-          <label>Credit Statement</label>
-          <select id="jnCrStmt" class="select-input" style="width:100%">
-            <option value="PL">Profit &amp; Loss (P&amp;L)</option>
-            <option value="BS">Balance Sheet (BS)</option>
-          </select>
-        </div>
-        <div class="field" style="grid-column:1/-1">
-          <label>Posting evidence ref (required for Adjusted / Posted)</label>
-          <input id="jnPostRef" class="input ctx-mono" placeholder="e.g. GL Batch #418 / CaseWare AJ-01" />
-        </div>
-        <div class="field" style="grid-column:1/-1">
-          <label>Description *</label>
-          <input id="jnDesc" class="input" value="${esc(prefix)}" />
+        <div class="field span-2">
+          <label for="jnPostRef">Proof that the client posted it</label>
+          <input id="jnPostRef" class="input" placeholder="Needed once it is Adjusted or Posted" />
         </div>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn" id="mCancel">Cancel</button>
-        <button type="button" class="btn btn-primary" id="mSaveJnl">Save Journal</button>
+        <button type="button" class="btn btn-primary" id="mSaveJnl">Add the journal</button>
       </div>
     `);
+    // The account says which statement it belongs to, once it is on a lead sheet.
+    for (const id of ["jnDr", "jnCr"]) {
+      document.getElementById(id).addEventListener("input", (event) => {
+        const typed = event.target.value.trim();
+        const known = statementOf.get(typed.split(" ")[0]);
+        if (known?.statement && (typed === known.label || typed === known.code)) {
+          document.getElementById(`${id}Stmt`).value = known.statement;
+          validateJnl();
+        }
+      });
+    }
     document.getElementById("mClose").addEventListener("click", closeModal);
     document.getElementById("mCancel").addEventListener("click", closeModal);
 
+    const withPrefix = (typed) => {
+      const words = typed.trim();
+      return !words || words.startsWith(`${initials} - `) || words.startsWith(prefix.trim()) ? words : `${initials} - ${words}`;
+    };
     function validateJnl() {
       const check = validateJournalEntry({
         type: document.getElementById("jnType").value,
         drStmt: document.getElementById("jnDrStmt").value,
         crStmt: document.getElementById("jnCrStmt").value,
         amount: document.getElementById("jnAmt").value,
-        description: document.getElementById("jnDesc").value,
+        description: withPrefix(document.getElementById("jnDesc").value),
         status: document.getElementById("jnStatus").value,
         postingEvidenceRef: document.getElementById("jnPostRef").value,
       }, eng, state.preferences);
@@ -10978,10 +11058,10 @@ let groupActorName = '';
       const drAccount = document.getElementById("jnDr").value.trim();
       const crAccount = document.getElementById("jnCr").value.trim();
       const amount = document.getElementById("jnAmt").value.trim();
-      const description = document.getElementById("jnDesc").value.trim();
-      if (!drAccount || !crAccount || !amount || !description) {
-        toastProblem("Complete debit, credit, amount, and description.");
-        return;
+      const description = withPrefix(document.getElementById("jnDesc").value);
+      for (const [value, id, words] of [[drAccount, "jnDr", "Choose the debit account."], [crAccount, "jnCr", "Choose the credit account."], [amount, "jnAmt", "Enter the amount."],
+        [document.getElementById("jnDesc").value.trim() !== prefix.trim(), "jnDesc", "Say what the journal corrects."]]) {
+        if (!value) { toastProblem(words, id); return; }
       }
       const type = document.getElementById("jnType").value;
       const amountValue = parseMoney(amount);

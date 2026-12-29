@@ -178,11 +178,16 @@ export default async function audit() {
       await page.fill("#exVar", "2250");
       await shot("exception form filled");
       await page.click("#mSaveEx");
-      await toast(/logged/);
+      await toast(/added/);
     });
     await step("journal form", async () => {
       await page.click("#btnAddJournal");
       await shot("journal form");
+      const known = await page.$eval("#jnAccounts option[value^='6']", (el) => el.value);
+      await page.selectOption("#jnDrStmt", "BS");
+      await page.fill("#jnDr", known);
+      if (await page.inputValue("#jnDrStmt") !== "PL") throw new Error(`${known} did not choose the income statement.`);
+      await page.fill("#jnDesc", "To move the VAT out of the expense");
       await page.fill("#jnAmt", "2250");
       await page.fill("#jnDr", "1180 VAT input");
       await page.fill("#jnCr", "5300 Repairs");
@@ -197,7 +202,14 @@ export default async function audit() {
     await step("close check", () => page.click("#mClose"));
     await step("role switch", async () => { await page.click("#btnRoleSwitcher"); await page.waitForSelector("#roleSwitchForm"); });
     await step("close role", () => page.click("#mClose"));
-    await step("monthly", async () => { await nav("data"); await hub("monthly"); await page.waitForTimeout(400); });
+    await step("monthly", async () => {
+      await nav("data"); await hub("monthly");
+      if (await page.locator("#ledgerMonths tbody tr").count() !== 12) throw new Error("The ledger is not shown for twelve months.");
+      await shot("month by month");
+      await page.selectOption("#monthlyAccount", { index: 3 });
+      await page.waitForSelector(".monthly-bar");
+      await shot("one account by month");
+    });
     await step("settings", async () => { await nav("settings"); await page.waitForTimeout(300); await shot("settings full", { fullPage: true }); });
     await step("setup wizard", async () => { await nav("workpapers"); await page.click('[data-wp-action="wizard"]'); await page.waitForTimeout(300); });
     await step("group planning", async () => { await nav("workpapers"); await page.click('[data-wp-action="groups"]'); await page.waitForTimeout(300); });

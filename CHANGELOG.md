@@ -18,6 +18,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Replacing a wrong or corrected file:** a corrected file for the same period can take the place of the earlier one, with a reason. The earlier one stays on file and in the history. Comparatives carried forward from last year's file can't be replaced.
 - **Work done on a replaced file is caught:** when a trial balance is replaced, Data and Sign-off name the lead sheet accounts that still show the earlier balance, and one click updates them and keeps the journals. When a ledger is replaced, samples chosen from the earlier one have to be chosen again. The comparison has to be run again and an earlier review no longer counts as current.
 - **Unsafe workbooks are refused:** a workbook that would unpack to more than 300 MB is turned away before it is opened, and stray cells far outside the table no longer slow an import down. Macros are never run and links to other workbooks are never followed.
+- **Month by month:** Data shows revenue, cost of sales, margin and costs for each month of the year, straight from the ledger, and any one income or cost account against its average month. The page used to stay empty unless an agent filled it.
+- **Exceptions and journals in plain words:** the forms ask what was expected and what was found. Accounts are chosen from the trial balance, and the statement follows from the account.
 - **Samples from the ledger:** choose a section, tick its accounts and pick from their postings, or use a list from the client. The app shows how many items there are and what they add up to. The population used to be typed in as code.
 - **Your work saves itself:** a change is written to the client's file about a second after you stop typing, and the top bar says whether everything is saved. A file with a sign-off on it is the exception, because saving clears the sign-off. If a save is refused, the reason stays on screen and nothing typed is lost. If someone else changed the same thing, you choose which version to keep.
 - **The screens are tested in a real browser:** every change now runs an audit through the screens on Linux and Windows and keeps a picture of each step. The tooling is for development only and is not in the release.
@@ -57,6 +59,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **New schedule status Recorded:** registers and assessments with no two amounts to compare, such as a share register, read **Recorded** when their entries are complete. They used to read Agreed.
 
 ### Fixed
+- Column headings on the expense, sales and analytical papers follow the file's own year. They always said FY2026 and FY2025.
 - **First open of a new install:** the app stayed on "Loading engagements" until a client existed. It now opens on the welcome page.
 - **Currency and materiality of a new client:** what was entered on the new client form was ignored, so the file was created in US dollars with no materiality. Choosing a country now sets its currency, and you can still pick another.
 - **The cursor stays put:** filling in one cell used to send the cursor and the scroll position back to the top of the page. Typing in planning and completion is also kept if the page reloads.

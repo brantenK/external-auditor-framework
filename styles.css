@@ -739,7 +739,7 @@ th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; color: 
 .wp750-table thead th { background: var(--surface-subtle); font-weight: 600; font-size: 10.5px; letter-spacing: .02em; color: var(--text-muted); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 1; }
 .wp750-table caption { caption-side: top; text-align: left; font-weight: 700; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; padding: 4px 8px 6px; color: var(--text); }
 .wp750-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.wp750-table thead th.num { white-space: normal; overflow-wrap: anywhere; text-align: right; }
+.wp750-table thead th.num { white-space: normal; overflow-wrap: break-word; word-break: normal; text-align: right; }
 .wp750-table .wp750-mono { font-family: var(--mono); font-size: 10.5px; }
 .wp750-total td { font-weight: 700; border-top: 2px solid var(--text); border-bottom: 3px double var(--text); background: var(--surface-subtle); }
 .wp750-attention td { background: var(--amber-soft); }
@@ -760,7 +760,7 @@ th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; color: 
 .wp750-3t thead th { position: static; }
 .wp750-3t input.wp750-input { width: 100%; min-width: 0; font-size: 10.5px; }
 .wp750-3t .wp750-sep { border-left: 2px solid var(--text); }
-.wp750-3t th { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+.wp750-3t th { white-space: normal; overflow-wrap: break-word; line-height: 1.25; }
 .wp750-caption-row th { background: var(--accent-soft); color: var(--text); font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; border-bottom: 1px solid var(--border); }
 .wp750-input { border: 1px solid transparent; background: transparent; font: inherit; font-size: 11.5px; color: var(--text); padding: 3px 4px; border-radius: 4px; min-width: 0; }
 .wp750-input:hover { border-color: var(--border); background: var(--surface); }
@@ -2368,7 +2368,8 @@ th {
 @media (prefers-reduced-motion: reduce) { .record-fold > summary::before { transition: none; } }
 #toast a { color: inherit; font-weight: 700; text-underline-offset: 3px; white-space: nowrap; }
 .sample-tests td { vertical-align: middle; }
-.sample-tests .input, .sample-tests .select-input { width: 100%; min-width: 108px; }
+.sample-tests td:first-child { min-width: 170px; }
+.sample-tests .input, .sample-tests .select-input { width: 100%; min-width: 96px; }
 .sample-tests [data-sample-field="amount"] { text-align: right; font-variant-numeric: tabular-nums; }
 .sample-more td { border-top: 0; padding-top: 0; }
 .sample-more .proc-field { grid-template-columns: 190px minmax(0, 460px); }
@@ -2383,3 +2384,18 @@ th.num { font-family: inherit; }
   .has-rail > .page-index { grid-column: 1; grid-row: 2 / span 40; position: sticky; top: 64px; align-self: start; flex-direction: column; gap: 1px; margin: 0; padding: 0; border: 0; }
   .has-rail > .page-index button { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 7px 10px; border-radius: 6px; text-align: left; }
 }
+
+/* ---------- Dialog forms and the month by month page ---------- */
+.modal-card .inline-form-grid:has(> .span-all) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.modal-card .span-2 { grid-column: span 2; }
+.modal-card .span-all { grid-column: 1 / -1; }
+@media (max-width: 620px) {
+  .modal-card .inline-form-grid:has(> .span-all) { grid-template-columns: minmax(0, 1fr); }
+  .modal-card .span-2 { grid-column: auto; }
+}
+.monthly-pick { min-width: 260px; margin: 0; }
+.monthly-table td.num, .monthly-table th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.monthly-table tfoot th, .monthly-table tfoot td { font-weight: 650; border-top: 2px solid var(--border); }
+.monthly-bar { width: 34%; }
+.monthly-bar i { display: block; height: 10px; border-radius: 5px; background: var(--accent); }
+.monthly-bar i.is-below { background: var(--amber); }
