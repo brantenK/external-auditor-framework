@@ -22,6 +22,7 @@ import {
   findEngagement,
   fullEngagement,
   handleCommand,
+  sameVersion,
   parseEngineJson,
   readJsonSafe,
   readLive,
@@ -854,12 +855,16 @@ async function route(req, res) {
       const section = String(body.section || "").trim();
       if (!section) return fail(res, 422, "ESECTION", "Say which section to open.");
       const changes = body.changes && typeof body.changes === "object" && !Array.isArray(body.changes) ? body.changes : {};
-      const context = await exportContext({ ...fullEngagement(model, meta.id), ...(meta.sealed ? {} : changes) }, section, true);
-      // One at a time, so papers being opened never keep a save waiting for its turn.
-      const turn = paperTurn.then(() => runEngine(PATHS, ["--error-format", "json", "paper-model", "--folder", meta.folderName, "--section", section], { input: JSON.stringify({ context, changes }) }));
+      const read = () => sameVersion(() => fullEngagement(readLive(PATHS.liveFile), meta.id) || fullEngagement(model, meta.id), async (eng) => {
+        const context = await exportContext({ ...eng, ...(eng.sealed ? {} : changes) }, section, true);
+        const result = await runEngine(PATHS, ["--error-format", "json", "paper-model", "--folder", meta.folderName, "--section", section], { input: JSON.stringify({ context, changes }) });
+        const paper = result.code === 0 ? parseEngineJson(result.stdout) : null;
+        return { result, paper, revision: paper?.revision };
+      });
+      // One at a time, so a row of papers being opened never holds up a save.
+      const turn = paperTurn.then(read);
       paperTurn = turn.catch(() => {});
-      const result = await turn;
-      const paper = result.code === 0 ? parseEngineJson(result.stdout) : null;
+      const { result, paper } = await turn;
       if (!paper) return fail(res, 422, "EPAPER", parseEngineJson(result.stderr)?.message || "The paper could not be opened.");
       return sendJson(res, 200, { ok: true, paper });
     }

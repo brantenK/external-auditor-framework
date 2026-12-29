@@ -381,6 +381,18 @@ export function withoutLedger(engagement, heldKey = null) {
   return { ...rest, ledgerKey, ledgerHeld: true };
 }
 
+/**
+ * A paper is made of schedules worked out from the published file and of what the engine reads itself. A save in
+ * between would mix two versions on one paper, so it is made again until both are of the same one.
+ */
+export async function sameVersion(read, build, tries = 4) {
+  for (let attempt = 1; ; attempt += 1) {
+    const engagement = read();
+    const built = await build(engagement);
+    if (!built.revision || built.revision === engagement.revision || attempt >= tries) return built;
+  }
+}
+
 /** Shapes every read payload must carry. */
 export function stamp(model) {
   return { rev: revisionOf(model), syncedAt: model.syncedAt, sourcePath: model.sourcePath };
