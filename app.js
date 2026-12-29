@@ -999,7 +999,7 @@ let groupActorName = '';
         leaving = false;
         return;
       }
-      keepForReload(eng);
+      waiting.forEach(keepForReload);
       event.preventDefault();
     });
     const main = document.getElementById("mainContent");
@@ -1048,19 +1048,28 @@ let groupActorName = '';
   // A reload in the middle of a save: this tab keeps what was not sent yet and picks it up again.
   const RELOAD_KEY = "eaf_unsaved";
 
+  // One entry for each client file with work that was not saved yet.
+  function keptDrafts() {
+    try {
+      const kept = JSON.parse(sessionStorage.getItem(RELOAD_KEY) || "[]");
+      return (Array.isArray(kept) ? kept : [kept]).filter((item) => item && item.id);
+    } catch (_) { return []; /* unreadable, so there is nothing to pick up */ }
+  }
+
   function keepForReload(eng) {
     const { changes, base, history, sent } = eng.draft;
     const sentIds = new Set((sent?.history || []).map((row) => row.id));
     try {
-      sessionStorage.setItem(RELOAD_KEY, JSON.stringify({ id: eng.id, changes, base, history: history.filter((row) => !sentIds.has(row.id)) }));
+      const others = keptDrafts().filter((item) => item.id !== eng.id);
+      sessionStorage.setItem(RELOAD_KEY, JSON.stringify([...others, { id: eng.id, changes, base, history: history.filter((row) => !sentIds.has(row.id)) }]));
     } catch (_) { /* too large to keep: the browser's own warning still shows */ }
   }
 
   function pickUpAfterReload(eng) {
-    let kept = null;
-    try { kept = JSON.parse(sessionStorage.getItem(RELOAD_KEY) || "null"); } catch (_) { /* unreadable, so there is nothing to pick up */ }
-    if (!kept || kept.id !== eng.id) return;
-    sessionStorage.removeItem(RELOAD_KEY);
+    const all = keptDrafts();
+    const kept = all.find((item) => item.id === eng.id);
+    if (!kept) return;
+    sessionStorage.setItem(RELOAD_KEY, JSON.stringify(all.filter((item) => item !== kept)));
     if (eng.sealed) return;
     const draft = ensureDraft(eng);
     Object.assign(draft.changes, kept.changes);
@@ -2328,14 +2337,16 @@ let groupActorName = '';
       }
       const totals = result.totals || {};
       const rows = result.sample || [];
-      const ageing = totals.total !== undefined;
+      const ageing = chosenKind() === "subledger";
+      const buckets = [["current", "Current"], ["days30", "30 days"], ["days60", "60 days"], ["days90", "90 days"], ["days120", "120 days"]]
+        .filter(([key]) => rows.some((row) => row[key] !== undefined && row[key] !== ""));
       const count = `${Number(result.rowCount).toLocaleString("en-US")} ${chosenKind() === "gl" ? "posting" : ageing ? "name" : "account"}${result.rowCount === 1 ? "" : "s"}`;
       const facts = [["Read from the file", count],
         ...(result.minDate ? [["Dates", `${result.minDate} to ${result.maxDate}`]] : []),
-        ...(ageing ? [["Total", amount(totals.total)]] : [["Debits", amount(totals.debit)], ["Credits", amount(totals.credit)]]),
+        ...(ageing ? [["Total", amount(totals.total ?? totals.balance)]] : [["Debits", amount(totals.debit)], ["Credits", amount(totals.credit)]]),
         ...(["tb", "py"].includes(chosenKind()) && totals.balance !== undefined ? [["Adds up to", amount(totals.balance)]] : [])];
       const outBy = chosenKind() === "gl" ? Number(totals.debit || 0) - Number(totals.credit || 0) : Number(totals.balance || 0);
-      const cells = ageing ? [["Name", (r) => r.accountName || r.name || r.description], ["Total", (r) => amount(r.total), 1]]
+      const cells = ageing ? [["Name", (r) => r.accountName || r.name || r.description || r.accountCode], ...buckets.map(([key, words]) => [words, (r) => amount(r[key]), 1]), ["Total", (r) => amount(r.total ?? r.balance), 1]]
         : [...(chosenKind() === "gl" ? [["Date", (r) => r.date], ["Reference", (r) => r.reference]] : []),
           ["Account", (r) => [r.accountCode, r.accountName].filter(Boolean).join(" ")],
           ...(chosenKind() === "gl" ? [["Description", (r) => r.description]] : []),
@@ -7650,7 +7661,16 @@ let groupActorName = '';
   function sampleTestsHtml(eng, sec, block) {
     const samples = sec.code === "700" ? [] : (eng.samples || []).filter((row) => String(row.section || "").trim() === sec.code && row.sampleId);
     if (!samples.length) return "";
-    const tested = samples.filter((sample) => String(testingRow(block, sample.sampleId)?.result || sample.result || "")).length;
+    const differs = (sample, row) => {
+      if (!String(row?.doc?.amount ?? "").trim()) return 0;
+      const shown = parseMoney(row.doc.amount), ledger = parseMoney(sample.amount);
+      return shown === null || ledger === null ? 0 : Math.abs(shown) - Math.abs(ledger);
+    };
+    const tested = samples.filter((sample) => {
+      const row = testingRow(block, sample.sampleId);
+      const result = String(row?.result || sample.result || "");
+      return result && !(result.toLowerCase() === "verified" && Math.abs(differs(sample, row)) > 0.005);
+    }).length;
     return `<div class="card" id="sampleTestsCard">
       <div class="card-header"><div><h2 class="card-title">Samples to test</h2>
         <div class="card-sub">${tested} of ${samples.length} tested. Agree each one to a document that did not come from the ledger.</div></div></div>
@@ -7659,8 +7679,7 @@ let groupActorName = '';
         const id = sample.sampleId;
         const row = testingRow(block, id) || {};
         const result = String(row.result || sample.result || "");
-        const gap = String(row.doc?.amount ?? "").trim() && parseMoney(row.doc.amount) !== null && parseMoney(sample.amount) !== null
-          ? parseMoney(row.doc.amount) - Math.abs(parseMoney(sample.amount)) : 0;
+        const gap = differs(sample, row);
         const field = (key, value, extra = "") => `<input class="input" data-sample-field="${key}" value="${esc(value ?? "")}" aria-label="${esc({ amount: "Amount on the document", evidenceRef: "Evidence", notes: "Note" }[key] || key)} for ${esc(sample.reference || id)}" ${extra} />`;
         const more = result === "Exception" ? `<label class="proc-field"><span>Which exception</span><select class="select-input" data-sample-field="exceptionRef">
               <option value="">Choose the exception</option>${(eng.exceptions || []).map((ex) => `<option value="${esc(ex.id)}" ${row.exceptionRef === ex.id ? "selected" : ""}>${esc(ex.id)} ${esc(String(ex.actual || ex.sourceRef || "").slice(0, 60))}</option>`).join("")}</select></label>
@@ -7669,7 +7688,7 @@ let groupActorName = '';
             `<label class="proc-field"><span>${words}</span><input class="input" data-sample-field="${key}" value="${esc(row[key] || "")}" ${key === "alternativeSupport" ? 'list="wpEvidenceRefs"' : ""} /></label>`).join("") : "";
         const wanting = result === "Verified" && !String(row.evidenceRef || "").trim() ? "Add the evidence to finish this one."
           : result === "Exception" && !row.exceptionRef ? "Choose or add the exception to finish this one."
-          : Math.abs(gap) > 0.005 && result === "Verified" ? `The document differs from the ledger by ${formatMoney2(gap, eng)}.` : "";
+          : Math.abs(gap) > 0.005 && result === "Verified" ? `The document differs from the ledger by ${formatMoney2(gap, eng)}, so it does not agree. Correct the amount, or choose Does not agree.` : "";
         return `<tr data-sample-id="${esc(id)}"><td><strong>${esc(sample.reference || id)}</strong><div class="card-sub">${esc([sample.date, sample.description].filter(Boolean).join(" · "))}</div></td>
           <td class="num">${esc(formatMoney2(sample.amount, eng))}</td>
           <td>${field("amount", row.doc?.amount, 'inputmode="decimal"')}</td>

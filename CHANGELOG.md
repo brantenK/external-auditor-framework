@@ -59,6 +59,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **New schedule status Recorded:** registers and assessments with no two amounts to compare, such as a share register, read **Recorded** when their entries are complete. They used to read Agreed.
 
 ### Fixed
+- A sample outside revenue can't be recorded as agreed when the document shows another amount.
+- A result of the totals or names check counts only for the papers it looked at. After a change, the check has to be run again.
+- Last year's trial balance can only be replaced by a file for the same year.
+- The preview of a customer or supplier ageing shows the ageing columns.
+- Leaving the page keeps unsaved work of every open client, not only the first.
 - Column headings on the expense, sales and analytical papers follow the file's own year. They always said FY2026 and FY2025.
 - **First open of a new install:** the app stayed on "Loading engagements" until a client existed. It now opens on the welcome page.
 - **Currency and materiality of a new client:** what was entered on the new client form was ignored, so the file was created in US dollars with no materiality. Choosing a country now sets its currency, and you can still pick another.
