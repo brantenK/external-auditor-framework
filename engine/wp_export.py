@@ -562,7 +562,12 @@ def export_working_paper_xlsx(
         pct_cell.number_format = "0.0%"
         pct_cell.alignment = Alignment(horizontal="right", vertical="center")
 
-        ws.cell(r, 9, acct.get("status") or None).font = font(False, 10)
+        source_note = str(acct.get("status") or "").strip()
+        if acct.get("adjustmentRefs"):
+            carried = (f"TB {_format_money_text(acct.get('unadjusted'))}, adjusted {_format_money_text(acct.get('adjustments'))}"
+                       f" by {', '.join(map(str, acct['adjustmentRefs']))}")
+            source_note = f"{source_note}; {carried}" if source_note else carried
+        ws.cell(r, 9, source_note or None).font = font(False, 10)
         _style_box(ws, r, 1, 9, border=BOX)
         ws.row_dimensions[r].height = 19
         r += 1

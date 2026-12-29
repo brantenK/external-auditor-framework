@@ -10,7 +10,8 @@ This file defines how any AI coding or audit agent (**OpenAI Codex**, **Claude C
 4. **Pause cleanly at HITL checkpoints.** Whenever `get_workflow_status` or any tool returns `mustPauseForHuman: true`, `pauseRequested: true`, or a pending checkpoint, stop mutating that phase immediately, log your status, and ask the human auditor to review the item in the **Approval Inbox** (or via CLI/HTTP).
 5. **Respect `pauseRequested` telemetry.** Every MCP tool response may include `pauseRequested: true` when the human auditor clicks **Pause Agent** in the UI. When set, stop executing further mutating steps and await resume.
 6. **Use the deterministic engine for all math.** Never estimate TB-GL variances, materiality thresholds, sampling selections, or close-out readiness in prose. Always call the matching MCP tool or engine command.
-7. **Keep the workspace clean.** Never write real client data, personal paths, API keys, or copyrighted standards PDFs into the repository.
+7. **Cover every account.** Each trial balance account with a balance belongs on a lead sheet. If one is left out on purpose, record the auditor's reason in `planning.accountExclusions` (`[{accountCode, reason}]`); never invent a reason to clear a blocker.
+8. **Keep the workspace clean.** Never write real client data, personal paths, API keys, or copyrighted standards PDFs into the repository.
 
 ---
 

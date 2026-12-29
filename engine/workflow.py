@@ -372,6 +372,9 @@ def get_workflow_status(
                 or bool(sc_calc.get("blockers"))
             ):
                 sub_blockers.append(f"{code} {sched_ref}: calculator result has unresolved blockers.")
+    unmapped = (eng.get("adjustedTb") or {}).get("unmappedAccounts") or []
+    if unmapped:
+        sub_blockers.append(f"{len(unmapped)} trial balance account(s) are in no section; map each one or record why it is left out.")
     for s_row in samples:
         if isinstance(s_row, dict) and str(s_row.get("result") or "").strip().casefold() not in {
             "verified", "passed", "closed", "exception", "tested",

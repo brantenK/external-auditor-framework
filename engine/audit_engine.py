@@ -639,6 +639,12 @@ def read_engagement(child: Path, identity=None) -> dict:
     }
     eng["reviewEventId"] = next((event["id"] for event in reversed(history) if "review" in event), "")
     eng["revision"] = revision
+    # A sealed file is shown exactly as it was signed. Otherwise the lead sheets carry
+    # the posted journals even where they were last saved by a version that left them out.
+    eng["leadSheetJournalsUnsaved"] = []
+    if not eng["sealed"]:
+        eng["sections"], eng["leadSheetJournalsUnsaved"] = carry_journals_to_lead_sheets(
+            eng.get("sections") or [], eng.get("journals") or [], _tb_source_rows(child, eng)[0])
     eng["status"] = "SIGNED OFF" if eng["review"].get("final") else "IN REVIEW" if eng["review"].get("prepared") else "DRAFT"
     if eng["status"] == "SIGNED OFF":
         gate = blocking_reasons(child, eng, eng["review"], load_checklist())
@@ -649,6 +655,7 @@ def read_engagement(child: Path, identity=None) -> dict:
         eng["status"] = "SIGNED OFF"
         eng["sealedWorkingCopyChanged"] = seal.get("revision") != revision
     eng["misstatementSummary"] = misstatement_summary(eng)
+    eng["adjustedTb"] = adjusted_tb_summary(eng, child)
     eng["glLines"] = imported_gl_lines(child)
     return eng
 
@@ -771,6 +778,12 @@ def _check_register_shape(value, key: str) -> None:
             value["materialityImpact"], dict
         ):
             raise ValueError("Invalid materialityImpact record.")
+        exclusions = value.get("accountExclusions") or []
+        if not isinstance(exclusions, list) or any(not isinstance(item, dict) for item in exclusions):
+            raise ValueError("accountExclusions must be a list of records.")
+        for item in exclusions:
+            if not str(item.get("accountCode") or "").strip() or not has_reference(item.get("reason")):
+                raise ValueError("Each account left out needs an accountCode and a reason.")
     if key == "completion":
         for field in ("events", "related"):
             if field in value and not isinstance(value[field], list):
@@ -794,6 +807,11 @@ def _check_register_shape(value, key: str) -> None:
                     if isinstance(num_val, bool):
                         raise ValueError(f"afsTieOut.{num_field} must be numeric.")
                     _decimal(num_val, f"afsTieOut.{num_field}")
+            tb_sections = afs_tie.get("tbSections")
+            if tb_sections is not None and (
+                not isinstance(tb_sections, list) or any(not isinstance(code, str) for code in tb_sections)
+            ):
+                raise ValueError("afsTieOut.tbSections must be a list of section codes.")
             if "sourceRef" in afs_tie and afs_tie["sourceRef"] is not None and not isinstance(afs_tie["sourceRef"], str):
                 raise ValueError("afsTieOut.sourceRef must be text.")
     if key == "allocation":
@@ -1050,6 +1068,12 @@ def apply_app_update(child: Path, eng: dict, command: dict, role=None, approval_
                             and _match_risk_procedures(risk, {"procedures": [previous]})
                         }
                 sections_modified |= proc != old_fields
+
+    if updates:
+        journals_next = updates["journals"]["value"] if "journals" in updates else (eng.get("journals") or [])
+        sections_next, journal_sections = carry_journals_to_lead_sheets(
+            sections_next, journals_next, _tb_source_rows(child, eng)[0])
+        sections_modified |= bool(journal_sections or eng.get("leadSheetJournalsUnsaved"))
 
     if planning_modified:
         updates["planning"] = {"base": base.get("planning"), "value": planning_next}
@@ -2018,6 +2042,14 @@ def closeout_readiness(eng: dict, child: Path | None = None) -> dict:
                         coverage_open.append(f"{code}: schedule {ref} conclusion is blank")
 
     coverage_open.extend(_sample_coverage(eng, resolved_child, sections_by_code, exceptions_by_id))
+    adjusted_tb = None if eng.get("sealed") else adjusted_trial_balance(eng, resolved_child)
+    unmapped_accounts = unmapped_tb_accounts(eng, adjusted_tb)
+    if unmapped_accounts:
+        coverage_open.append(_unmapped_accounts_message(unmapped_accounts))
+    if adjusted_tb is not None:
+        coverage_open.extend(adjusted_tb["journalProblems"])
+    for code in eng.get("leadSheetJournalsUnsaved") or []:
+        coverage_open.append(f"{code}: posted journals are not saved in this lead sheet yet; save any change to the file to add them")
 
     for idx, req in enumerate(eng.get("evidenceRequests") or [], start=1):
         if not isinstance(req, dict):
@@ -2086,6 +2118,7 @@ def closeout_readiness(eng: dict, child: Path | None = None) -> dict:
                     _decimal(afs_tie["variance"], "AFS tie-out variance") - tie_variance
                 ) > Decimal("0.005"):
                     completion_open.append("AFS tie-out variance does not match the source totals")
+                completion_open.extend(_afs_tb_problems(afs_tie, eng, adjusted_tb))
         except ValueError:
             completion_open.append("AFS tie-out totals are invalid")
         if afs_tie.get("comparativesAgreed") is not True:
@@ -2166,6 +2199,7 @@ def closeout_readiness(eng: dict, child: Path | None = None) -> dict:
         "samples": sample_open_count,
         "recons": recon_open_count,
         "planning": len(planning_open),
+        "accounts": len(unmapped_accounts),
     }
     return {
         "planning": planning_open,
@@ -2934,7 +2968,306 @@ def _match_journal_account_code(raw_account: str, account_map: dict[str, dict], 
     return head or text
 
 
-def _extract_final_adjusted_tb(src_child: Path, src_eng: dict) -> dict:
+POSTED_JOURNAL_STATUSES = {"Adjusted", "Posted"}
+
+
+def _lead_account_code(acct: dict) -> str:
+    return next((str(acct[key]).strip() for key in ("code", "accountCode", "account", "acct", "accountNumber")
+                 if str(acct.get(key) or "").strip()), "")
+
+
+def _lead_account_name(acct: dict) -> str:
+    return next((str(acct[key]).strip() for key in ("name", "accountName", "description", "label")
+                 if str(acct.get(key) or "").strip()), "")
+
+
+def _posted_journal_effects(journals: list, account_map: dict, name_index: dict) -> dict:
+    """Net effect of every posted journal by account code.
+
+    The lead sheets, the statements tie-out and next year's comparatives all use this
+    one rule: only journals marked Adjusted or Posted change a balance.
+    """
+    effects: dict[str, dict] = {}
+    applied: list[str] = []
+    problems: list[str] = []
+    for jnl in journals or []:
+        if not isinstance(jnl, dict) or str(jnl.get("status") or "").strip() not in POSTED_JOURNAL_STATUSES:
+            continue
+        jid = str(jnl.get("id") or "").strip()
+        try:
+            lines = [
+                (sign, str(jnl.get(f"{side}Account") or "").strip(), _parse_positive_journal_amount(
+                    jnl.get(f"{side}Amount") if jnl.get(f"{side}Amount") not in (None, "") else jnl.get("amount"),
+                    f"Journal {jid} {side}Amount"))
+                for side, sign in (("dr", 1), ("cr", -1))
+            ]
+        except ValueError as exc:
+            problems.append(str(exc))
+            continue
+        codes = [_match_journal_account_code(account, account_map, name_index) for _, account, _ in lines]
+        if not all(codes):
+            problems.append(f"Journal {jid}: name the accounts to debit and credit")
+            continue
+        for (sign, account, amount), code in zip(lines, codes):
+            if code not in account_map:
+                problems.append(f"Journal {jid}: account {account} is not on the trial balance or a lead sheet")
+            effect = effects.setdefault(code, {"amount": Decimal(0), "refs": [], "account": account})
+            effect["amount"] += sign * amount
+            if jid and jid not in effect["refs"]:
+                effect["refs"].append(jid)
+        if jid:
+            applied.append(jid)
+    return {"effects": effects, "applied": applied, "problems": problems}
+
+
+def _tb_row_balance(row: dict, code: str) -> Decimal:
+    if row.get("tbBalance") is not None:
+        return _decimal(row.get("tbBalance"), f"TB {code} balance")
+    if row.get("balance") is not None:
+        return _decimal(row.get("balance"), f"TB {code} balance")
+    return _decimal(row.get("debit", 0), f"TB {code} debit") - _decimal(row.get("credit", 0), f"TB {code} credit")
+
+
+def _tb_source_rows(child: Path | None, eng: dict) -> tuple[list[dict], str]:
+    """Current-year trial balance rows: the import, or the reconciled balances when there is none."""
+    if child is not None:
+        store = load_json(_batches_path(child, "tb"), {"batches": []})
+        rows = [
+            row for batch in (store.get("batches") if isinstance(store, dict) else None) or [] if isinstance(batch, dict)
+            for row in batch.get("rows") or [] if isinstance(row, dict)
+        ]
+        if rows:
+            return rows, "trial balance import"
+    rows = [row for row in eng.get("tbRecons") or []
+            if isinstance(row, dict) and row.get("inTb") is not False and _has_value(row.get("tbBalance"))]
+    return rows, "TB-GL reconciliation" if rows else ""
+
+
+def carry_journals_to_lead_sheets(sections: list, journals: list, tb_rows: list) -> tuple[list, list[str]]:
+    """Set Unadjusted, Adjustments and Final on every lead-sheet account a posted journal touches.
+
+    Safe to repeat: the unadjusted balance is kept, so the result doesn't depend on how
+    often it runs. Accounts without journals are left as the preparer entered them.
+    Returns the sections and the codes of those that changed.
+    """
+    tb_balances: dict[str, Decimal] = {}
+    known: dict[str, dict] = {}
+    names: dict[str, str] = {}
+    for row in tb_rows or []:
+        code = str(row.get("accountCode") or row.get("code") or "").strip()
+        name = str(row.get("accountName") or row.get("name") or "").strip()
+        if not code:
+            continue
+        try:
+            tb_balances[code] = tb_balances.get(code, Decimal(0)) + _tb_row_balance(row, code)
+        except EngineError:
+            continue
+        known[code] = row
+        if name:
+            names[name.casefold()] = code
+    for sec in sections or []:
+        lead = sec.get("leadSheet") if isinstance(sec, dict) else None
+        for acct in (lead.get("accounts") if isinstance(lead, dict) else None) or []:
+            if isinstance(acct, dict) and _lead_account_code(acct):
+                known.setdefault(_lead_account_code(acct), acct)
+                if _lead_account_name(acct):
+                    names.setdefault(_lead_account_name(acct).casefold(), _lead_account_code(acct))
+    effects = _posted_journal_effects(journals, known, names)["effects"]
+
+    result, changed = [], []
+    for sec in sections or []:
+        lead = sec.get("leadSheet") if isinstance(sec, dict) else None
+        accounts = lead.get("accounts") if isinstance(lead, dict) else None
+        if not isinstance(accounts, list):
+            result.append(sec)
+            continue
+        seen: set[str] = set()
+        rows, movement, touched = [], Decimal(0), False
+        for acct in accounts:
+            code = _lead_account_code(acct) if isinstance(acct, dict) else ""
+            effect = effects.get(code) if code and code not in seen else None
+            seen.add(code)
+            updated = _adjusted_lead_account(acct, effect, tb_balances.get(code)) if isinstance(acct, dict) else None
+            if updated is None or updated[0] == acct:
+                rows.append(acct)
+                continue
+            rows.append(updated[0])
+            movement += updated[1]
+            touched = True
+        if not touched:
+            result.append(sec)
+            continue
+        lead = {**lead, "accounts": rows}
+        if lead.get("totalCy") not in (None, ""):
+            try:
+                lead["totalCy"] = _money(_decimal(lead["totalCy"], "Lead sheet total") + movement)
+            except EngineError:
+                pass
+        result.append({**sec, "leadSheet": lead})
+        changed.append(str(sec.get("code") or sec.get("areaId") or "section"))
+    return result, changed
+
+
+def _adjusted_lead_account(acct: dict, effect: dict | None, tb_balance: Decimal | None) -> tuple[dict, Decimal] | None:
+    """Return (account with journals, change in its current-year figure), or None to leave it alone."""
+    carried = isinstance(acct.get("adjustmentRefs"), list)
+    if effect is None and not carried:
+        return None
+
+    def figure(*keys) -> Decimal | None:
+        for key in keys:
+            if acct.get(key) not in (None, ""):
+                return _decimal(acct[key], f"Lead sheet {_lead_account_code(acct)} {key}")
+        return None
+
+    try:
+        recorded = figure("adjustments") or Decimal(0)
+        before = figure("cy", "final", "currentYear", "cyBalance", "currentYearBalance")
+        unadjusted = figure("unadjusted")
+        if unadjusted is None:
+            unadjusted = before - recorded if before is not None else figure("balance", "tb", "tbBalance")
+        prior = figure("py", "priorYear", "pyBalance", "prior", "priorYearBalance") or Decimal(0)
+    except EngineError:
+        return None
+    if unadjusted is None:
+        unadjusted = tb_balance if tb_balance is not None else Decimal(0)
+    if before is None:
+        before = unadjusted + recorded
+    amount = effect["amount"] if effect else Decimal(0)
+    if tb_balance is not None:
+        close = Decimal("0.005")
+        if abs(unadjusted - tb_balance) > close:
+            if abs(unadjusted + tb_balance) <= close:
+                amount = -amount  # the lead sheet shows this credit balance as a positive figure
+            elif not carried and abs(unadjusted - tb_balance - amount) <= close:
+                unadjusted = tb_balance  # the balance entered already included the journals
+            elif not carried and abs(unadjusted + tb_balance + amount) <= close:
+                unadjusted, amount = -tb_balance, -amount
+    final = unadjusted + amount
+    updated = {
+        **acct, "unadjusted": _money(unadjusted), "adjustments": _money(amount),
+        "final": _money(final), "cy": _money(final), "adjustmentRefs": list(effect["refs"]) if effect else [],
+    }
+    if acct.get("variance") not in (None, ""):
+        updated["variance"] = _money(final - prior)
+    if acct.get("variancePct") not in (None, "") and prior:
+        updated["variancePct"] = _money((final - prior) / abs(prior) * 100)
+    return updated, final - before
+
+
+def adjusted_trial_balance(eng: dict, child: Path | None) -> dict | None:
+    """The trial balance after posted journals, or None when the file holds no trial balance."""
+    rows, source = _tb_source_rows(child, eng)
+    if not rows:
+        return None
+    try:
+        return {**_extract_final_adjusted_tb(child, eng, tb_rows=rows, require_balance=False), "source": source}
+    except EngineError:
+        return None
+
+
+def _account_key(value) -> str:
+    """Match 001000 with 1000, as spreadsheets drop leading zeros."""
+    text = str(value or "").strip()
+    return text.lstrip("0") or "0" if text.isdigit() else text.casefold()
+
+
+def _account_sections(eng: dict) -> dict[str, set[str]]:
+    """Account keys each section covers. A section out of scope counts only with a recorded reason."""
+    covered: dict[str, set[str]] = {}
+    for sec in eng.get("sections") or []:
+        if not isinstance(sec, dict):
+            continue
+        lead = sec.get("leadSheet") if isinstance(sec.get("leadSheet"), dict) else {}
+        out_of_scope = sec.get("scoped") is False or (
+            sec.get("scoped") is not True and (sec.get("dormantTemplate") is True or lead.get("dormantTemplate") is True))
+        if out_of_scope and not any(has_reference(holder.get(key)) for holder in (sec, lead)
+                                    for key in ("scopeNote", "rationale", "dormantRationale")):
+            continue
+        section_code = str(sec.get("code") or sec.get("areaId") or "").strip()
+        keys = covered.setdefault(section_code, set())
+        for acct in [*(lead.get("accounts") or []), *(sec.get("accounts") if isinstance(sec.get("accounts"), list) else [])]:
+            if isinstance(acct, dict):
+                code, name = _lead_account_code(acct), _lead_account_name(acct)
+                keys.update(_account_key(value) for value in ((code,) if code else (name,)) if value)
+        if not out_of_scope:
+            for row in eng.get("tbRecons") or []:
+                if isinstance(row, dict) and section_code and str(row.get("section") or "").strip() == section_code:
+                    keys.add(_account_key(row.get("accountCode") or row.get("accountName")))
+    return covered
+
+
+def unmapped_tb_accounts(eng: dict, adjusted_tb: dict | None) -> list[dict]:
+    """Trial balance accounts with a balance that no section covers and nobody has explained."""
+    if adjusted_tb is None:
+        return []
+    covered = set().union(*_account_sections(eng).values()) if eng.get("sections") else set()
+    planning = eng.get("planning") if isinstance(eng.get("planning"), dict) else {}
+    covered |= {_account_key(item.get("accountCode")) for item in planning.get("accountExclusions") or []
+                if isinstance(item, dict) and has_reference(item.get("reason"))}
+    return [
+        {key: row[key] for key in ("accountCode", "accountName", "balance", "unadjustedBalance")}
+        for row in adjusted_tb["rows"]
+        if (abs(row["balance"]) > 0.005 or abs(row["unadjustedBalance"]) > 0.005)
+        and _account_key(row["accountCode"]) not in covered
+    ]
+
+
+def _unmapped_accounts_message(accounts: list[dict]) -> str:
+    largest = sorted(accounts, key=lambda row: -abs(row["balance"]))
+    named = "; ".join(f"{row['accountCode']} {row['accountName']}".strip() + f" ({row['balance']:,.2f})" for row in largest[:5])
+    more = f" and {len(largest) - 5} more" if len(largest) > 5 else ""
+    total = sum(abs(row["balance"]) for row in accounts)
+    count = f"{len(accounts)} trial balance account{'s' if len(accounts) != 1 else ''}"
+    return (f"{count} totalling {total:,.2f} in no section: {named}{more}. "
+            "Add each to a lead sheet, or record why it is left out")
+
+
+def _tb_total_for(tie: dict, eng: dict, adjusted_tb: dict) -> tuple[float, str, list[str]]:
+    """The trial balance figure a tie-out is measured against: total debits, or the sections it names."""
+    codes = list(dict.fromkeys(str(code).strip() for code in tie.get("tbSections") or [] if str(code).strip()))
+    if not codes:
+        return adjusted_tb["totalDebits"], "total debits", []
+    covered = _account_sections(eng)
+    unknown = [code for code in codes if code not in covered]
+    keys = set().union(*(covered.get(code, set()) for code in codes))
+    total = sum((Decimal(str(row["balance"])) for row in adjusted_tb["rows"] if _account_key(row["accountCode"]) in keys), Decimal(0))
+    return _money(total), f"sections {', '.join(codes)}", unknown
+
+
+def _afs_tb_problems(tie: dict, eng: dict, adjusted_tb: dict | None) -> list[str]:
+    if adjusted_tb is None:
+        return []
+    problems = []
+    if not adjusted_tb["balanced"]:
+        problems.append(f"The adjusted trial balance is out of balance by {adjusted_tb['variance']:,.2f}")
+    expected, basis, unknown = _tb_total_for(tie, eng, adjusted_tb)
+    if unknown:
+        problems.append(f"AFS tie-out names sections that are not in scope: {', '.join(unknown)}")
+    entered = abs(_decimal(tie["adjustedTbTotal"], "AFS adjusted TB total"))
+    expected = abs(expected)
+    if abs(entered - Decimal(str(expected))) > Decimal("0.005"):
+        problems.append(f"AFS tie-out: the adjusted TB total entered ({entered:,.2f}) is not the trial balance total "
+                        f"after posted journals ({expected:,.2f}, {basis})")
+    return problems
+
+
+def adjusted_tb_summary(eng: dict, child: Path | None) -> dict | None:
+    """Totals and gaps the app shows beside the tie-out and on the reconciliation page."""
+    adjusted_tb = adjusted_trial_balance(eng, child)
+    if adjusted_tb is None:
+        return None
+    return {
+        **{key: adjusted_tb[key] for key in ("totalDebits", "totalCredits", "variance", "balanced", "source")},
+        "appliedJournalIds": adjusted_tb["appliedJournalIds"],
+        "sectionTotals": {code: _tb_total_for({"tbSections": [code]}, eng, adjusted_tb)[0] for code in _account_sections(eng) if code},
+        "accounts": [{key: row[key] for key in ("accountCode", "accountName", "balance")} for row in adjusted_tb["rows"]],
+        "unmappedAccounts": [] if eng.get("sealed") else unmapped_tb_accounts(eng, adjusted_tb),
+    }
+
+
+def _extract_final_adjusted_tb(src_child: Path | None, src_eng: dict, *, tb_rows: list | None = None,
+                               require_balance: bool = True) -> dict:
     """Extract the source engagement's final adjusted TB (unadjusted CY TB + posted/adjusted journals).
 
     Read-only: never modifies src_child. Falls back to lead-sheet accounts when no
@@ -2951,21 +3284,14 @@ def _extract_final_adjusted_tb(src_child: Path, src_eng: dict) -> dict:
             for acct in ls.get("accounts") or []:
                 if not isinstance(acct, dict):
                     continue
-                code = str(acct.get("code") or "").strip()
+                code = _lead_account_code(acct)
                 if code:
                     if sec_code and code not in section_by_code:
                         section_by_code[code] = sec_code
                     lead_accounts.append((sec_code, acct))
 
-    tb_store = load_json(_batches_path(src_child, "tb"), {"batches": []})
-    tb_batches = tb_store.get("batches") if isinstance(tb_store, dict) else []
-    tb_rows = [
-        row
-        for batch in (tb_batches or [])
-        if isinstance(batch, dict)
-        for row in (batch.get("rows") or [])
-        if isinstance(row, dict)
-    ]
+    if tb_rows is None:
+        tb_rows = _tb_source_rows(src_child, {})[0]
 
     account_map: dict[str, dict] = {}
     name_index: dict[str, str] = {}
@@ -2974,16 +3300,11 @@ def _extract_final_adjusted_tb(src_child: Path, src_eng: dict) -> dict:
     if tb_rows:
         for row in tb_rows:
             code = str(row.get("accountCode") or row.get("code") or "").strip()
+            if not code and not require_balance:
+                code = str(row.get("accountName") or row.get("name") or "").strip()
             if not code:
                 continue
-            if row.get("tbBalance") is not None:
-                bal = _decimal(row.get("tbBalance"), f"TB {code} balance")
-            elif row.get("balance") is not None:
-                bal = _decimal(row.get("balance"), f"TB {code} balance")
-            else:
-                dr = _decimal(row.get("debit", 0), f"TB {code} debit")
-                cr = _decimal(row.get("credit", 0), f"TB {code} credit")
-                bal = dr - cr
+            bal = _tb_row_balance(row, code)
             acct_name = str(row.get("accountName") or row.get("name") or "").strip()
             sec_code = str(row.get("section") or section_by_code.get(code, "")).strip()
             if code in account_map:
@@ -3001,7 +3322,7 @@ def _extract_final_adjusted_tb(src_child: Path, src_eng: dict) -> dict:
                 name_index[acct_name.casefold()] = code
     else:
         for sec_code, acct in lead_accounts:
-            code = str(acct.get("code") or "").strip()
+            code = _lead_account_code(acct)
             if not code or code in account_map:
                 continue
             raw_bal = acct.get("final") if acct.get("final") not in (None, "") else acct.get("cy", 0)
@@ -3019,57 +3340,27 @@ def _extract_final_adjusted_tb(src_child: Path, src_eng: dict) -> dict:
                 name_index[acct_name.casefold()] = code
 
     applied_journal_ids: list[str] = []
+    journal_problems: list[str] = []
     if source_type == "tb_import":
-        for jnl in src_eng.get("journals") or []:
-            if not isinstance(jnl, dict):
-                continue
-            j_type = str(jnl.get("type") or "").strip().upper()
-            status = str(jnl.get("status") or "").strip()
-            should_apply = (
-                (j_type == "AUD" and status in {"Adjusted", "Posted"})
-                or (j_type == "RCL" and status not in {"Rejected", "Waived", "Unadjusted"})
-                or (j_type == "OVR" and status in {"Adjusted", "Posted"})
-            )
-            if not should_apply:
-                continue
-            try:
-                dr_amt = _parse_positive_journal_amount(
-                    jnl.get("drAmount") if jnl.get("drAmount") not in (None, "") else jnl.get("amount"),
-                    f"Journal {jnl.get('id', '')} drAmount",
-                )
-                cr_amt = _parse_positive_journal_amount(
-                    jnl.get("crAmount") if jnl.get("crAmount") not in (None, "") else jnl.get("amount"),
-                    f"Journal {jnl.get('id', '')} crAmount",
-                )
-            except ValueError:
-                continue
-            dr_code = _match_journal_account_code(str(jnl.get("drAccount") or ""), account_map, name_index)
-            cr_code = _match_journal_account_code(str(jnl.get("crAccount") or ""), account_map, name_index)
-            if not dr_code or not cr_code:
-                continue
-            if dr_code not in account_map:
-                account_map[dr_code] = {
-                    "accountCode": dr_code,
-                    "accountName": str(jnl.get("drAccount") or dr_code).strip(),
-                    "section": section_by_code.get(dr_code, ""),
+        known = dict(account_map)
+        for sec_code, acct in lead_accounts:
+            code = _lead_account_code(acct)
+            known.setdefault(code, acct)
+            if _lead_account_name(acct):
+                name_index.setdefault(_lead_account_name(acct).casefold(), code)
+        posted = _posted_journal_effects(src_eng.get("journals") or [], known, name_index)
+        applied_journal_ids, journal_problems = posted["applied"], posted["problems"]
+        for code, effect in posted["effects"].items():
+            if code not in account_map:
+                account_map[code] = {
+                    "accountCode": code,
+                    "accountName": _lead_account_name(known.get(code, {})) or effect["account"],
+                    "section": section_by_code.get(code, ""),
                     "unadjustedBalance": Decimal(0),
                     "adjustmentAmount": Decimal(0),
-                    "sourceRef": str(jnl.get("id") or "").strip(),
+                    "sourceRef": effect["refs"][0] if effect["refs"] else "",
                 }
-            if cr_code not in account_map:
-                account_map[cr_code] = {
-                    "accountCode": cr_code,
-                    "accountName": str(jnl.get("crAccount") or cr_code).strip(),
-                    "section": section_by_code.get(cr_code, ""),
-                    "unadjustedBalance": Decimal(0),
-                    "adjustmentAmount": Decimal(0),
-                    "sourceRef": str(jnl.get("id") or "").strip(),
-                }
-            account_map[dr_code]["adjustmentAmount"] += dr_amt
-            account_map[cr_code]["adjustmentAmount"] -= cr_amt
-            jid = str(jnl.get("id") or "").strip()
-            if jid:
-                applied_journal_ids.append(jid)
+            account_map[code]["adjustmentAmount"] += effect["amount"]
 
     rows: list[dict] = []
     by_code: dict[str, dict] = {}
@@ -3098,7 +3389,7 @@ def _extract_final_adjusted_tb(src_child: Path, src_eng: dict) -> dict:
 
     variance = total_debits - total_credits
     balanced = abs(variance) <= Decimal("0.005")
-    if source_type == "tb_import" and rows and not balanced:
+    if require_balance and source_type == "tb_import" and rows and not balanced:
         raise ValueError(
             f"Source engagement final adjusted TB is out of balance by {_money(variance)} "
             f"(debits {_money(total_debits)} vs credits {_money(total_credits)})."
@@ -3112,6 +3403,7 @@ def _extract_final_adjusted_tb(src_child: Path, src_eng: dict) -> dict:
         "variance": _money(variance),
         "balanced": balanced,
         "appliedJournalIds": applied_journal_ids,
+        "journalProblems": journal_problems,
         "sourceType": source_type,
     }
 
@@ -3191,7 +3483,7 @@ def _roll_forward_sections(
             for prior_account in prior_lead.get("accounts") or []:
                 if not isinstance(prior_account, dict):
                     continue
-                code = str(prior_account.get("code") or "").strip()
+                code = _lead_account_code(prior_account)
                 if code and code in adjusted_by_code:
                     prior_final = adjusted_by_code[code]["balance"]
                 elif prior_account.get("final") not in (None, ""):
@@ -6933,6 +7225,15 @@ def export_closeout(folder: str) -> dict:
                          f"{row.get('crAccount', '')} | {row.get('amount', '')} | {row.get('status', '')} |")
     else:
         lines.append("No journals proposed.")
+    exclusions = (eng.get("planning") or {}).get("accountExclusions") or []
+    if exclusions:
+        balances = {row["accountCode"]: row["balance"] for row in (eng.get("adjustedTb") or {}).get("accounts", [])}
+        lines += ["", "## Accounts left out of the audit sections", "", "| Account | Balance | Reason | Recorded by |", "|---|---|---|---|"]
+        for row in exclusions:
+            balance = balances.get(str(row.get("accountCode") or "").strip())
+            lines.append(f"| {row.get('accountCode', '')} {row.get('accountName', '')} | "
+                         f"{f'{balance:,.2f}' if balance is not None else 'not on the trial balance'} | "
+                         f"{row.get('reason', '')} | {row.get('recordedBy', '')} |")
     misstatements = misstatement_summary(eng)
     lines += [
         "",

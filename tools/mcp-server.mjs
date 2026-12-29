@@ -749,7 +749,7 @@ export const MCP_TOOLS = [
   // ---- Planning, Risk & Recon (4) ----
   {
     name: "update_planning",
-    description: "Update engagement planning fields (engagementProfile, riskAssessment, walkthroughs, strategy, etc.) as preparer.",
+    description: "Update engagement planning fields (engagementProfile, riskAssessment, walkthroughs, strategy, etc.) as preparer. planning.accountExclusions records trial balance accounts deliberately left out of every section: [{accountCode, reason}].",
     inputSchema: {
       type: "object",
       properties: {
