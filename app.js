@@ -1058,6 +1058,7 @@ let groupActorName = '';
   }
 
   function markPending(eng, ...keys) {
+    if (disk.get(eng.id)?.sealed) return;
     const draft = ensureDraft(eng);
     const remote = disk.get(eng.id);
     keys.forEach((key) => {
@@ -1335,7 +1336,7 @@ let groupActorName = '';
       const names = (status.principals || []).map((item) => `${item.principal} (${item.role})`).join(", ");
       return `<div class="banner banner-ok" role="status"><strong>Signed approval is required.</strong> Enrolled identities: ${esc(names)}. Each protected action needs that signer's detached receipt.</div>`;
     }
-    return `<div class="banner banner-info" role="status"><strong>Manual approval is active.</strong> No signing identities are enrolled. Enroll each public key with audit_engine.py enroll-signer. Private keys stay with the signer.</div>`;
+    return '<p class="card-sub approval-note">Approvals are recorded by the name each person gives.</p>';
   }
 
   function sendAppCommand(eng, fields, expected = disk.get(eng.id)) {
@@ -1692,8 +1693,10 @@ let groupActorName = '';
       main.innerHTML = '<p class="card-sub" role="status">' + ((refreshing || (adapter.mode === "server" && connected)) ? "Loading engagement records..." : "Engagement records are unavailable. Refresh to try again.") + '</p>';
       return;
     }
-    if (eng.sealed && ["workpapers", "wizard", "planning", "allocation", "sections", "exceptions", "setup", "leadsheets"].includes(activeTab)) {
-      main.innerHTML = '<p class="card-sub">This engagement is sealed. Open Completion &amp; Reporting to verify the archive or request reopening.</p>';
+    if (eng.sealed && ["wizard", "allocation", "sections"].includes(activeTab)) {
+      main.innerHTML = `<div class="banner banner-info"><div><strong>This file is sealed.</strong> Its setup can't be changed. You can still read every working paper.</div>
+        <button type="button" class="btn btn-sm" id="btnReadPapers">Read the working papers</button></div>`;
+      document.getElementById("btnReadPapers").addEventListener("click", () => switchTab("workpapers", true));
       return;
     }
     if (activeTab === "workpapers") renderWorkpapersTab(main);
@@ -1710,6 +1713,20 @@ let groupActorName = '';
     else if (activeTab === "review") renderReviewTab(main);
     else if (activeTab === "exceptions") renderExceptionsTab(main);
     else if (activeTab === "setup") renderSetupTab(main);
+    if (eng.sealed && ["workpapers", "planning", "leadsheets", "exceptions", "setup"].includes(activeTab)) lockForReading(main);
+  }
+
+  // A sealed file opens as it was signed: everything can be read, and nothing can be typed.
+  const READING_CONTROLS = "[data-wp-select], [data-wp-sheet], [data-wp-class], [data-lead], [data-go], [data-closeout-tab], #wpIndexSearch, #wpDetailExport, #btnExportWpXlsx, #btnRollForward, [data-review-action], summary";
+  function lockForReading(main) {
+    main.querySelectorAll("input, select, textarea, button").forEach((el) => {
+      if (el.matches(READING_CONTROLS)) return;
+      if (el.tagName === "BUTTON") el.hidden = true;
+      else if (el.matches("input:not([type=checkbox]):not([type=radio]):not([type=file]), textarea")) el.readOnly = true;
+      else el.disabled = true;
+    });
+    main.querySelectorAll(".file-button, .evidence-dropzone").forEach((el) => { el.hidden = true; });
+    main.insertAdjacentHTML("afterbegin", '<div class="banner banner-info reading-note"><div><strong>This file is sealed.</strong> You are reading it as it was signed. A partner can reopen it under Review, Sign-off.</div></div>');
   }
 
   function renderWelcome(container) {
@@ -2508,7 +2525,7 @@ let groupActorName = '';
     const el = (suffix) => document.getElementById("dataSample" + suffix);
     const from = () => document.querySelector('[name="dataSampleFrom"]:checked')?.value || "list";
     const section = () => sections.find((sec) => sec.code === el("Section").value);
-    const paperText = (sec, ref) => formatWpRefForScheme(ref, wpFindAreaDef(sec.areaId || sec.code)) || ref;
+    const paperText = (sec, ref) => formatWpRefForScheme(ref, wpFindAreaDef(sec.areaId || sec.code) || wpLegacyLeadAreaDef(sec.code)) || ref;
     // The file keeps one reference whichever numbering is on screen.
     const paperRef = () => {
       const sec = section();
@@ -2599,6 +2616,8 @@ let groupActorName = '';
         ...(approvedMethod === "random_seed" ? { seed: Math.floor(Math.random() * 1e9) } : {}),
         usePmThreshold: el("UsePm").checked, includeCredits: mixed || paper === "700.75",
         replacementReason: el("Replacement").value.trim(),
+        // Which ledger this was chosen from, so the file can say when that ledger has been replaced.
+        ...(from() === "ledger" ? { populationVersion: `Ledger ${(eng.importedFiles || []).filter((file) => file.kind === "gl").map((file) => file.batchId).join("+")}` } : {}),
       };
       const button = el("Submit");
       button.disabled = true;
@@ -2607,7 +2626,7 @@ let groupActorName = '';
         eng, op: "select-sample", input,
         validate: (result) => result?.saved === true && Boolean(result.designId),
         onDone: closeModal,
-        successMessage: (result) => `${result.size} item${result.size === 1 ? "" : "s"} chosen for ${paperText(sec, paper)}. They are listed under Sample selections.`,
+        successMessage: (result) => `${result.size} item${result.size === 1 ? "" : "s"} chosen for ${paperText(sec, paper)}. They are listed under Samples.`,
       });
       if (!ok && el("Submit")) { button.disabled = false; button.textContent = "Choose the sample"; }
     });
@@ -2885,6 +2904,23 @@ let groupActorName = '';
   }
 
   function bindTbCoverage(eng) {
+    document.getElementById("btnUpdateLeadSheets")?.addEventListener("click", () => {
+      const named = eng.replacedSourceEffects?.leadSheets || [];
+      // How a client's balance is split over lead sheets is the auditor's call, so those are left for them.
+      const codes = named.flatMap((item) => item.accounts.map(wpNormalizeAccountKey));
+      const split = codes.filter((code, i) => codes.indexOf(code) !== i);
+      const whole = named.map((item) => ({ ...item, accounts: item.accounts.filter((code) => !split.includes(wpNormalizeAccountKey(code))) }));
+      const filled = CAT.fillLeadSheets(eng, { now: nowLocal(), idSuffix: Date.now().toString(36).slice(-4), replaceBalances: whole });
+      if (split.length) toastProblem(`${[...new Set(split)].join(", ")} ${split.length === 1 ? "is" : "are"} on more than one lead sheet. Enter the new balance there yourself.`);
+      if (!filled.updated.length) return;
+      eng.sections = filled.sections;
+      eng.replacedSourceEffects = { ...eng.replacedSourceEffects, leadSheets: named.map((item) => ({ ...item, accounts: item.accounts.filter((code) => split.includes(wpNormalizeAccountKey(code))) })).filter((item) => item.accounts.length) };
+      markPending(eng, "sections");
+      const action = `Updated ${filled.updated.length} lead sheet balance(s) to the replaced trial balance`;
+      appendHistoryEntry(eng, { actor: effectiveInitials("AUD"), phase: "02 - Planning & Materiality", section: "Trial balance coverage", action, summary: action, sources: [], evidenceStatus: "Attempted" });
+      saveState();
+      renderMainContent();
+    });
     const card = document.getElementById("tbCoverageCard");
     if (!card) return;
     const saved = (key, action) => {
@@ -3065,6 +3101,17 @@ let groupActorName = '';
 
   let reconShowAll = false;
 
+  // Work that still rests on a file the client has since corrected.
+  function replacedNotice(eng) {
+    const { leadSheets = [], samples = [] } = eng.sealed ? {} : eng.replacedSourceEffects || {};
+    const accounts = leadSheets.reduce((n, item) => n + item.accounts.length, 0);
+    const rows = (eng.samples || []).filter((row) => samples.includes(row.sampleId));
+    const papers = [...new Set(rows.map((row) => `${schemeRefForArea(row.section) || row.section}`))];
+    return (accounts ? `<div class="banner banner-warn" id="replacedTb"><div><strong>The trial balance was replaced.</strong> ${accounts} account${accounts === 1 ? "" : "s"} on the lead sheets still show${accounts === 1 ? "s" : ""} the earlier balance.</div>
+        <button type="button" class="btn btn-sm btn-primary" id="btnUpdateLeadSheets">Update the lead sheets</button></div>` : "")
+      + (rows.length ? `<div class="banner banner-warn" id="replacedGl"><div><strong>The ledger was replaced.</strong> The sample${papers.length === 1 ? "" : "s"} for ${esc(papers.join(", "))} came from the earlier one. Choose ${papers.length === 1 ? "it" : "them"} again.</div></div>` : "");
+  }
+
   function renderDataTab(container) {
     const eng = getActiveEngagement();
     const recons = eng.tbRecons || [];
@@ -3132,6 +3179,7 @@ let groupActorName = '';
           }).join("")}
         </ul>
       </div>
+      ${replacedNotice(eng)}
       ${eng.opexPack ? `<div class="banner ${eng.opexPack.stale ? "banner-warn" : "banner-info"}"><div><strong>Operating expenses working paper · Draft</strong>
         <div class="card-sub">${esc(eng.opexPack.workbook)} · ${eng.opexPack.stale ? "Sources or materiality changed. Review the selection before using it."
           : `${esc(eng.opexPack.selected)} selected · evidence testing outstanding`}</div></div></div>` : ""}
@@ -3397,122 +3445,257 @@ let groupActorName = '';
   }
 
   const reviewLabels = {
-    check: "Record checklist result", raise: "Raise review point", clear: "Clear review point",
-    prepared: "Submit for senior review", reviewed: "Record senior review approval",
-    final: "Record partner sign-off", reopen: "Reopen review", seal: "Seal archive",
-    unseal: "Unseal / reopen archive", verify: "Verify archive integrity",
-    "recover-archive": "Request archive recovery",
+    check: "Record the result", raise: "Raise a point", clear: "Clear the point",
+    prepared: "Submit for review", reviewed: "Approve the review",
+    final: "Sign off", reopen: "Reopen", seal: "Seal the file",
+    unseal: "Reopen the sealed file", verify: "Check the sealed file",
+    "recover-archive": "Recover the sealed file",
   };
 
   function reviewChecklist(eng) {
     return eng.checklistDefinition || CAT.SENIOR_REVIEW_CHECKLIST;
   }
 
+  // Where to go to clear a requirement: [screen, what to open or focus there].
   function closeoutTarget(area, reason) {
     if (area === "planning") {
       if (/^AC-\d{2}$/.test(reason)) return ["planning", `[data-ac-status="${reason}"]`];
       if (reason.startsWith("Independence")) return ["planning", "#indConfirmed"];
+      if (reason.startsWith("Engagement profile")) return ["planning", "#profEngagementType, [data-profile-field]"];
+      if (/materiality/i.test(reason)) return ["setup", "#matOm, #matConfirmedBy"];
+      if (reason.startsWith("Service organisation")) return ["planning", "#serviceOrganisationsCard input"];
+      if (reason.startsWith("Relying on a control")) return ["planning", "#controlTestsCard input, #controlTestsCard textarea"];
+      if (/walkthrough|control/i.test(reason)) return ["planning", "[data-wt-row], #btnAddWalkthrough"];
       return ["planning", "#btnAddRisk"];
     }
     if (area === "completion") {
       if (/^RP-\d{2}$/.test(reason)) return ["completion", `[data-rep-status="${reason}"]`];
       if (reason.startsWith("Going concern")) return ["completion", "#gcConclusion"];
-      if (reason.startsWith("AFS")) return ["completion", "#repAfsDate"];
+      if (reason.startsWith("AFS approval")) return ["completion", "#repAfsDate"];
+      if (reason.startsWith("AFS")) return ["completion", "#afsAdjustedTbTotal"];
+      if (reason.startsWith("Audit opinion")) return ["completion", "#repOpinion"];
+      if (reason.startsWith("Control weakness")) return ["completion", "#controlDeficienciesCard input"];
+      if (/reportable irregularit/i.test(reason)) return ["completion", "#irregularitiesCard select"];
+      if (reason.startsWith("Other information")) return ["completion", "#otherInformationCard input"];
+      if (reason.startsWith("Final analytical")) return ["completion", "#faConclusion"];
+      if (reason.startsWith("Accounting estimates")) return ["completion", "[data-est-field]"];
       return ["completion", "[data-ev-field], #btnAddEvent"];
     }
     if (reason === "No audit sections configured") return ["wizard", ""];
-    const code = reason.split(": ", 1)[0];
-    return ["sections", `[data-audit-section="${CSS.escape(code)}"] [data-edit-sec]`];
+    if (/: the trial balance was replaced/.test(reason)) return ["data", "#btnUpdateLeadSheets"];
+    if (/^(TB-to-GL|TB-GL|GL reconciliation|Evidence request)|accounts? .*in no section|not covered/i.test(reason)) return ["data", ""];
+    if (/^Journal /.test(reason)) return ["exceptions", ""];
+    const sample = /^Sample .+? \((\S+) [^)]*\):/.exec(reason);
+    if (sample) return ["paper", sample[1]];
+    return ["paper", reason.replace(/^Risk .*?(?:: section | in )(\S+).*$/, "$1").split(/[: ]/, 1)[0]];
   }
 
-  const closeoutLabels = { planning: "Planning & Risk", coverage: "Assertion coverage", completion: "Completion & Reporting" };
+  const PROFILE_WORDS = {
+    engagementType: "type of engagement", mandate: "mandate", continuanceOrAcceptance: "why it was accepted or continued",
+    teamResponsibilities: "who does what", timetable: "timetable", approvalEvidence: "evidence of approval",
+  };
+
+  // The engine's requirement in the words an auditor would use.
+  function plainReason(reason) {
+    const listed = [...CAT.ACCEPTANCE_ITEMS, ...CAT.REPRESENTATION_ITEMS].find((item) => item.id === reason);
+    if (listed) return listed.label;
+    const text = String(reason);
+    const profile = /^Engagement profile incomplete: (.+)$/.exec(text);
+    if (profile) return `Fill in the engagement details: ${profile[1].split(", ").map((key) => PROFILE_WORDS[key] || key).join(", ")}`;
+    return ({
+      "Confirmed engagement materiality (OM, PM, CT)": "Have a partner confirm materiality",
+      "Independence conclusion and reasoning": "Conclude on independence and say why",
+      "Risk register and audit responses": "Record the risks and how the audit responds to them",
+      "TB-to-GL reconciliations missing": "Compare the trial balance to the ledger",
+      "AFS tie-out needs adjusted TB and financial statement totals": "Agree the financial statements to the trial balance",
+      "AFS comparatives not agreed": "Agree last year's figures in the financial statements",
+      "AFS cash flow statement not agreed": "Agree the cash flow statement",
+      "AFS approval date and reporting checklist": "Enter the date the statements were approved, and finish the reporting checklist",
+      "Audit opinion, basis, sign-off and date": "Record the opinion, its basis, who decided it and when",
+      "Going concern assessment and evidence": "Conclude on going concern, with the period and evidence",
+      "Subsequent event treatment and evidence": "Decide how each later event is treated, with evidence",
+      "AFS tie-out record is missing or invalid": "Agree the financial statements to the trial balance",
+    })[text] || text
+      .replace(/^Final analytical procedures remain open.*$/, "Finish the final analytical review")
+      .replace(/^Accounting estimates evaluation remains open.*$/, "Conclude on the accounting estimates")
+      .replace(/^(\S+): the trial balance was replaced and this lead sheet .* balance of (.+); update the lead sheets$/, "Update lead sheet $1: the client replaced the trial balance ($2)")
+      .replace(/^AFS /, "Financial statements: ").replace(/^TB-GL /, "Trial balance to ledger: ");
+  }
+
+  // Everything that stands between this file and sign-off, in the order the work is done.
+  function signoffGaps(eng) {
+    const out = eng.closeoutReadiness || {};
+    const list = (area) => (Array.isArray(out[area]) ? out[area] : []);
+    const gaps = [];
+    const add = (key, title, items) => { if (items.length) gaps.push({ key, title, items }); };
+    const go = (area, reason) => ({ text: plainReason(reason), to: closeoutTarget(area, reason) });
+    add("planning", "Planning", list("planning").map((reason) => go("planning", reason)));
+    const data = [];
+    const papers = new Map();
+    for (const reason of list("coverage")) {
+      const to = closeoutTarget("coverage", reason);
+      const sec = to[0] === "paper" && leadSheetSection(eng, to[1]);
+      if (!sec) { data.push({ text: plainReason(reason), to: to[0] === "paper" ? ["data", ""] : to }); continue; }
+      if (!papers.has(sec.code)) papers.set(sec.code, { sec, open: [], notes: [], samples: new Set() });
+      const sample = /^Sample (.+?) \(/.exec(reason);
+      if (sample) { papers.get(sec.code).samples.add(sample[1]); continue; }
+      const rest = reason.startsWith(`${to[1]}: `) ? reason.slice(to[1].length + 2) : reason;
+      if ((sec.assertions || []).includes(rest) || /^lead schedule procedure .* remains open$/.test(rest)) papers.get(sec.code).open.push(rest);
+      else if (/conclusion is blank$/.test(rest)) papers.get(sec.code).notes.push(/^schedule (\S+)/.test(rest) ? `conclude on ${RegExp.$1}` : "write the conclusion");
+      else papers.get(sec.code).notes.push(rest);
+    }
+    add("data", "Client records and evidence", data);
+    add("papers", "Working papers", [...papers.values()].map(({ sec, open, notes, samples }) => {
+      const progress = sectionProgress(sec);
+      const left = progress.total - progress.done;
+      const parts = [open.length && left ? `${left} of ${progress.total} procedures to finish` : open.length ? "procedures to finish" : "",
+        samples.size ? `${samples.size} sample item${samples.size === 1 ? "" : "s"} to test` : "", ...notes].filter(Boolean);
+      return { name: `${schemeRefForArea(sec.areaId || sec.code)} ${sec.name || ""}`.trim(), text: parts.slice(0, 3).join(", ") + (parts.length > 3 ? ` and ${parts.length - 3} more` : ""), to: ["paper", sec.code] };
+    }));
+    const openExceptions = (eng.exceptions || []).filter((row) => !/^(closed|cleared|resolved)$/i.test(String(row.status || "")));
+    const findings = eng.reviewGate?.exceptions?.length ?? openExceptions.length;
+    add("findings", "Exceptions", findings ? [{ text: `${findings} exception${findings === 1 ? "" : "s"} still open`, to: ["exceptions", ""] }] : []);
+    add("completion", "Completion", list("completion").map((reason) => go("completion", reason)));
+    const checks = Object.entries(eng.reviewGate?.mandatory || {}).filter(([id]) => /^(SR-\d+|OPEX)$/.test(id));
+    const names = new Map(reviewChecklist(eng).map((item) => [item.id, item]));
+    add("checks", "Review checks", checks.map(([id, state]) => ({
+      text: (names.get(id) ? checkWords(names.get(id)).title : state) + (state === "Pending" || !names.get(id) ? "" : ` (${state.toLowerCase()})`), to: ["review", `[data-review-item="${id}"]`],
+    })));
+    return gaps;
+  }
+
+  const CHECK_WORDS = {
+    "SR-01": ["Materiality is confirmed for this client", "Set for this year, not copied from last year or another client."],
+    "SR-02": ["Every account agrees to the ledger", "Each account is compared on its own and every difference is explained."],
+    "SR-03": ["The totals in the working papers add up", "The app checks every total on every working paper."],
+    "SR-04": ["No other client's name appears", "The app looks through every working paper for names listed under Settings."],
+    "SR-05": ["CaseWare links are safe", "Only for a file linked to CaseWare. Otherwise record it as not applicable, with a reason."],
+  };
+  const checkWords = (item) => ({ title: CHECK_WORDS[item.id]?.[0] || item.title, detail: CHECK_WORDS[item.id]?.[1] || item.detail });
+
+  function goTo([tab, target]) {
+    if (tab === "paper") {
+      selectWorkpapersKey(target);
+      activeLeadSheetSheet = "procedures";
+      switchTab("workpapers", true);
+      return;
+    }
+    if (tab === "planning") { wpSelectedKey = "planning"; switchTab("workpapers", true); } else switchTab(tab, true);
+    if (!target) return;
+    const field = document.querySelector(target);
+    field?.scrollIntoView({ block: "center" });
+    field?.focus({ preventScroll: true });
+  }
 
   function renderReviewTab(container) {
     const eng = getActiveEngagement();
     const review = eng.review || {};
-    const issues = Object.entries(review.points || {});
+    const points = Object.entries(review.points || {});
     const items = reviewChecklist(eng);
-    const { blocking, notStarted, exceptions: openExceptions } = reviewProgress(eng);
-    const outstanding = blocking;
-    const disabled = !connected || !disk.has(eng.id) || pendingChanges(eng);
-    const locked = disabled || review.final || eng.sealed;
-    const button = (action, item, disable, label = reviewLabels[action]) =>
-      `<button type="button" class="btn btn-sm" data-review-action="${esc(action)}" data-review-item="${esc(item || "")}" ${disable ? "disabled" : ""}>${esc(label)}</button>`;
-    const gateReason = eng.reviewGate?.mandatory || {};
-    const readiness = Object.entries(eng.closeoutReadiness || {}).filter(([, reasons]) => Array.isArray(reasons) && reasons.length);
-    const cannotApprove = disabled || eng.sealed || !review.prepared || outstanding || !eng.closeoutReadiness || readiness.length;
-    const signoffReason = eng.sealed ? "This file is already sealed."
-      : disabled ? "Connect the engagement and sync pending changes."
-      : !eng.closeoutReadiness ? "Refresh to load the close-out requirements."
-      : readiness.length ? "Complete the outstanding close-out requirements."
-      : outstanding ? "Resolve the mandatory checks, blocking findings and open exceptions shown above."
-      : review.prepared?.role !== "preparer" ? "Submit this revision for senior review."
-      : review.reviewed?.role !== "reviewer" ? "Record independent senior review approval." : "";
-    const record = (entry) => entry
-      ? `${esc(entry.actor)} · ${esc(entry.date)}<br><span class="card-sub">${esc(entry.reference)}${entry.approvalSource ? `<br>Approval: ${esc(entry.approvalSource)}` : ""}</span>`
-      : "Pending";
+    const gate = eng.reviewGate?.mandatory || {};
+    const waiting = !connected || !disk.has(eng.id) || pendingChanges(eng);
+    const locked = waiting || review.final || eng.sealed;
+    const gaps = signoffGaps(eng);
+    const openPoints = points.filter(([, point]) => !point.cleared && point.severity === "Blocking").length;
+    const left = gaps.reduce((sum, gap) => sum + gap.items.length, 0);
+    const known = Boolean(eng.closeoutReadiness);
+    const ready = known && !left && !reviewProgress(eng).blocking;
+    const button = (action, item, disable, label = reviewLabels[action], kind = "") =>
+      `<button type="button" class="btn btn-sm ${kind}" data-review-action="${esc(action)}" data-review-item="${esc(item || "")}" ${disable ? "disabled" : ""}>${esc(label)}</button>`;
+    const record = (entry) => (entry ? `<strong>${esc(entry.principal || entry.requestedBy || entry.actor)}</strong><span>${esc(String(entry.date || "").slice(0, 10))}</span>${entry.reference ? `<span>${esc(entry.reference)}</span>` : ""}${entry.approvalSource ? `<span>Approval: ${esc(entry.approvalSource)}</span>` : ""}` : "");
+    const steps = [
+      { action: "prepared", who: "Preparer", by: review.prepared, can: !locked, hint: "Says the work is ready to be looked at." },
+      { action: "reviewed", who: "Senior reviewer", by: review.reviewed, can: !locked && ready && review.prepared?.role === "preparer", hint: "Someone other than the preparer." },
+      { action: "final", who: "Partner", by: review.final, can: !locked && ready && review.reviewed?.role === "reviewer", hint: "The last approval before the file is sealed." },
+    ];
+    const next = steps.find((step) => !step.by);
+    const openSet = signoffOpen || new Set(gaps.slice(0, 1).map((gap) => gap.key));
+    const passed = items.filter((item) => /^(pass|n\/a)/i.test(String(review.items?.[item.id]?.result || ""))).length;
+    const canRun = !locked && adapter.mode === "server" && (eng.sections || []).length;
     container.innerHTML = `
       ${approvalBanner(eng)}
-      <div class="card review-card">
-        <div class="toolbar"><div><h2 class="card-title">Senior Review Checklist (SR-01–SR-${items.length})</h2>
-        <div class="card-sub">${esc(eng.shortName)} FY${esc(eng.fy)} · ${items.filter((i) => /^pass/i.test(String(review.items?.[i.id]?.result || ""))).length}/${items.length} passed · ${eng.closeoutReadiness ? `${blocking} blocking now` : "Blocker count unavailable"} · ${notStarted} not started · ${openExceptions} open exceptions${eng.sealed ? ' · <strong>file sealed</strong>' : ""}</div></div>
-        ${button("raise", "", locked)}</div>
-        ${disabled ? '<div class="banner banner-warn">Connect the engagement file and send pending app changes before recording review decisions.</div>' : ""}
-        ${eng.reviewStale ? '<div class="banner banner-warn">Audit work changed after the last review. Prior review records remain in AI Work History. Review the current working papers before signing off.</div>' : ""}
-        <div class="table-scroll"><table class="review-table">
-          <thead><tr><th scope="col">Gate</th><th scope="col">Check</th><th scope="col">Priority</th><th scope="col">Outcome</th><th scope="col">Evidence / reason</th><th scope="col">Action</th></tr></thead>
-          <tbody>${items.map((item) => {
-            const result = review.items?.[item.id];
-            const outcome = gateReason[item.id] || result?.result || "Pending";
-            const outcomeClass = /^pass/i.test(outcome) ? "badge-verified" : /^n\/a$/i.test(outcome) ? "badge-neutral" : /^fail|^block/i.test(outcome) ? "badge-open" : "badge-draft";
-            return `<tr>
-              <td class="ctx-mono"><strong>${esc(item.id)}</strong></td>
-              <td><strong>${esc(item.title)}</strong><div class="card-sub">${esc(item.detail)}</div>${item.requiresCheck ? '<div class="card-sub"><strong>Check output required</strong> — the engine verifies the file and records its hash.</div>' : ""}</td>
-              <td>${esc(item.severity)}</td><td><span class="badge ${outcomeClass}">${esc(outcome)}</span></td>
-              <td>${result ? record(result) : "—"}</td>
-              <td>${button("check", item.id, locked, "Record result")}</td>
-            </tr>`;
-          }).join("")}</tbody>
-        </table></div>
+      <div class="page-heading"><div><h1>Sign-off</h1><p>${eng.sealed ? "This file is sealed." : ready ? "Everything is in place. The sign-offs can go ahead." : known ? `${left} thing${left === 1 ? "" : "s"} to finish before a senior reviewer can approve it.` : "Working out what is left."}</p></div></div>
+      ${eng.reviewStale ? '<div class="banner banner-warn">Work changed after the last sign-off, so that sign-off no longer counts. It is kept in the history.</div>' : ""}
+      ${waiting && !eng.sealed ? '<div class="banner banner-warn">Save your changes before you record a review decision.</div>' : ""}
+      <div class="card">
+        <ol class="signoff-steps">${steps.map((step) => `<li class="${step.by ? "is-done" : step === next ? "is-next" : ""}">
+          <span class="step-mark" aria-hidden="true">${step.by ? "✓" : ""}</span>
+          <div class="signoff-who"><h2>${esc(step.who)}</h2>${step.by ? `<div class="signoff-by">${record(step.by)}</div>` : `<p>${esc(step.hint)}</p>`}</div>
+          ${step.by || eng.sealed ? "" : button(step.action, "", !step.can, reviewLabels[step.action], step === next && step.can ? "btn-primary" : "")}
+        </li>`).join("")}</ol>
+        ${review.final || eng.sealed ? `<div class="pill-row">
+          ${review.final && !eng.sealed ? button("seal", "", waiting, "Seal the file", "btn-primary") + button("reopen", "", waiting) : ""}
+          ${eng.sealed ? button("verify", "", !connected || !disk.has(eng.id)) + button("unseal", "", !connected || !disk.has(eng.id)) : ""}
+        </div>` : ""}
       </div>
-      <div class="card review-card">
-        <h3 class="card-title">Review points</h3>
-        ${issues.length ? `<ul class="review-points">${issues.map(([id, point]) => `<li>
-          <div><strong>${esc(point.title)}</strong><div class="card-sub">${esc(id)} · ${esc(point.severity)} · ${point.cleared ? "Cleared" : "Open"}</div>
-          <div>${record(point)}${point.cleared ? `<div>Cleared by ${record(point.cleared)}</div>` : ""}</div></div>
-          ${point.cleared ? "" : button("clear", id, locked)}
-        </li>`).join("")}</ul>` : '<p class="card-sub">No review points recorded for this version.</p>'}
+      ${eng.sealed ? "" : `<div class="card">
+        <h2 class="card-title">${left ? "What is left to finish" : "Nothing is left to finish"}</h2>
+        ${gaps.length ? gaps.map((gap) => `<details class="gap" data-gap="${esc(gap.key)}" ${openSet.has(gap.key) ? "open" : ""}><summary><span>${esc(gap.title)}</span><span class="tab-count">${gap.items.length}</span></summary>
+          <ul>${gap.items.map((item, index) => `<li><button type="button" data-gap-go="${esc(gap.key)}:${index}">${item.name ? `<strong>${esc(item.name)}</strong> ` : ""}<span>${esc(item.text)}</span><i aria-hidden="true">›</i></button></li>`).join("")}</ul></details>`).join("")
+          : '<p class="card-sub">Planning, papers, exceptions, completion and checks are all done.</p>'}
+      </div>`}
+      <div class="card">
+        <div class="card-header"><div><h2 class="card-title">Review checks</h2><div class="card-sub">${passed} of ${items.length} recorded as passed or not applicable.</div></div>
+          <div class="pill-row">${eng.sealed ? "" : `<button type="button" class="btn btn-sm" id="btnRunChecks" ${canRun ? "" : "disabled"}>Check totals and names</button>`}</div></div>
+        <ul class="check-list">${items.map((item) => {
+          const saved = review.items?.[item.id];
+          const state = gate[item.id] && gate[item.id] !== "Pending" ? gate[item.id] : saved?.result || "Not checked";
+          const tone = /^pass/i.test(state) ? "badge-verified" : /^n\/a$/i.test(state) ? "badge-neutral" : saved ? "badge-open" : "badge-neutral";
+          const words = checkWords(item);
+          const run = item.requiresCheck && reviewRuns[eng.id]?.[item.requiresCheck];
+          return `<li><div><strong>${esc(words.title)}</strong><p>${esc(words.detail)}${item.severity === "Blocking" ? "" : " Advice only."}</p>
+              ${saved ? `<p class="signoff-by">${record(saved)}</p>` : ""}
+              ${run ? `<p class="${run.ok ? "is-agreed" : "is-out"}">${esc(runWords(item.requiresCheck, run))}</p>` : ""}</div>
+            <span class="badge ${tone}">${esc(state === "N/A" ? "Not applicable" : state)}</span>
+            ${eng.sealed ? "" : button("check", item.id, locked, saved ? "Change" : "Record")}</li>`;
+        }).join("")}</ul>
       </div>
-      <div class="card review-card">
-        <h3 class="card-title">Sign-off</h3>
-        ${eng.opexPack?.stale ? '<div class="banner banner-warn">Operating expenses sources or materiality changed. <button type="button" class="text-link" data-closeout-tab="data">Open the affected evidence</button></div>' : ""}
-        ${!eng.sealed && readiness.length ? `<ul class="review-points">${readiness.map(([area, reasons]) =>
-          `<li><div><strong>${esc(closeoutLabels[area])}</strong><ul class="closeout-links">${reasons.map((reason) => {
-            const [tab, target] = closeoutTarget(area, reason);
-            return `<li><button type="button" class="text-link" data-closeout-tab="${esc(tab)}" data-closeout-target="${esc(target)}">${esc(reason)}</button></li>`;
-          }).join("")}</ul></div></li>`).join("")}</ul>` : ""}
-        <div class="review-signoff">
-          <div><strong>Preparer</strong><p>${record(review.prepared)}</p>${button("prepared", "", locked)}</div>
-          <div><strong>Senior reviewer</strong><p>${record(review.reviewed)}</p>${button("reviewed", "", locked || cannotApprove || review.prepared?.role !== "preparer")}</div>
-          <div><strong>Final approval</strong><p>${record(review.final)}</p>${button("final", "", locked || cannotApprove || review.reviewed?.role !== "reviewer")}</div>
-        </div>
-        <div class="pill-row" style="margin-top:10px">
-          ${review.final && !eng.sealed ? button("reopen", "", disabled) : ""}
-          ${review.final && !eng.sealed ? button("seal", "", disabled) : ""}
-          ${eng.sealed ? button("verify", "", !connected || !disk.has(eng.id)) : ""}
-          ${eng.sealed ? button("unseal", "", !connected || !disk.has(eng.id)) : ""}
-        </div>
-        ${signoffReason ? '<p class="card-sub" style="margin-top:8px">' + esc(signoffReason) + '</p>' : ""}
+      <div class="card">
+        <div class="card-header"><div><h2 class="card-title">Review points</h2><div class="card-sub">${points.length ? `${openPoints} open and blocking.` : "Questions a reviewer wants answered before signing."}</div></div>${eng.sealed ? "" : button("raise", "", locked)}</div>
+        ${points.length ? `<ul class="check-list">${points.map(([id, point]) => `<li><div><strong>${esc(point.title)}</strong><p>${esc(point.severity === "Blocking" ? "Must be cleared" : "Advice")}</p><p class="signoff-by">${record(point)}</p>${point.cleared ? `<p class="signoff-by">Cleared by ${record(point.cleared)}</p>` : ""}</div>
+          <span class="badge ${point.cleared ? "badge-verified" : "badge-open"}">${point.cleared ? "Cleared" : "Open"}</span>${point.cleared || eng.sealed ? "" : button("clear", id, locked)}</li>`).join("")}</ul>` : ""}
       </div>`;
     container.querySelectorAll("[data-review-action]").forEach((el) =>
       el.addEventListener("click", () => openReviewModal(eng, el.dataset.reviewAction, el.dataset.reviewItem)));
-    container.querySelectorAll("[data-closeout-tab]").forEach((button) => button.addEventListener("click", () => {
-      const {closeoutTab, closeoutTarget: target} = button.dataset;
-      switchTab(closeoutTab, true);
-      const control = target && document.querySelector(target);
-      if (closeoutTab === "sections") control?.click();
-      else control?.focus();
+    container.querySelectorAll("[data-gap]").forEach((el) => el.addEventListener("toggle", () => {
+      signoffOpen = new Set([...container.querySelectorAll("[data-gap][open]")].map((gap) => gap.dataset.gap));
     }));
+    container.querySelectorAll("[data-gap-go]").forEach((el) => el.addEventListener("click", () => {
+      const [key, index] = el.dataset.gapGo.split(":");
+      goTo(gaps.find((gap) => gap.key === key).items[Number(index)].to);
+    }));
+    document.getElementById("btnRunChecks")?.addEventListener("click", () => runReviewChecks(eng));
+  }
+
+  let signoffOpen = null;
+  // The latest check results on this page, by file. The record itself is the result file in the close-out folder.
+  const reviewRuns = {};
+
+  function runWords(kind, run) {
+    if (!run.ok) return `Checked just now: ${run.problems.slice(0, 2).map((row) => `${row.section}: ${row.problems[0]}`).join(" ")}${run.problems.length > 2 ? ` And ${run.problems.length - 2} more papers.` : ""}`;
+    if (kind === "cast") return `Checked just now: all ${run.totalRowsChecked} totals on ${run.sections} working papers add up. Record the result to keep it.`;
+    return run.namesLookedFor ? `Checked just now: none of the ${run.namesLookedFor} names was found on ${run.sections} working papers. Record the result to keep it.`
+      : `Checked just now: nothing was found, but no other clients' names are listed under Settings, so only common template names were looked for.`;
+  }
+
+  async function runReviewChecks(eng) {
+    const btn = document.getElementById("btnRunChecks");
+    if (btn) { btn.disabled = true; btn.textContent = "Checking…"; }
+    try {
+      if (!await settled(eng)) throw new Error("Your last changes are not saved yet. Save them first.");
+      const remote = disk.get(eng.id);
+      const { res, payload } = await apiFetch("/api/op", { method: "POST", body: JSON.stringify({ op: "run-review-checks", engagementId: eng.id, folder: remote.folderName }) });
+      if (!res.ok || payload?.ok === false) throw new Error(payload?.error?.message || "The checks did not finish. Try again.");
+      reviewRuns[eng.id] = payload.result;
+      await refreshDisk(true);
+      toast(payload.result.cast.ok && payload.result.stale_name.ok ? "Both checks passed. Record each result to keep it." : "The checks found something to fix. It is shown under each check.");
+      return payload.result;
+    } catch (error) {
+      toastProblem(error.message || "The checks did not finish. Try again.");
+      return null;
+    } finally {
+      renderMainContent();
+    }
   }
 
   function openReviewModal(eng, action, item) {
@@ -3542,41 +3725,40 @@ let groupActorName = '';
     const checkpoint = reviewChecklist(eng).find((check) => check.id === item);
     const allowNA = checkpoint?.allowNA && (item !== "SR-05" || !eng.caseWarePath?.trim());
     const current = eng.review?.items?.[item];
-    const requiredRole = ["final", "seal", "unseal", "recover-archive"].includes(action) ? "partner"
-      : ["reviewed", "reopen"].includes(action) ? "reviewer" : adapter.role || "preparer";
-    const needsRoleSwitch = adapter.mode === "server" && (
-      (requiredRole === "partner" && adapter.role !== "partner")
-      || (requiredRole === "reviewer" && !["reviewer", "partner"].includes(adapter.role))
-    );
+    const ran = checkpoint?.requiresCheck ? reviewRuns[eng.id]?.[checkpoint.requiresCheck] : null;
+    // The same rule the engine applies: one role for each act, so nobody approves their own work.
+    const requiredRole = action === "prepared" ? "preparer" : ["reviewed", "check", "raise", "clear"].includes(action) ? "reviewer" : "partner";
+    const needsRoleSwitch = adapter.mode === "server" && (adapter.role || "preparer") !== requiredRole;
     showModal(`
       <div class="modal-header"><h3 class="card-title">${esc(reviewLabels[action] || action)}</h3>
         <button type="button" class="btn btn-ghost btn-sm" id="mClose" aria-label="Close">✕</button></div>
-      <form id="reviewForm">
+      <form id="reviewForm" novalidate>
         <div class="modal-body">
-          ${checkpoint ? `<p><strong>${esc(checkpoint.title)}</strong></p>` : ""}
-          ${needsRoleSwitch ? `<div class="banner banner-warn"><div><strong>Role elevation recommended:</strong> This action requires <strong>${esc(requiredRole)}</strong> authority. Currently active: <strong>${esc(adapter.role)}</strong>. <button type="button" class="btn btn-sm" id="btnSwitchRoleInline">Switch Role</button></div></div>` : ""}
+          ${checkpoint ? `<p><strong>${esc(checkWords(checkpoint).title)}</strong><br><span class="card-sub">${esc(checkWords(checkpoint).detail)}</span></p>` : ""}
+          ${needsRoleSwitch ? `<div class="banner banner-warn"><div><strong>Only a ${esc(requiredRole)} can do this.</strong> You are working as ${esc(adapter.role || "preparer")}. <button type="button" class="btn btn-sm" id="btnSwitchRoleInline">Change role</button></div></div>` : ""}
           ${action === "recover-archive" ? '<p>The archive failed verification. Reopening requires Partner explicit approval and a reason. The failed archive is retained, and the working copy must be reviewed and signed off again before resealing.</p>' : ""}
           ${action === "check" ? `<div class="field"><label for="reviewResult">Outcome</label>
             <select class="select-input" id="reviewResult">${["Pending", "Passed", "Open", ...(allowNA ? ["N/A"] : [])].map((status) =>
-              `<option ${status === current?.result ? "selected" : ""}>${status}</option>`).join("")}</select></div>` : ""}
-          ${action === "check" && checkpoint?.requiresCheck ? `<div class="field"><label for="reviewCheckRef">Check output file</label>
-            <input class="input ctx-mono" id="reviewCheckRef" placeholder="07_Review_Closeout/checks/${esc(checkpoint.requiresCheck)}-output.json">
-            <div class="field-hint">The engine verifies this file inside the engagement and records its SHA-256 with the result.</div></div>` : ""}
+              `<option value="${status}" ${status === (current?.result || (ran?.ok ? "Passed" : "Pending")) ? "selected" : ""}>${{ Pending: "Not checked yet", Open: "Problem found", "N/A": "Not applicable" }[status] || status}</option>`).join("")}</select></div>` : ""}
+          ${action === "check" && checkpoint?.requiresCheck ? `<div class="banner ${ran ? (ran.ok ? "banner-ok" : "banner-danger") : "banner-info"}"><div>${esc(ran ? runWords(checkpoint.requiresCheck, ran) : "Run the check first. Its result is kept in the file as evidence.")}</div>
+            <button type="button" class="btn btn-sm" id="btnRunFromModal">${ran ? "Check again" : "Run the check"}</button></div>
+            <details class="form-more"><summary>Use another result file</summary><div class="field"><label for="reviewCheckRef">File in the client's folder</label>
+            <input class="input" id="reviewCheckRef" value="${esc(ran?.checkRef || "")}" placeholder="07_Review_Closeout/checks/"></div></details>` : ""}
           ${action === "raise" ? `<div class="field"><label for="reviewTitle">Review point</label>
             <input class="input" id="reviewTitle" maxlength="300" required></div>
             <div class="field"><label for="reviewSeverity">Priority</label>
             <select class="select-input" id="reviewSeverity"><option>Blocking</option><option>Advisory</option></select></div>` : ""}
-          <div class="field"><label for="reviewReference">Evidence reference or reason *</label>
-            <textarea class="input" id="reviewReference" rows="3" maxlength="1000" required></textarea></div>
+          <div class="field"><label for="reviewReference">What this is based on</label>
+            <textarea class="textarea" id="reviewReference" rows="3" maxlength="1000" placeholder="What you looked at, or why">${esc(ran?.ok ? runWords(checkpoint.requiresCheck, ran).replace(/^Checked just now: /, "Checked by the app: ").replace(" Record the result to keep it.", "") : "")}</textarea></div>
           <div class="inline-form-grid" style="margin-top:8px">
-            <div class="field"><label for="reviewActor">Acting auditor name *</label>
+            <div class="field"><label for="reviewActor">Your name</label>
               <input class="input" id="reviewActor" value="${esc(effectiveActor(""))}" placeholder="Full name or initials" required /></div>
-            <div class="field"><label for="reviewApprovalSource">Approval source / ref${["reviewed","final","reopen","seal","unseal","recover-archive"].includes(action) ? " *" : ""}</label>
-              <input class="input" id="reviewApprovalSource" value="${esc(adapter.approvalSource || "")}" placeholder="e.g. Review memo / sign-off ref" ${["reviewed","final","reopen","seal","unseal","recover-archive"].includes(action) ? "required" : ""} /></div>
+            <div class="field"><label for="reviewApprovalSource">Where this is recorded outside the app</label>
+              <input class="input" id="reviewApprovalSource" value="${esc(adapter.approvalSource || "")}" placeholder="e.g. Signed memo of 5 March" required /></div>
           </div>
         </div>
         <div class="modal-footer"><button type="button" class="btn" id="mCancel">Cancel</button>
-          <button type="submit" class="btn btn-primary" ${needsRoleSwitch ? "disabled" : ""}>Record ${esc(reviewLabels[action] || action)}</button></div>
+          <button type="submit" class="btn btn-primary" ${needsRoleSwitch ? "disabled" : ""}>${esc(reviewLabels[action] || action)}</button></div>
       </form>`);
     document.getElementById("mClose").addEventListener("click", closeModal);
     document.getElementById("mCancel").addEventListener("click", closeModal);
@@ -3591,20 +3773,31 @@ let groupActorName = '';
       const actor = value("reviewActor") || effectiveActor("Auditor");
       const approvalSource = value("reviewApprovalSource") || "";
       const checkRef = value("reviewCheckRef") || "";
-      if (!reference || (action === "raise" && !value("reviewTitle")) || (checkpoint?.requiresCheck && result === "Passed" && !checkRef)) {
-        toastProblem("Enter an evidence reference or reason, plus required output file or review point.");
-        return;
-      }
-      if (["reviewed","final","reopen","seal","unseal","recover-archive"].includes(action) && !approvalSource) {
-        toastProblem("Enter the approval source reference for this sign-off action.");
+      if (action === "raise" && !value("reviewTitle")) { toastProblem("Write the point you are raising.", "reviewTitle"); return; }
+      if (action === "check" && checkpoint?.requiresCheck && result === "Passed" && !checkRef) { toastProblem("Run the check first, so its result is on file."); return; }
+      if (!reference) { toastProblem("Say what this is based on.", "reviewReference"); return; }
+      if (!approvalSource) {
+        toastProblem("Say where this is recorded outside the app, for example a signed memo or an email.", "reviewApprovalSource");
         return;
       }
       const fields = {
         action, item, reference, result, actor, role: adapter.role || "preparer", approvalSource,
         title: value("reviewTitle"), severity: value("reviewSeverity"), checkRef,
       };
-      closeModal();
-      sendAppCommand(eng, fields, expected);
+      const btn = event.submitter || document.querySelector("#reviewForm [type=submit]");
+      if (btn) btn.disabled = true;
+      const command = sendAppCommand(eng, fields, expected);
+      if (!command) { if (btn) btn.disabled = false; return; }
+      command.promise.then((saved) => {
+        if (saved) closeModal();
+        else if (btn) btn.disabled = false;
+      });
+    });
+    document.getElementById("btnRunFromModal")?.addEventListener("click", async (event) => {
+      event.target.disabled = true;
+      event.target.textContent = "Checking…";
+      if (await runReviewChecks(eng)) openReviewModal(eng, action, item);
+      else { event.target.disabled = false; event.target.textContent = "Run the check"; }
     });
   }
 
@@ -5739,106 +5932,6 @@ let groupActorName = '';
       </tbody></table></div>` : `<div class="empty-state"><p>No journals or exceptions recorded for ${esc(eng.shortName || "this engagement")}.</p></div>`) : ""}`;
   }
 
-  function nextYearDefaults(eng) {
-    const fyRaw = String(eng?.fy || "").trim();
-    const newFy = /^\d{4}$/.test(fyRaw) ? String(Number(fyRaw) + 1) : "";
-    let newYearEnd = "";
-    const yeRaw = String(eng?.yearEnd || "").trim();
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(yeRaw);
-    if (m) {
-      const yr = Number(m[1]) + 1;
-      const mo = m[2];
-      const day = (mo === "02" && m[3] === "29") ? "28" : m[3];
-      newYearEnd = `${yr}-${mo}-${day}`;
-    }
-    return { newFy, newYearEnd };
-  }
-
-  function openRollForwardModal(eng) {
-    const defaults = nextYearDefaults(eng);
-    showModal(`
-      <div class="modal-header">
-        <div>
-          <h3 class="card-title">Create next-year draft (Roll forward)</h3>
-          <div class="card-sub">Roll forward ${esc(eng.shortName || eng.clientName)} from FY${esc(eng.fy || "")} into a clean new-year engagement.</div>
-        </div>
-        <button type="button" class="btn btn-ghost btn-sm" id="mClose">✕</button>
-      </div>
-      <div class="banner banner-info">
-        <div><strong>Clean-start rule:</strong> Next year starts in <strong>DRAFT</strong> with <strong>zero inherited signatures</strong>, unconfirmed materiality, and fresh working paper statuses.</div>
-      </div>
-      <div class="inline-form-grid">
-        <div class="field">
-          <label for="rfNewFy">New Financial Year (FY) *</label>
-          <input id="rfNewFy" class="input" value="${esc(defaults.newFy)}" placeholder="e.g. 2027" />
-        </div>
-        <div class="field">
-          <label for="rfNewYearEnd">New Year-End Date *</label>
-          <input id="rfNewYearEnd" class="input" type="date" value="${esc(defaults.newYearEnd)}" />
-        </div>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn" id="mCancel">Cancel</button>
-        <button type="button" class="btn btn-primary" id="mConfirmRollForward">Create next-year draft</button>
-      </div>
-    `);
-    document.getElementById("mClose").addEventListener("click", closeModal);
-    document.getElementById("mCancel").addEventListener("click", closeModal);
-    document.getElementById("mConfirmRollForward").addEventListener("click", async () => {
-      const newFy = document.getElementById("rfNewFy").value.trim();
-      const newYearEnd = document.getElementById("rfNewYearEnd").value.trim();
-      if (!newFy || !newYearEnd) {
-        toastProblem("Enter both the new financial year and the new year-end date.");
-        return;
-      }
-      if (adapter.mode === "server" && connected) {
-        try {
-          const { res, payload } = await apiFetch("/api/op", {
-            method: "POST",
-            body: JSON.stringify({
-              op: "roll-forward",
-              engagementId: eng.id,
-              folder: eng.folderName,
-              input: {
-                folder: eng.folderName,
-                engagementId: eng.id,
-                newFy,
-                newYearEnd,
-                status: "DRAFT",
-                inheritSignatures: false,
-              },
-            }),
-          });
-          if (res.ok && payload && payload.ok) {
-            closeModal();
-            toast(`Created FY${newFy} draft (status DRAFT, zero inherited signatures).`);
-            await refreshDisk(true);
-            renderAll();
-            return;
-          }
-          const errMsg = payload?.error?.message || `Roll-forward returned HTTP ${res.status}`;
-          toastProblem(errMsg);
-          return;
-        } catch (err) {
-          toastProblem(`Roll-forward failed: ${err?.message || "Network error"}`);
-          return;
-        }
-      }
-      const brief = [
-        `Create next-year draft (roll forward) for ${eng.clientName || eng.shortName} from FY${eng.fy || ""} (${eng.folderName}) to FY${newFy} (year-end ${newYearEnd}).`,
-        `- Run audit_engine.py roll-forward with newFy=${newFy}, newYearEnd=${newYearEnd}.`,
-        `- Rules: Next year starts in DRAFT with zero inherited signatures, unconfirmed materiality, and clean working paper statuses; do not modify the sealed prior-year archive.`,
-      ].join("\n");
-      closeModal();
-      if (adapter.mode === "local") {
-        toastProblem("Read-only snapshot: start the External Auditor Framework app or use the roll-forward brief in chat.");
-      } else {
-        toast(`Roll-forward brief sent for FY${newFy} (starts in DRAFT, zero inherited signatures).`);
-      }
-      sendToAgent(brief);
-    });
-  }
-
   function renderCompletionTab(container) {
     const eng = getActiveEngagement();
     const c = completionState(eng);
@@ -7007,6 +7100,12 @@ let groupActorName = '';
     } else {
       rail = [{ ref: activeLeadSheet, key: "lead", name: "Lead sheet" }].concat((def && def.workingPapers) || []);
     }
+    const workSection = leadSheetSection(eng, activeLeadSheet);
+    const progress = sectionProgress(workSection);
+    if (workSection && !rail.some((sheet) => sheet.key === "procedures")) {
+      rail.splice(rail[0]?.key === "lead" ? 1 : 0, 0, { ref: "", key: "procedures", name: "Work to do" });
+    }
+    // A paper without a lead sheet of its own opens on the work, so there is always somewhere to start.
     if (!rail.some((s) => s.key === activeLeadSheetSheet)) {
       activeLeadSheetSheet = (rail[0] && rail[0].key) || "lead";
     }
@@ -7044,23 +7143,18 @@ let groupActorName = '';
           )
           .join("")}
       </div>`}
-      <div class="wp750-sheetsummary">
-        ${areaDef ? `<span class="badge badge-neutral">${esc(areaDef.areaId)} &middot; ${esc(areaDef.stage)} &middot; ${esc(areaDef.mode)}</span>` : ""}
-        ${areaDef && areaDef.accountingRefs && areaDef.accountingRefs.length ? `<span>IFRS <strong>${esc(areaDef.accountingRefs.join(", "))}</strong></span>` : ""}
-        ${areaDef && areaDef.isaRefs && areaDef.isaRefs.length ? `<span>ISA <strong>${esc(areaDef.isaRefs.join(", "))}</strong></span>` : ""}${areaDef ? `<span>Ref <strong>${esc(schemeRefForArea(areaDef))}</strong></span>` : ""}
-        ${parentInfo ? `<span class="badge wp750-linked-badge">Parent ${esc(areaDef.linkedTo)} &middot; ${parentInfo.totalCy == null ? "Pending" : `${esc(currencySymbolFor(eng))} ${wpMoney(parentInfo.totalCy)}`}</span>` : ""}
-        ${hasOwnLead ? `${classes.length ? `<span>${classes.length} classes</span>` : ""}
-          <span>${(block.accounts || []).length} accounts</span>
-          <span>Lead sheet <strong>${esc(currencySymbolFor(eng))} ${wpMoney(totals.total)}</strong></span>
-          <span>Documents captured <strong>${totals.documents}</strong></span>
-          <span>Verified <strong>${wpPct(totals.pct)}</strong></span>` : ""}
-        <span class="wp750-draft-flag">STRUCTURE &middot; DRAFT</span>
+      <div class="paper-facts">
+        ${progress.total ? `<span><strong>${progress.done} of ${progress.total}</strong> procedures done</span>` : ""}
+        ${hasOwnLead ? `<span>${(block.accounts || []).length} accounts, <strong>${esc(formatMoney2(totals.total, eng))}</strong></span>
+          ${totals.documents ? `<span>${totals.documents} documents, ${wpPct(totals.pct)} of the balance</span>` : ""}` : ""}
+        ${parentInfo ? `<span>Part of ${esc(schemeRefForArea(areaDef.linkedTo))}${parentInfo.totalCy == null ? "" : `, ${esc(formatMoney2(parentInfo.totalCy, eng))}`}</span>` : ""}
+        ${areaDef && ((areaDef.isaRefs || []).length || (areaDef.accountingRefs || []).length) ? `<span class="paper-standards" title="Standards that apply">${esc([...(areaDef.isaRefs || []), ...(areaDef.accountingRefs || [])].join(", "))}</span>` : ""}
       </div>
       <div class="wp750-sheetnav" role="tablist" aria-label="Working papers">
         ${rail
           .map(
             (sheet) => `<button type="button" role="tab" aria-selected="${sheet.key === activeLeadSheetSheet}" class="wp750-sheetlink ${sheet.key === activeLeadSheetSheet ? "active" : ""}" data-wp-sheet="${esc(sheet.key)}">
-              <span class="wp750-sheetref">${esc(formatWpRefForScheme(sheet.ref, refAreaDef))}</span><span>${esc(sheet.name)}</span>
+              ${sheet.key === "procedures" ? `<span>Work to do</span>${progress.total ? `<span class="tab-count">${progress.done}/${progress.total}</span>` : ""}` : `<span class="wp750-sheetref">${esc(formatWpRefForScheme(sheet.ref, refAreaDef))}</span><span>${esc(sheet.name)}</span>`}
             </button>`
           )
           .join("")}
@@ -7071,7 +7165,9 @@ let groupActorName = '';
     const body = container.querySelector("#wpSheetBody");
     const activeRailItem = rail.find((s) => s.key === activeLeadSheetSheet);
 
-    if (areaDef && activeRailItem && activeRailItem.schedDef) {
+    if (activeLeadSheetSheet === "procedures" && workSection && !(block.procedures || []).length) {
+      renderPaperWork(body, eng, workSection, block);
+    } else if (areaDef && activeRailItem && activeRailItem.schedDef) {
       const schedDef = activeRailItem.schedDef;
       const secObj = leadSheetSection(eng, activeLeadSheet);
       if (secObj && !secObj.leadSheet) secObj.leadSheet = block;
@@ -7132,7 +7228,7 @@ let groupActorName = '';
       (renderers[activeLeadSheetSheet] || renderWpLeadSheet)(body, eng, block, def);
       wpBind(body, eng, block);
     }
-    const recordedHtml = wpRecordedWorkHtml(eng, leadSheetSection(eng, activeLeadSheet), block);
+    const recordedHtml = activeLeadSheetSheet === "lead" ? wpRecordedWorkHtml(eng, workSection, block) : "";
     if (recordedHtml && body) body.insertAdjacentHTML("beforeend", recordedHtml);
 
     if (!embedded) {
@@ -7298,9 +7394,8 @@ let groupActorName = '';
       }
     });
     const refs = Object.keys(schedules);
-    const procedures = Array.isArray(sec.procedures) ? sec.procedures.filter((p) => p && typeof p === "object") : [];
     const conclusion = String((block && block.conclusion) || (sec.leadSheet && sec.leadSheet.conclusion) || sec.conclusion || "").trim();
-    if (!refs.length && !procedures.length && !conclusion) return "";
+    if (!refs.length && !conclusion) return "";
     const areaDef = wpSchemeAreaDef(sec.code) || (sec.areaId ? wpFindAreaDef(sec.areaId) : null);
     const sectionRef = schemeRefForArea(areaDef || sec.code);
     const scheduleCards = refs.map((ref) => {
@@ -7320,13 +7415,10 @@ let groupActorName = '';
         ${sch.conclusion ? `<p class="wp750-note"><strong>Conclusion:</strong> ${esc(sch.conclusion)}</p>` : ""}
       </div>`;
     }).join("");
-    const proceduresHtml = procedures.length ? `<div class="table-scroll"><table class="wp750-table"><thead><tr><th>Ref</th><th>Procedure</th><th>Status</th><th>Result</th></tr></thead>
-      <tbody>${procedures.map((p) => `<tr><td class="wp750-mono">${esc(formatWpRefForScheme(p.ref || p.id || "", areaDef))}</td><td>${esc(p.title || p.description || p.name || "")}</td><td>${esc(p.status || "")}</td><td>${esc(p.result || p.conclusion || "")}</td></tr>`).join("")}</tbody></table></div>` : "";
     return `<div class="card wp750-card wp-recorded-work" id="wpRecordedWork">
-      <h2 class="card-title">${esc(sectionRef)} &middot; Recorded working papers${sec.status ? ` &middot; ${esc(sec.status)}` : ""}</h2>
-      <p class="card-sub">Schedules, procedures and conclusions recorded on this section.</p>
+      <h2 class="card-title">${esc(sectionRef)} &middot; Recorded so far</h2>
+      <p class="card-sub">What has been filled in on this section's schedules.</p>
       ${scheduleCards}
-      ${proceduresHtml ? `<h3 class="card-title">Procedures</h3>${proceduresHtml}` : ""}
       ${conclusion ? `<p class="wp750-note"><strong>Section conclusion:</strong> ${esc(conclusion)}</p>` : ""}
     </div>`;
   }
@@ -7406,7 +7498,225 @@ let groupActorName = '';
       </div>`;
   }
 
+  // ---- The work on a section: what has to be done, what was found and the evidence for it ----
+  const PROC_STATUS = [["Planned", "Not started"], ["In Progress", "In progress"], ["Tested", "Tested"], ["Open", "Needs follow-up"], ["N/A", "Not applicable"]];
+  const procStatus = (proc) => {
+    const saved = String(proc.status || "Planned");
+    return proc.active === false ? "N/A" : (PROC_STATUS.find(([value]) => value.toLowerCase() === saved.toLowerCase()) || PROC_STATUS[0])[0];
+  };
+  // Procedures marked tested on screen that still wait for their evidence. The file keeps them as in progress.
+  const awaitingEvidence = new Set();
+
+  function sectionProgress(sec) {
+    const needed = ((sec && sec.procedures) || []).filter((proc) => proc && procStatus(proc) !== "N/A");
+    const done = needed.filter((proc) => procStatus(proc) === "Tested" && (String(proc.evidenceRef || "").trim() || proc.alternativeProcedure === true));
+    return { total: needed.length, done: done.length, follow: needed.filter((proc) => procStatus(proc) === "Open").length };
+  }
+
+  function paperSheets(code) {
+    const area = !wpIsExistingLegacyLead(code) ? wpFindAreaDef(code) : null;
+    return area ? (area.schedules || []).map((item) => ({ ref: item.ref, key: item.ref, name: item.title }))
+      : ((leadSheetDef(code) || {}).workingPapers || []);
+  }
+
+  // Items chosen for testing on a section, with the document each was agreed to and the result.
+  const SAMPLE_RESULTS = [["", "Not tested yet"], ["Verified", "Agrees to the document"], ["Exception", "Does not agree"], ["Alternative", "No document, other work done"]];
+  const testingRow = (block, id) => (Array.isArray(block?.testingRows) ? block.testingRows.find((row) => row && row.sampleId === id) : block?.testingRows?.[id]) || null;
+
+  function sampleTestsHtml(eng, sec, block) {
+    const samples = sec.code === "700" ? [] : (eng.samples || []).filter((row) => String(row.section || "").trim() === sec.code && row.sampleId);
+    if (!samples.length) return "";
+    const tested = samples.filter((sample) => String(testingRow(block, sample.sampleId)?.result || sample.result || "")).length;
+    return `<div class="card" id="sampleTestsCard">
+      <div class="card-header"><div><h2 class="card-title">Samples to test</h2>
+        <div class="card-sub">${tested} of ${samples.length} tested. Agree each one to a document that did not come from the ledger.</div></div></div>
+      <div class="table-scroll"><table class="review-table sample-tests"><thead><tr><th>Item</th><th class="num">Ledger</th><th class="num">Document</th><th>Evidence</th><th>Result</th><th>Note</th></tr></thead><tbody>
+      ${samples.map((sample) => {
+        const id = sample.sampleId;
+        const row = testingRow(block, id) || {};
+        const result = String(row.result || sample.result || "");
+        const gap = String(row.doc?.amount ?? "").trim() && parseMoney(row.doc.amount) !== null && parseMoney(sample.amount) !== null
+          ? parseMoney(row.doc.amount) - Math.abs(parseMoney(sample.amount)) : 0;
+        const field = (key, value, extra = "") => `<input class="input" data-sample-field="${key}" value="${esc(value ?? "")}" aria-label="${esc({ amount: "Amount on the document", evidenceRef: "Evidence", notes: "Note" }[key] || key)} for ${esc(sample.reference || id)}" ${extra} />`;
+        const more = result === "Exception" ? `<label class="proc-field"><span>Which exception</span><select class="select-input" data-sample-field="exceptionRef">
+              <option value="">Choose the exception</option>${(eng.exceptions || []).map((ex) => `<option value="${esc(ex.id)}" ${row.exceptionRef === ex.id ? "selected" : ""}>${esc(ex.id)} ${esc(String(ex.actual || ex.sourceRef || "").slice(0, 60))}</option>`).join("")}</select></label>
+              <button type="button" class="btn btn-sm" data-sample-exception>Add an exception</button>`
+          : result === "Alternative" ? [["alternativeReason", "What was done instead, and why"], ["alternativeSupport", "Evidence for it"], ["reviewedBy", "Reviewed by"]].map(([key, words]) =>
+            `<label class="proc-field"><span>${words}</span><input class="input" data-sample-field="${key}" value="${esc(row[key] || "")}" ${key === "alternativeSupport" ? 'list="wpEvidenceRefs"' : ""} /></label>`).join("") : "";
+        const wanting = result === "Verified" && !String(row.evidenceRef || "").trim() ? "Add the evidence to finish this one."
+          : result === "Exception" && !row.exceptionRef ? "Choose or add the exception to finish this one."
+          : Math.abs(gap) > 0.005 && result === "Verified" ? `The document differs from the ledger by ${formatMoney2(gap, eng)}.` : "";
+        return `<tr data-sample-id="${esc(id)}"><td><strong>${esc(sample.reference || id)}</strong><div class="card-sub">${esc([sample.date, sample.description].filter(Boolean).join(" · "))}</div></td>
+          <td class="num">${esc(formatMoney2(sample.amount, eng))}</td>
+          <td>${field("amount", row.doc?.amount, 'inputmode="decimal"')}</td>
+          <td>${field("evidenceRef", row.evidenceRef, 'list="wpEvidenceRefs" placeholder="Choose a document"')}</td>
+          <td><select class="select-input" data-sample-field="result" aria-label="Result for ${esc(sample.reference || id)}">${SAMPLE_RESULTS.map(([value, words]) => `<option value="${value}" ${value.toLowerCase() === result.toLowerCase() ? "selected" : ""}>${words}</option>`).join("")}</select></td>
+          <td>${field("notes", row.notes)}</td></tr>
+          ${more || wanting ? `<tr class="sample-more" data-sample-id="${esc(id)}"><td colspan="6">${more}${wanting ? `<p class="proc-note is-waiting" role="status">${esc(wanting)}</p>` : ""}</td></tr>` : ""}`;
+      }).join("")}</tbody></table></div></div>`;
+  }
+
+  function bindSampleTests(container, eng, sec, block) {
+    container.querySelectorAll("[data-sample-field]").forEach((el) => el.addEventListener("change", () => {
+      const id = el.closest("[data-sample-id]").dataset.sampleId;
+      const sample = (eng.samples || []).find((row) => row.sampleId === id);
+      let row = testingRow(block, id);
+      if (!row) {
+        row = { sampleId: id, section: sec.code, reference: sample?.reference || "", amount: sample?.amount ?? "", doc: {}, result: "", evidenceRef: "", exceptionRef: "", notes: "" };
+        if (sample?.paper) row.paper = sample.paper;
+        if (Array.isArray(block.testingRows) && block.testingRows.length) block.testingRows.push(row);
+        else {
+          if (!block.testingRows || Array.isArray(block.testingRows)) block.testingRows = {};
+          block.testingRows[id] = row;
+        }
+      }
+      const key = el.dataset.sampleField;
+      const value = el.value.trim();
+      if (key === "amount") row.doc = { ...row.doc, amount: value === "" ? "" : parseMoney(value) ?? value };
+      else row[key] = value;
+      if (key === "evidenceRef") row.doc = { ...row.doc, evidenceRef: value };
+      if (key === "result") row.alternativeProcedure = value === "Alternative";
+      if (!sec.leadSheet) sec.leadSheet = block;
+      markPending(eng, "sections");
+      renderSoon();
+    }));
+    container.querySelectorAll("[data-sample-exception]").forEach((el) => el.addEventListener("click", openAddExceptionModal));
+  }
+
+  function renderPaperWork(container, eng, sec, block) {
+    const area = wpFindAreaDef(sec.areaId || sec.code) || wpLegacyLeadAreaDef(sec.code);
+    const procedures = Array.isArray(sec.procedures) ? sec.procedures : (sec.procedures = []);
+    const sheets = paperSheets(activeLeadSheet);
+    const standard = eng.sealed ? { added: [] } : CAT.updateProcedures({ code: sec.code, assertions: sec.assertions || [], procedures }, eng);
+    const progress = sectionProgress(sec);
+    const reassess = new Set((eng.closeoutReadiness?.coverage || []).map((text) => /^Risk assessment changed — reassess linked procedure (.+) in (.+)$/.exec(text))
+      .filter((found) => found && found[2] === sec.code).map((found) => found[1]));
+    const groups = new Map();
+    procedures.forEach((proc, index) => {
+      const label = proc.assertionId === "_lead" ? "The section as a whole" : proc.assertionLabel || proc.assertionId || "Other work";
+      if (!groups.has(label)) groups.set(label, []);
+      groups.get(label).push([proc, index]);
+    });
+    const sheetFor = (ref) => ref && sheets.find((sheet) => sheet.ref === ref || String(sheet.ref).startsWith(`${ref}-`));
+    const row = ([proc, index]) => {
+      const id = proc.id || `${sec.code}-${index}`;
+      const status = awaitingEvidence.has(id) ? "Tested" : procStatus(proc);
+      const sheet = sheetFor(proc.schedule);
+      const label = proc.ref || proc.id || "";
+      return `<li class="proc is-${esc(status.replace(/\W/g, "").toLowerCase())}" data-proc="${index}">
+        <span class="proc-code">${esc(label)}</span>
+        <div class="proc-main">
+          <p>${esc(proc.text || proc.title || proc.description || proc.name || "")}</p>
+          ${proc.risk ? `<p class="card-sub">Risk it answers: ${esc(proc.risk)}</p>` : ""}
+          ${sheet ? `<button type="button" class="text-link" data-wp-sheet="${esc(sheet.key)}">Record it on ${esc(formatWpRefForScheme(sheet.ref, area))} ${esc(sheet.name || "")}</button>` : ""}
+          ${status === "N/A" ? `<label class="proc-field"><span>Why it does not apply</span><input class="input" data-proc-field="naReason" value="${esc(proc.naReason || "")}" /></label>` : `
+          <label class="proc-field"><span>What was done and found</span><textarea class="textarea" rows="2" data-proc-field="result">${esc(proc.result || "")}</textarea></label>
+          <div class="proc-field"><span id="ev-label-${index}">Evidence</span>
+            <div class="proc-evidence"><input class="input" data-proc-field="evidenceRef" list="wpEvidenceRefs" aria-labelledby="ev-label-${index}" value="${esc(proc.evidenceRef || "")}" placeholder="Choose a document in the file" />
+              <label class="btn btn-sm file-button">Add a document<input type="file" data-proc-file aria-label="Add a document as evidence for ${esc(label)}" /></label></div></div>
+          ${awaitingEvidence.has(id) ? '<p class="proc-note is-waiting" role="status">Add the evidence to finish this. Until then it is kept as in progress.</p>' : ""}
+          ${reassess.has(label) ? `<label class="proc-field"><span>The risk changed after this was tested. Why is the work still enough?</span><input class="input" data-proc-field="reassessmentReason" value="" /></label>` : ""}`}
+        </div>
+        <select class="select-input proc-status" data-proc-status aria-label="Status of ${esc(label)}">${PROC_STATUS.map(([value, text]) => `<option value="${value}" ${value === status ? "selected" : ""}>${text}</option>`).join("")}</select>
+      </li>`;
+    };
+    container.innerHTML = `
+      <datalist id="wpEvidenceRefs">${(eng.evidence || []).map((item) => `<option value="${esc(item.ref)}">${esc(item.file || "")}</option>`).join("")}</datalist>
+      <div class="card">
+        <div class="card-header"><div><h2 class="card-title">Work to do</h2>
+          <div class="card-sub">${progress.total ? `${progress.done} of ${progress.total} tested with evidence${progress.follow ? `, ${progress.follow} to follow up` : ""}.` : "No procedures are planned yet."}</div></div>
+          <div class="pill-row"><button type="button" class="btn btn-sm" id="btnWorkScope">Change what is tested</button></div></div>
+        ${progress.total ? `<div class="meter" role="img" aria-label="${progress.done} of ${progress.total} done"><span style="width:${Math.round((progress.done / progress.total) * 100)}%"></span></div>` : ""}
+        ${standard.added.length ? `<div class="banner banner-info proc-add"><div><strong>${standard.added.length} standard procedure${standard.added.length === 1 ? " is" : "s are"} not in this paper yet.</strong> Adding ${standard.added.length === 1 ? "it" : "them"} changes nothing you have done.</div><button type="button" class="btn btn-sm" id="btnAddStandard">Add ${standard.added.length === 1 ? "it" : "them"}</button></div>` : ""}
+        ${[...groups].map(([label, items]) => `<h3 class="proc-group-title">${esc(label)}</h3><ol class="proc-list">${items.map(row).join("")}</ol>`).join("")}
+      </div>
+      ${sampleTestsHtml(eng, sec, block)}
+      <div class="card"><label class="card-title" for="wpSectionConclusion">Conclusion on this section</label>
+        <textarea class="textarea" id="wpSectionConclusion" rows="3" placeholder="What the work shows, and whether the balance is fairly stated">${esc((block && block.conclusion) || "")}</textarea></div>`;
+    if (eng.sealed) return;
+    bindSampleTests(container, eng, sec, block);
+    const keep = () => markPending(eng, "sections");
+    container.querySelectorAll("[data-proc]").forEach((li) => {
+      const proc = procedures[Number(li.dataset.proc)];
+      const id = proc.id || `${sec.code}-${li.dataset.proc}`;
+      li.querySelectorAll("[data-proc-field]").forEach((el) => el.addEventListener("change", () => {
+        const key = el.dataset.procField;
+        const value = el.value.trim();
+        proc[key] = value;
+        if (key === "reassessmentReason") proc.reassessed = Boolean(value);
+        if (key === "evidenceRef") {
+          if (value && awaitingEvidence.delete(id)) proc.status = "Tested";
+          else if (!value && procStatus(proc) === "Tested") { awaitingEvidence.add(id); proc.status = "In Progress"; }
+          renderSoon();
+        }
+        keep();
+      }));
+      li.querySelector("[data-proc-status]").addEventListener("change", (event) => {
+        const status = event.target.value;
+        awaitingEvidence.delete(id);
+        proc.active = status !== "N/A";
+        proc.status = status;
+        if (status === "Tested" && !String(proc.evidenceRef || "").trim() && proc.alternativeProcedure !== true) {
+          awaitingEvidence.add(id);
+          proc.status = "In Progress";
+        }
+        keep();
+        renderSoon();
+      });
+      li.querySelector("[data-proc-file]")?.addEventListener("change", async (event) => {
+        const file = event.target.files[0];
+        if (!file) return;
+        const added = await addEvidenceFile(eng, file, sec.code);
+        if (!added) return;
+        // The file was read again after the upload, so find this procedure in the current copy.
+        const now = leadSheetSection(eng, sec.code)?.procedures?.[Number(li.dataset.proc)];
+        if (!now) return;
+        now.evidenceRef = [now.evidenceRef, added].filter(Boolean).join("; ");
+        if (awaitingEvidence.delete(id)) now.status = "Tested";
+        markPending(eng, "sections");
+        renderMainContent();
+        toast(`${file.name} is on file as ${added}.`);
+      });
+    });
+    document.getElementById("btnAddStandard")?.addEventListener("click", () => { sec.procedures = standard.procedures; keep(); renderMainContent(); });
+    document.getElementById("btnWorkScope").addEventListener("click", () => openSectionSetup(sec));
+    document.getElementById("wpSectionConclusion")?.addEventListener("change", (event) => {
+      block.conclusion = event.target.value.trim();
+      if (!sec.leadSheet) sec.leadSheet = block;
+      keep();
+    });
+  }
+
+  // Which assertions are tested on a section, and the wording of its procedures.
+  function openSectionSetup(sec, step = 2) {
+    if (!sec) return;
+    wizard = createEmptyWizard(sec);
+    wizard.step = step;
+    switchTab("wizard", true);
+  }
+
+  // Puts one document on file and returns its evidence reference, or nothing if it was refused.
+  async function addEvidenceFile(eng, file, section) {
+    if (!await settled(eng)) { toastProblem("Your last changes are not saved yet. Save them, then add the document."); return ""; }
+    const q = new URLSearchParams({ ref: file.name, by: effectiveActor("App user"), section, type: /pdf/.test(file.type) ? "PDF" : "Document" });
+    try {
+      const { res, payload } = await apiFetch(`/api/engagements/${encodeURIComponent(eng.id)}/files?${q}`,
+        { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file });
+      if (!res.ok || payload?.ok === false || payload?.indexed === false) {
+        toastProblem(`${file.name} was not added. ${payload?.error?.message || "It could not be recorded as evidence."}`);
+        return "";
+      }
+      await refreshDisk(true);
+      return String(payload.ref || "").split("/").pop().replace(/\.[^.]+$/, "");
+    } catch (_) {
+      toastProblem(`${file.name} was not added because the app did not answer. Try again.`);
+      return "";
+    }
+  }
+
   function renderWpProcedures(container, eng, block, def) {
+    const work = leadSheetSection(eng, activeLeadSheet);
+    if (!(block.procedures || []).length && work) { renderPaperWork(container, eng, work, block); return; }
     const procedures = block.procedures || [];
     const ref = (def.workingPapers.find((w) => w.key === "procedures") || {}).ref || "";
     const statuses = ["Planned", "In progress", "Tested", "N/A"];
@@ -9431,13 +9741,7 @@ let groupActorName = '';
     });
 
     container.querySelectorAll("[data-edit-sec]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const sec = eng.sections.find((s) => s.id === btn.dataset.editSec);
-        if (!sec) return;
-        wizard = createEmptyWizard(sec);
-        wizard.step = 4;
-        switchTab("wizard");
-      });
+      btn.addEventListener("click", () => openSectionSetup(eng.sections.find((s) => s.id === btn.dataset.editSec), 4));
     });
 
     container.querySelectorAll("[data-run-sec]").forEach((btn) => {
@@ -10209,78 +10513,50 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
     const srcFyNum = Number(String(eng.fy || "").replace(/\D/g, ""));
     const suggestedFy = Number.isFinite(srcFyNum) && srcFyNum >= 1900 ? String(srcFyNum + 1) : String(new Date().getFullYear() + 1);
     const suggestedYe = suggestNextYearEnd(eng.yearEnd);
-    const shortSlug = String(eng.shortName || "Client").trim().replace(/[^\w.-]+/g, "_");
-    const suggestedFolder = `${shortSlug}_FY${suggestedFy}`;
-
     showModal(`
       <div class="modal-header">
         <div>
-          <h3 class="card-title">Roll Forward to Next Year</h3>
-          <div class="card-sub">Creates a new isolated engagement from ${esc(eng.folderName)} (FY${esc(eng.fy)}) without touching the prior year.</div>
+          <h3 class="card-title">Start next year's file</h3>
+          <div class="card-sub">A new file for ${esc(eng.clientName)}. This year's file is not touched.</div>
         </div>
-        <button type="button" class="btn btn-sm" id="mClose">Close</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="mClose">✕</button>
       </div>
-      <div class="modal-body">
-        <div class="banner banner-info" style="margin-bottom:12px">
-          <div>
-            <strong>Carries forward:</strong> Client profile, currency (${esc(currencyCodeFor(eng))}), framework, reference scheme, lead-sheet account mappings, scoped sections, and FY${esc(eng.fy)} final adjusted TB as the Prior Year (PY) comparative &amp; Opening Balances (OB) baseline.<br/>
-            <strong>Resets cleanly:</strong> CY TB/GL, subledgers, samples, exceptions, journals, evidence, sign-offs, checkpoints, review gates, and seal.
-          </div>
-        </div>
+      <form id="rollForwardForm" novalidate>
         <div class="inline-form-grid">
-          <div class="field">
-            <label>Next Financial Year *</label>
-            <input id="rfNextFy" class="input" value="${esc(suggestedFy)}" placeholder="e.g. 2027" />
-          </div>
-          <div class="field">
-            <label>Next Year-End Date</label>
-            <input id="rfNextYe" type="date" class="input ctx-mono" value="${esc(suggestedYe)}" />
-          </div>
-          <div class="field" style="grid-column:1/-1">
-            <label>Target Folder Name</label>
-            <input id="rfTargetFolder" class="input ctx-mono" value="${esc(suggestedFolder)}" />
-          </div>
+          <div class="field"><label for="rfNextFy">Financial year</label>
+            <input id="rfNextFy" class="input" inputmode="numeric" maxlength="4" value="${esc(suggestedFy)}" /></div>
+          <div class="field"><label for="rfNextYe">Year-end</label>
+            <input id="rfNextYe" type="date" class="input" value="${esc(suggestedYe)}" /></div>
         </div>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn" id="mCancel">Cancel</button>
-        <button type="button" class="btn btn-primary" id="mConfirmRollForward">Roll Forward Engagement</button>
-      </div>
+        <div class="two-lists">
+          <div><strong>Carried over</strong><ul><li>Client details and currency</li><li>Sections, lead sheet accounts and procedures</li><li>This year's final balances, as last year's figures</li></ul></div>
+          <div><strong>Starts empty</strong><ul><li>Trial balance and ledger</li><li>Samples, evidence and results</li><li>Exceptions, journals, materiality and sign-offs</li></ul></div>
+        </div>
+        ${eng.sealed ? "" : '<div class="banner banner-warn" style="margin-top:12px">This year\'s file is not sealed yet. Balances that change later are not carried over.</div>'}
+        <div class="modal-footer">
+          <button type="button" class="btn" id="mCancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="mConfirmRollForward">Create next year's file</button>
+        </div>
+      </form>
     `);
-
     document.getElementById("mClose").addEventListener("click", closeModal);
     document.getElementById("mCancel").addEventListener("click", closeModal);
-    const fyInput = document.getElementById("rfNextFy");
-    const folderInput = document.getElementById("rfTargetFolder");
-    let folderEdited = false;
-    folderInput.addEventListener("input", () => { folderEdited = true; });
-    fyInput.addEventListener("input", () => {
-      if (folderEdited) return;
-      const digits = fyInput.value.trim().replace(/^FY\s*[-_/]?\s*/i, "");
-      if (/^\d{4}$/.test(digits)) folderInput.value = `${shortSlug}_FY${digits}`;
-    });
-
-    document.getElementById("mConfirmRollForward").addEventListener("click", async () => {
-      const newFy = fyInput.value.trim();
+    document.getElementById("rollForwardForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const newFy = document.getElementById("rfNextFy").value.trim();
       const newYearEnd = document.getElementById("rfNextYe").value.trim();
-      const newFolder = folderInput.value.trim();
-      if (!newFy) {
-        toastProblem("Enter the next financial year (e.g. 2027).");
-        return;
-      }
-      if (adapter.mode !== "server") {
-        toastProblem("Start the External Auditor Framework server to roll forward engagements on disk.");
-        return;
-      }
+      if (!/^\d{4}$/.test(newFy)) { toastProblem("Enter the financial year as four digits, for example 2027.", "rfNextFy"); return; }
+      if (adapter.mode !== "server" || !connected) { toastProblem("The app is not connected. Start it again, then retry."); return; }
+      if (!eng.sealed && !await settled(eng)) { toastProblem("Your last changes are not saved yet. Save them, then try again."); return; }
       const btn = document.getElementById("mConfirmRollForward");
       if (btn) btn.disabled = true;
       try {
         const { res, payload } = await apiFetch("/api/engagements/" + encodeURIComponent(eng.id) + "/rollforward", {
           method: "POST",
-          body: JSON.stringify({ newFy, newYearEnd, newFolder }),
+          body: JSON.stringify({ newFy, newYearEnd }),
         });
         if (!res.ok || payload?.ok === false) {
-          toastProblem("Roll forward failed: " + (payload?.error?.message || `HTTP ${res.status}`));
+          toastProblem("Next year's file was not created. " + (payload?.error?.message || "Try again."));
           if (btn) btn.disabled = false;
           return;
         }
@@ -10291,11 +10567,11 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
         closeModal();
         await refreshDisk(true);
         if (createdId) state.activeEngagementId = createdId;
-        renderAll();
+        switchTab("home");
         refreshAgentTelemetry();
-        toast(`Rolled forward ${eng.shortName} to FY${createdFy} (${pyCount} PY account${pyCount === 1 ? "" : "s"} carried).`);
+        toast(`The ${createdFy} file is ready, with ${pyCount} balance${pyCount === 1 ? "" : "s"} carried over as last year's figures.`);
       } catch (err) {
-        toastProblem("Roll forward failed: " + (err?.message || "Network error"));
+        toastProblem("Next year's file was not created because the app did not answer. Try again.");
         if (btn) btn.disabled = false;
       }
     });
@@ -11942,14 +12218,16 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
     const stage = sec.stage || sec.phase || "";
     const status = sec.status || "";
     const selected = selectedKey === sec.code;
-    const subParts = [sec.areaId, stage].filter(Boolean);
+    const progress = sectionProgress(sec);
+    const sub = !progress.total ? "" : progress.done === progress.total ? "Work done" : progress.done ? `${progress.done} of ${progress.total} done` : "Not started";
     const searchText = [name, sec.code, sec.areaId || "", ref, area, stage, status].join(" ").toLowerCase();
     return `<button type="button" class="wp-index-item wp-index-section${selected ? " is-selected" : ""}" data-wp-select="${esc(sec.code)}"${selected ? ' aria-current="page"' : ""} data-wp-filter-item data-wp-search-text="${esc(searchText)}">
       <span class="wp-index-ref">${esc(ref)}</span>
       <span class="wp-index-text">
         <span class="wp-index-title">${esc(name)}</span>
-        ${subParts.length ? `<span class="wp-index-sub">${esc(subParts.join(" · "))}</span>` : ""}
+        ${sub ? `<span class="wp-index-sub">${esc(sub)}</span>` : ""}
       </span>
+      ${progress.total ? `<span class="wp-ring${progress.done === progress.total ? " is-done" : ""}" style="--part:${Math.round((progress.done / progress.total) * 100)}%" aria-hidden="true"></span>` : ""}
     </button>`;
   }
 
@@ -12047,9 +12325,9 @@ ${(CAT.SUBFOLDERS || []).map((sf, i, arr) => `${i === arr.length - 1 ? "└─�
       const ref = wpIndexSectionRef(selectedSec);
       detailEyebrow = `Workpapers · ${ref}`;
       detailTitle = selectedSec.name || selectedSec.code || "Lead sheet";
-      detailSub = [area, selectedSec.stage || selectedSec.phase || "", selectedSec.mode || ""].filter(Boolean).join(" · ");
-      detailActionsHtml = `<button type="button" class="btn btn-sm" id="wpDetailAreaLib">+ Area / Schedule Library</button>
-        <button type="button" class="btn btn-sm btn-export" id="wpDetailExport">Export WP (.xlsx)</button>`;
+      detailSub = area;
+      detailActionsHtml = `<button type="button" class="btn btn-sm" id="wpDetailAreaLib">Add a section</button>
+        <button type="button" class="btn btn-sm btn-export" id="wpDetailExport">Save to Excel</button>`;
     }
 
     container.innerHTML = `

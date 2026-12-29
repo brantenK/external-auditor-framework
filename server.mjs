@@ -673,7 +673,7 @@ async function route(req, res) {
       "save-recons", "reconcile-accounts", "select-sample", "save-samples", "index-evidence",
       "save-requests", "stage-import", "migrate-samples", "save-group", "consolidate-group",
       "export-wp", "export-client-request", "reperform-sample", "roll-forward",
-      "workflow-status", "closeout-readiness",
+      "workflow-status", "closeout-readiness", "run-review-checks",
     ]);
     const op = String(body.op || "");
     if (!allowed.has(op)) return fail(res, 422, "EOP", "That operation is not allowlisted.");
@@ -693,7 +693,7 @@ async function route(req, res) {
     if (meta && inputObj && !inputObj.folder) {
       inputObj.folder = meta.folderName;
     }
-    if ((op === "verify-archive" || op === "workflow-status" || op === "closeout-readiness") && meta && folderArgIndex === -1) {
+    if ((op === "verify-archive" || op === "workflow-status" || op === "closeout-readiness" || op === "run-review-checks") && meta && folderArgIndex === -1) {
       args.unshift("--folder", meta.folderName);
     }
     if (op === "migrate-samples" && meta && folderArgIndex === -1) {
@@ -722,7 +722,7 @@ async function route(req, res) {
     const alwaysMutating = new Set([
       "export-history", "export-allocation", "log-history", "preview-allocation",
       "save-recons", "save-samples", "index-evidence", "save-requests",
-      "export-wp", "export-client-request", "save-group", "consolidate-group",
+      "export-wp", "export-client-request", "run-review-checks", "save-group", "consolidate-group",
     ]);
     const isMutating = alwaysMutating.has(op)
       || (op === "select-sample" && inputObj?.save === true)
@@ -766,6 +766,12 @@ async function route(req, res) {
     if (op === "export-wp" && meta && sectionAt >= 0) {
       if (!args.includes("--context")) args.push("--context", "-");
       input = JSON.stringify(await exportContext(fullEngagement(model, meta.id), args[sectionAt + 1]));
+    }
+    if (op === "run-review-checks" && meta) {
+      const eng = fullEngagement(model, meta.id);
+      const contexts = {};
+      for (const section of eng.sections || []) contexts[section.code] = await exportContext(eng, section.code);
+      input = JSON.stringify(contexts);
     }
     const result = await runEngine(PATHS, ["--error-format", "json", op, ...args], { input });
     const parsed = parseEngineJson(result.stdout);
