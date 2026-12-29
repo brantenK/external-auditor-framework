@@ -1363,15 +1363,6 @@ const eafWpTemplates = (function () {
   }
 
   /* Occurrence testing: did each recorded expense really happen? engine/wp_schedules.py prints the same marks and queries. */
-  const OCCURRENCE_MARKS = [
-    ["a", "Invoice seen, with its number and supplier"],
-    ["b", "Amount agrees to the ledger"],
-    ["c", "Belongs to this financial year"],
-    ["d", "Made out to the client"],
-    ["e", "Goods or services received"],
-    ["f", "Approved by the client"],
-    ["g", "VAT treated correctly"],
-  ];
   // Where every item ends up, so that the parts add up to the sample.
   const OCCURRENCE_RESULTS = [
     ["ok", "Agreed without exception"],
@@ -1425,13 +1416,13 @@ const eafWpTemplates = (function () {
       const vatDue = round2(wpNum(doc.excl) * rate);
       item.gap = gap;
       item.marks = {
-        a: seen ? true : null,
-        b: gap === null ? null : Math.abs(gap) <= 0.005,
-        c: period ? /^this/i.test(period) : date && year ? date >= year[0] && date <= year[1] : null,
-        d: answer(work.companyName),
-        e: answer(work.received),
-        f: answer(work.approvedBy),
-        g: vat ? verified.includes(vat) || EXEMPT_VAT.test(vat) : null,
+        invoice: seen ? true : null,
+        amount: gap === null ? null : Math.abs(gap) <= 0.005,
+        year: period ? /^this/i.test(period) : date && year ? date >= year[0] && date <= year[1] : null,
+        company: answer(work.companyName),
+        received: answer(work.received),
+        approved: answer(work.approvedBy),
+        tax: vat ? verified.includes(vat) || EXEMPT_VAT.test(vat) : null,
       };
       const queries = [];
       if (!seen && (said(work.received) || said(work.approvedBy) || said(work.answer))) queries.push("There is no invoice, so something else has to support the entry.");
@@ -1446,21 +1437,53 @@ const eafWpTemplates = (function () {
       const elsewhere = key(doc.supplier) && [...new Set(items.filter((o) => o.cls !== cls && key(o.doc.supplier) === key(doc.supplier)).map((o) => o.cls.class || o.cls.ref))];
       if (elsewhere && elsewhere.length) queries.push(`${said(doc.supplier)} is also the supplier for ${elsewhere.join(" and ")}. Check that it sells both.`);
       if (seen && items.some((o) => o !== item && key(o.doc.supplier) === key(doc.supplier) && key(o.doc.invoiceNumber) === key(doc.invoiceNumber))) queries.push("The same invoice supports another item.");
-      if (item.marks.d === false) queries.push("The invoice is not made out to the client.");
-      if (item.marks.e === false) queries.push("Nothing shows that the goods or services were received.");
-      if (item.marks.f === false) queries.push("The client did not approve the invoice.");
+      if (item.marks.company === false) queries.push("The invoice is not made out to the client.");
+      if (item.marks.received === false) queries.push("Nothing shows that the goods or services were received.");
+      if (item.marks.approved === false) queries.push("The client did not approve the invoice.");
       if (/^yes\b/i.test(said(work.capital))) queries.push("This may be an asset, not an expense.");
       if (said(work.classification) && !/^yes\b/i.test(said(work.classification))) queries.push(`Classification: ${said(work.classification)}.`);
       item.queries = queries;
       item.answer = said(work.answer);
       item.exception = said(item.exceptionRef);
       item.open = queries.length > 0 && !item.answer && !item.exception;
-      item.proven = ["a", "b", "c", "d", "e"].every((mark) => item.marks[mark] === true) && !item.open && !item.exception;
+      item.proven = ["invoice", "amount", "year", "company", "received"].every((mark) => item.marks[mark] === true) && !item.open && !item.exception;
       const noInvoice = !seen && queries.length > 0;
       item.difference = gap === null && noInvoice ? -wpNum(row.excl) : gap;
-      item.result = item.open ? "query" : noInvoice ? "none" : item.marks.c === false ? "period" : gap ? "amount" : item.proven ? "ok" : item.exception ? "other" : "todo";
+      item.result = item.open ? "query" : noInvoice ? "none" : item.marks.year === false ? "period" : gap ? "amount" : item.proven ? "ok" : item.exception ? "other" : "todo";
     });
     return items;
+  }
+
+  /** Every test done on one item, in words: what the file says, what the document says, and what came of it. */
+  function occurrenceTests(item, options = {}) {
+    const { row, doc, work, cls } = item;
+    const rate = Number(options.taxRate) || 0;
+    const tax = options.taxLabel || "VAT";
+    const said = (value) => String(value ?? "").trim();
+    const money = (value) => (hasRawValue(value) ? wpMoney(value) : "");
+    const none = item.result === "none";
+    const blank = none ? "Does not apply, there is no invoice" : "Not tested yet";
+    const no = (value) => /^no\b/i.test(said(value));
+    const yes = (value) => /^yes\b/i.test(said(value));
+    const vat = said(work.vatCorrect);
+    const due = round2(wpNum(doc.excl) * rate);
+    const percent = `${Math.round(rate * 1000) / 10}%`;
+    const priced = hasRawValue(doc.excl) && hasRawValue(doc.vat);
+    const total = round2(wpNum(doc.excl) + wpNum(doc.vat));
+    const period = said(work.period);
+    return [
+      ["In this financial year", said(row.date), said(doc.date), item.marks.year === null ? blank : item.marks.year ? "Yes" : period ? `No, it belongs to ${period.toLowerCase()}` : "No, the date is outside the year"],
+      [`Amount excluding ${tax}`, money(row.excl), money(doc.excl), item.gap === null ? blank : Math.abs(item.gap) <= 0.005 ? "Agrees" : `Differs, the invoice is ${wpMoney(Math.abs(item.gap))} ${item.gap < 0 ? "less" : "more"}`],
+      [`${tax} treated correctly`, hasRawValue(row.vat) ? money(row.vat) : `The ledger line has no ${tax}`, money(doc.vat), vat || blank],
+      [`Recalculate ${tax}`, rate && hasRawValue(doc.excl) ? `${percent} of ${money(doc.excl)} is ${wpMoney(due)}` : "", money(doc.vat),
+        EXEMPT_VAT.test(vat) ? `Does not apply, ${vat.toLowerCase()}` : !rate || !priced ? blank : Math.abs(wpNum(doc.vat) - due) <= 0.02 ? "Agrees" : `Differs by ${wpMoney(Math.abs(wpNum(doc.vat) - due))}`],
+      ["Invoice casts", priced ? `${money(doc.excl)} plus ${money(doc.vat)} is ${wpMoney(total)}` : "", money(doc.incl), said(work.casts) || blank],
+      ["Capital in nature", said(row.description), said(doc.description), no(work.capital) ? "No, it is an expense" : yes(work.capital) ? "Yes, it may be an asset" : said(work.capital) || blank],
+      ["In name of company", said(options.company), "", yes(work.companyName) ? "Yes, the invoice names the client" : no(work.companyName) ? "No, the invoice names somebody else" : said(work.companyName) || blank],
+      ["Classification correct", said(cls.class || cls.ref), said(doc.description), yes(work.classification) ? "Yes, it is in the right account" : said(work.classification) || blank],
+      ["Goods or services received", "", no(work.received) ? "" : said(work.received), item.marks.received === null ? "Not tested yet" : item.marks.received ? "Yes" : "No, nothing shows it"],
+      ["Approved by the client", "", no(work.approvedBy) ? "" : said(work.approvedBy), item.marks.approved === null ? "Not tested yet" : item.marks.approved ? "Yes" : "No"],
+    ].map(([test, file, document, result]) => ({ test, file, document, result }));
   }
 
   function renderTurnoverReconItems(block, ctx) {
@@ -2478,7 +2501,7 @@ const eafWpTemplates = (function () {
     summarizeCutoffRows,
     renderTurnoverReconItems,
     summarizeTurnoverRecon,
-    OCCURRENCE_MARKS, OCCURRENCE_RESULTS, occurrenceYear,
+    OCCURRENCE_RESULTS, occurrenceTests, occurrenceYear,
     occurrenceItems,
     bindSequenceRows,
     bindCutoffRows,

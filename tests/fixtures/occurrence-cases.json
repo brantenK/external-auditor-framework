@@ -207,7 +207,15 @@
  "expected": [
   {
    "id": "r1",
-   "marks": "yyyyyyy",
+   "marks": {
+    "invoice": true,
+    "amount": true,
+    "year": true,
+    "company": true,
+    "received": true,
+    "approved": true,
+    "tax": true
+   },
    "gap": 0,
    "open": true,
    "proven": false,
@@ -216,11 +224,81 @@
     "The same invoice supports another item."
    ],
    "difference": 0,
-   "result": "query"
+   "result": "query",
+   "tests": [
+    [
+     "In this financial year",
+     "2025-03-08",
+     "2025-03-01",
+     "Yes"
+    ],
+    [
+     "Amount excluding VAT",
+     "11,400.00",
+     "11,400.00",
+     "Agrees"
+    ],
+    [
+     "VAT treated correctly",
+     "The ledger line has no VAT",
+     "1,710.00",
+     "Tax shown"
+    ],
+    [
+     "Recalculate VAT",
+     "15% of 11,400.00 is 1,710.00",
+     "1,710.00",
+     "Agrees"
+    ],
+    [
+     "Invoice casts",
+     "11,400.00 plus 1,710.00 is 13,110.00",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "Capital in nature",
+     "March rent",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "In name of company",
+     "Synthetic Tools Ltd",
+     "",
+     "Yes, the invoice names the client"
+    ],
+    [
+     "Classification correct",
+     "Rent",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "Goods or services received",
+     "",
+     "Lease",
+     "Yes"
+    ],
+    [
+     "Approved by the client",
+     "",
+     "T. Naidoo",
+     "Yes"
+    ]
+   ]
   },
   {
    "id": "r2",
-   "marks": "yyynnny",
+   "marks": {
+    "invoice": true,
+    "amount": true,
+    "year": true,
+    "company": false,
+    "received": false,
+    "approved": false,
+    "tax": true
+   },
    "gap": 0,
    "open": true,
    "proven": false,
@@ -233,11 +311,81 @@
     "The client did not approve the invoice."
    ],
    "difference": 0,
-   "result": "query"
+   "result": "query",
+   "tests": [
+    [
+     "In this financial year",
+     "2025-06-08",
+     "2025-06-01",
+     "Yes"
+    ],
+    [
+     "Amount excluding VAT",
+     "11,400.00",
+     "11,400.00",
+     "Agrees"
+    ],
+    [
+     "VAT treated correctly",
+     "The ledger line has no VAT",
+     "0.00",
+     "No tax shown"
+    ],
+    [
+     "Recalculate VAT",
+     "15% of 11,400.00 is 1,710.00",
+     "0.00",
+     "Differs by 1,710.00"
+    ],
+    [
+     "Invoice casts",
+     "11,400.00 plus 0.00 is 11,400.00",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "Capital in nature",
+     "June rent",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "In name of company",
+     "Synthetic Tools Ltd",
+     "",
+     "No, the invoice names somebody else"
+    ],
+    [
+     "Classification correct",
+     "Rent",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "Goods or services received",
+     "",
+     "",
+     "No, nothing shows it"
+    ],
+    [
+     "Approved by the client",
+     "",
+     "",
+     "No"
+    ]
+   ]
   },
   {
    "id": "r3",
-   "marks": "yyn---y",
+   "marks": {
+    "invoice": true,
+    "amount": true,
+    "year": false,
+    "company": null,
+    "received": null,
+    "approved": null,
+    "tax": true
+   },
    "gap": 0,
    "open": true,
    "proven": false,
@@ -249,11 +397,81 @@
     "Classification: Should be equipment."
    ],
    "difference": 0,
-   "result": "query"
+   "result": "query",
+   "tests": [
+    [
+     "In this financial year",
+     "2025-01-10",
+     "2024-11-20",
+     "No, the date is outside the year"
+    ],
+    [
+     "Amount excluding VAT",
+     "3,750.00",
+     "3,750.00",
+     "Agrees"
+    ],
+    [
+     "VAT treated correctly",
+     "The ledger line has no VAT",
+     "500.00",
+     "Supplier not registered"
+    ],
+    [
+     "Recalculate VAT",
+     "15% of 3,750.00 is 562.50",
+     "500.00",
+     "Does not apply, supplier not registered"
+    ],
+    [
+     "Invoice casts",
+     "3,750.00 plus 500.00 is 4,250.00",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "Capital in nature",
+     "Guard repair",
+     "",
+     "Yes, it may be an asset"
+    ],
+    [
+     "In name of company",
+     "Synthetic Tools Ltd",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "Classification correct",
+     "Repairs",
+     "",
+     "Should be equipment"
+    ],
+    [
+     "Goods or services received",
+     "",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "Approved by the client",
+     "",
+     "",
+     "Not tested yet"
+    ]
+   ]
   },
   {
    "id": "r4",
-   "marks": "ynyyy--",
+   "marks": {
+    "invoice": true,
+    "amount": false,
+    "year": true,
+    "company": true,
+    "received": true,
+    "approved": null,
+    "tax": null
+   },
    "gap": -300,
    "open": false,
    "proven": false,
@@ -261,11 +479,81 @@
     "The invoice is 300.00 less than the ledger."
    ],
    "difference": -300,
-   "result": "amount"
+   "result": "amount",
+   "tests": [
+    [
+     "In this financial year",
+     "2025-04-25",
+     "2025-04-24",
+     "Yes"
+    ],
+    [
+     "Amount excluding VAT",
+     "3,750.00",
+     "3,450.00",
+     "Differs, the invoice is 300.00 less"
+    ],
+    [
+     "VAT treated correctly",
+     "The ledger line has no VAT",
+     "517.50",
+     "Not tested yet"
+    ],
+    [
+     "Recalculate VAT",
+     "15% of 3,450.00 is 517.50",
+     "517.50",
+     "Agrees"
+    ],
+    [
+     "Invoice casts",
+     "3,450.00 plus 517.50 is 3,967.50",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "Capital in nature",
+     "April service",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "In name of company",
+     "Synthetic Tools Ltd",
+     "",
+     "Yes, the invoice names the client"
+    ],
+    [
+     "Classification correct",
+     "Repairs",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "Goods or services received",
+     "",
+     "Job card",
+     "Yes"
+    ],
+    [
+     "Approved by the client",
+     "",
+     "",
+     "Not tested yet"
+    ]
+   ]
   },
   {
    "id": "r5",
-   "marks": "----y--",
+   "marks": {
+    "invoice": null,
+    "amount": null,
+    "year": null,
+    "company": null,
+    "received": true,
+    "approved": null,
+    "tax": null
+   },
    "gap": null,
    "open": false,
    "proven": false,
@@ -273,11 +561,81 @@
     "There is no invoice, so something else has to support the entry."
    ],
    "difference": -1000,
-   "result": "none"
+   "result": "none",
+   "tests": [
+    [
+     "In this financial year",
+     "2025-12-31",
+     "",
+     "Does not apply, there is no invoice"
+    ],
+    [
+     "Amount excluding VAT",
+     "1,000.00",
+     "",
+     "Does not apply, there is no invoice"
+    ],
+    [
+     "VAT treated correctly",
+     "The ledger line has no VAT",
+     "",
+     "Does not apply, there is no invoice"
+    ],
+    [
+     "Recalculate VAT",
+     "",
+     "",
+     "Does not apply, there is no invoice"
+    ],
+    [
+     "Invoice casts",
+     "",
+     "",
+     "Does not apply, there is no invoice"
+    ],
+    [
+     "Capital in nature",
+     "Provision",
+     "",
+     "Does not apply, there is no invoice"
+    ],
+    [
+     "In name of company",
+     "Synthetic Tools Ltd",
+     "",
+     "Does not apply, there is no invoice"
+    ],
+    [
+     "Classification correct",
+     "Repairs",
+     "",
+     "Does not apply, there is no invoice"
+    ],
+    [
+     "Goods or services received",
+     "",
+     "Attorney letter",
+     "Yes"
+    ],
+    [
+     "Approved by the client",
+     "",
+     "",
+     "Not tested yet"
+    ]
+   ]
   },
   {
    "id": "r6",
-   "marks": "yyyyy-y",
+   "marks": {
+    "invoice": true,
+    "amount": true,
+    "year": true,
+    "company": true,
+    "received": true,
+    "approved": null,
+    "tax": true
+   },
    "gap": 0,
    "open": true,
    "proven": false,
@@ -285,11 +643,81 @@
     "The invoice is dated 54 days from the ledger entry."
    ],
    "difference": 0,
-   "result": "query"
+   "result": "query",
+   "tests": [
+    [
+     "In this financial year",
+     "2025-02-25",
+     "2025-01-02",
+     "Yes"
+    ],
+    [
+     "Amount excluding VAT",
+     "3,750.00",
+     "3,750.00",
+     "Agrees"
+    ],
+    [
+     "VAT treated correctly",
+     "The ledger line has no VAT",
+     "0.00",
+     "Supplier not registered"
+    ],
+    [
+     "Recalculate VAT",
+     "15% of 3,750.00 is 562.50",
+     "0.00",
+     "Does not apply, supplier not registered"
+    ],
+    [
+     "Invoice casts",
+     "3,750.00 plus 0.00 is 3,750.00",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "Capital in nature",
+     "February service",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "In name of company",
+     "Synthetic Tools Ltd",
+     "",
+     "Yes, the invoice names the client"
+    ],
+    [
+     "Classification correct",
+     "Repairs",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "Goods or services received",
+     "",
+     "Job card",
+     "Yes"
+    ],
+    [
+     "Approved by the client",
+     "",
+     "",
+     "Not tested yet"
+    ]
+   ]
   },
   {
    "id": "r8",
-   "marks": "yynyyyy",
+   "marks": {
+    "invoice": true,
+    "amount": true,
+    "year": false,
+    "company": true,
+    "received": true,
+    "approved": true,
+    "tax": true
+   },
    "gap": 0,
    "open": false,
    "proven": false,
@@ -297,7 +725,70 @@
     "The expense belongs to last year."
    ],
    "difference": 0,
-   "result": "period"
+   "result": "period",
+   "tests": [
+    [
+     "In this financial year",
+     "2025-03-27",
+     "2025-03-20",
+     "No, it belongs to last year"
+    ],
+    [
+     "Amount excluding VAT",
+     "28,000.00",
+     "28,000.00",
+     "Agrees"
+    ],
+    [
+     "VAT treated correctly",
+     "The ledger line has no VAT",
+     "4,200.00",
+     "Tax shown"
+    ],
+    [
+     "Recalculate VAT",
+     "15% of 28,000.00 is 4,200.00",
+     "4,200.00",
+     "Agrees"
+    ],
+    [
+     "Invoice casts",
+     "28,000.00 plus 4,200.00 is 32,200.00",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "Capital in nature",
+     "Last year's audit fee",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "In name of company",
+     "Synthetic Tools Ltd",
+     "",
+     "Yes, the invoice names the client"
+    ],
+    [
+     "Classification correct",
+     "Repairs",
+     "",
+     "Not tested yet"
+    ],
+    [
+     "Goods or services received",
+     "",
+     "Timesheets",
+     "Yes"
+    ],
+    [
+     "Approved by the client",
+     "",
+     "L. Pillay",
+     "Yes"
+    ]
+   ]
   }
- ]
+ ],
+ "company": "Synthetic Tools Ltd"
 }

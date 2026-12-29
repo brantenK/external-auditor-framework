@@ -98,8 +98,9 @@ class CompletePaperTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(prefix="eaf-papers-")
         self.addCleanup(self.tmp.cleanup)
 
-    def export(self, eng: dict | None = None, code: str = "750", **options):
-        path = wpe.export_working_paper_xlsx(eng or engagement(), code, Path(self.tmp.name) / "paper.xlsx", figures=FIGURES, **options)
+    def export(self, eng: dict | None = None, code: str = "750", in_words: bool = False, **options):
+        with mock.patch.object(wpe, "IN_WORDS", {code} if in_words else set()):  # The ticks themselves are tested here, so they are left as they are.
+            path = wpe.export_working_paper_xlsx(eng or engagement(), code, Path(self.tmp.name) / "paper.xlsx", figures=FIGURES, **options)
         self.assertTrue(wpe.verify_workbook_casts(path)["ok"], wpe.verify_workbook_casts(path))
         return load_workbook(path)
 
@@ -124,8 +125,9 @@ class CompletePaperTests(unittest.TestCase):
 
     def test_the_occurrence_items_say_what_the_screen_says(self) -> None:
         cases = json.loads((REPO_ROOT / "tests" / "fixtures" / "occurrence-cases.json").read_text(encoding="utf-8"))
-        found = [{"id": item["row"]["id"], "marks": "".join({True: "y", False: "n", None: "-"}[item["marks"][mark]] for mark, _ in wps.OCCURRENCE_MARKS),
-                  "gap": item["gap"], "open": item["open"], "proven": item["proven"], "queries": item["queries"], "difference": item["difference"], "result": item["result"]}
+        found = [{"id": item["row"]["id"], "marks": item["marks"],
+                  "gap": item["gap"], "open": item["open"], "proven": item["proven"], "queries": item["queries"], "difference": item["difference"], "result": item["result"],
+                  "tests": [list(row) for row in wps.occurrence_tests(item, cases["taxRate"], cases["company"])]}
                  for item in wps.occurrence_items(cases["lead"], cases["yearEnd"], cases["taxRate"])]
         self.assertEqual(found, cases["expected"])
 
@@ -140,7 +142,8 @@ class CompletePaperTests(unittest.TestCase):
         ws = book["Occurrence testing"]
         said = self.text(ws)
         for words in ("Kopanong Park", "KIP-3", "The invoice is 300.00 less than the ledger.", "EXC-0001", "Bank charges", "A provision, supported by the attorney's letter.",
-                      "The expenses tested happened and belong to the client."):
+                      "The expenses tested happened and belong to the client.", "Tax treated correctly", "Invoice casts", "Capital in nature", "In name of company", "Classification correct",
+                      "WHAT WAS TESTED ON EACH ITEM", "15% of 11,400.00 is 1,710.00", "Does not apply, there is no invoice", "No, it belongs to last year"):
             self.assertIn(words, said)
 
     def test_what_became_of_an_error_is_said_with_its_effect_on_profit(self) -> None:
@@ -322,6 +325,15 @@ class CompletePaperTests(unittest.TestCase):
         ticks = {ref: str(self.row(main, ref)[12] or "") for ref in ("O1", "A1", "G1", "C1")}
         self.assertEqual(ticks, {"O1": "VCINV", "A1": "AREV", "G1": "PDONE", "C1": ""})  # The part after ^ is printed small and raised.
 
+    def test_the_expenses_paper_needs_no_key(self) -> None:
+        self.assertEqual(wpe.IN_WORDS, {"750"})
+        book = self.export(in_words=True, context={"taxRate": 0.15})
+        ticks = {ref: str(self.row(book.worksheets[0], ref)[12] or "") for ref in ("O1", "A1", "G1", "C1")}
+        self.assertEqual(ticks, {"O1": "Agrees to the invoice", "A1": "Analysed", "G1": "Performed as described", "C1": ""})
+        for symbol in ("®", "✓", "✗", "BTB", "VCINV", "Tickmark", "PM ", "CY tick"):
+            self.assertNotIn(symbol, self.text(book), symbol)
+        self.assertEqual(set(wpe.TICK_WORDS), {row[0] for row in wpe.LEGEND_ROWS})
+
     def test_a_document_is_ticked_only_with_evidence_that_covers_the_amount(self) -> None:
         def tick(row: dict, *others) -> list[str]:
             table = wps._testing_table([{"ledgerAmount": 100.0, "result": "Agreed", **row}, *others])
@@ -494,7 +506,7 @@ class ExportKeepsReviewTests(unittest.TestCase):
     def test_the_lead_sheet_is_compared_with_the_import(self) -> None:
         ws = load_workbook(ae.export_wp(self.folder, "750")["path"]).worksheets[0]
         rows = {row[0].value: [cell.value for cell in row] for row in ws.iter_rows()}
-        self.assertEqual(str(rows["7600"][5]), "BTB")
+        self.assertEqual(str(rows["7600"][5]), "Agrees to the trial balance")
         self.assertIsNone(rows["7700"][5])
 
 

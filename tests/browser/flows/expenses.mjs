@@ -80,41 +80,39 @@ export default async function expenses() {
     const chosen = [];
     await step("fill in each invoice", async () => {
       await sheet("occurrence");
-      const ids = await page.$$eval("[data-occ-open]", (els) => els.map((el) => [el.dataset.occOpen, el.closest("tr").querySelector(".occ-ref").textContent.trim()]));
+      const ids = await page.$$eval("[data-occ-row]", (els) => els.map((el) => [el.dataset.occRow, el.querySelector(".occ-ref").textContent.trim()]));
       if (ids.length !== 14) throw new Error(`${ids.length} items are listed, not 14.`);
       for (const [at, [id, reference]] of ids.entries()) {
         const seen = invoiceFor(reference);
         chosen.push(reference);
-        await page.click(`[data-occ-open="${id}"]`);
-        await page.waitForSelector(".occ-edit");
+        const row = `[data-occ-row="${id}"]`, ask = `[data-occ-ask="${id}"]`;
         for (const kind of ["doc", "work"]) {
           for (const [name, value] of Object.entries(seen[kind])) {
             if (["answer", "exception"].includes(name) || value === undefined) continue;
-            await page.fill(`.occ-edit [data-wp-${kind}="${name}"]`, String(value));
+            await page.fill(`${row} [data-wp-${kind}="${name}"]`, String(value));
           }
         }
         await page.keyboard.press("Tab");
         const answer = seen.work.answer || (seen.alternative ? seen.reason : /not registered/.test(seen.work.vatCorrect || "") ? "The invoice and the tax authority's search show no VAT number. No VAT was claimed." : "");
-        if (answer) { await page.waitForSelector('.occ-edit [data-wp-work="answer"]'); await page.fill('.occ-edit [data-wp-work="answer"]', answer); await page.keyboard.press("Tab"); }
+        await page.waitForTimeout(150);
+        if (answer) { await page.fill(`:is(${row}, ${ask}) [data-wp-work="answer"]`, answer); await page.keyboard.press("Tab"); }
         if (at === 0) await shot("filling in one invoice");
         const found = EXCEPTIONS[seen.work.exception];
         if (found) {
-          await page.waitForSelector(".occ-edit [data-sample-exception]");
+          await page.waitForSelector(`${ask} [data-sample-exception]`);
           await page.waitForTimeout(400);
-          await page.click(".occ-edit [data-sample-exception]");
+          await page.click(`${ask} [data-sample-exception]`);
           await page.fill("#exAssert", found.assertion);
           await page.fill("#exSource", found.source); await page.fill("#exExp", found.expected); await page.fill("#exAct", found.actual);
           await page.fill("#exVar", seen.work.exception);
           await page.click("#mSaveEx");
           await page.waitForFunction(() => document.getElementById("modalBackdrop").classList.contains("hidden"));
-          const option = await page.$$eval(".occ-edit [data-occ-exception] option", (els, actual) => els.find((el) => el.textContent.includes(actual.slice(0, 30)))?.value, found.actual);
+          const option = await page.$$eval(`${ask} [data-occ-exception] option`, (els, actual) => els.find((el) => el.textContent.includes(actual.slice(0, 30)))?.value, found.actual);
           if (!option) throw new Error("The new exception is not in the list.");
-          await page.selectOption(".occ-edit [data-occ-exception]", option);
+          await page.selectOption(`${ask} [data-occ-exception]`, option);
           await page.waitForTimeout(400);
           await shot(`an error found ${seen.work.exception}`);
         }
-        await page.click(`[data-occ-open="${id}"]`);
-        await page.waitForFunction(() => !document.querySelector(".occ-edit"));
       }
       await saved();
       console.log(`sampled: ${chosen.join(" ")}`);
@@ -127,9 +125,28 @@ export default async function expenses() {
       if (/Queries without an answer/.test(await text(".occ-facts"))) throw new Error("A query is still open.");
       await page.evaluate(() => document.querySelector(".occ")?.scrollIntoView());
       await shot("occurrence sheet");
-      const wide = await page.evaluate(() => { const box = document.querySelector(".occ-table").parentElement; return box.scrollWidth - box.clientWidth; });
-      if (wide > 1) throw new Error(`The occurrence table is ${wide} pixels wider than the page on a laptop.`);
-      await quiet(); await tall("occurrence sheet whole", 3150);
+      // Every test under its own name, and none of them hidden: the table scrolls sideways and the first column stays.
+      const heads = await page.$$eval(".occ-table thead tr:last-child th", (els) => els.map((el) => el.textContent.trim()));
+      for (const name of ["VAT treated correctly", "Recalculate VAT", "Invoice casts", "Capital in nature", "In name of company", "Classification correct", "In this financial year", "Goods or services received", "Approved by the client", "Evidence"]) {
+        if (!heads.includes(name)) throw new Error(`The column ${name} is missing.`);
+      }
+      if (/Not tested/.test(await text(".occ-wrap"))) throw new Error("An item still says Not tested.");
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      if (wide > 1) throw new Error(`The page itself scrolls ${wide} pixels sideways.`);
+      await page.evaluate(() => { document.querySelector(".occ-wrap").scrollLeft = 1100; });
+      await shot("occurrence sheet, scrolled to the work done");
+      const stays = await page.evaluate(() => document.querySelector(".occ-first").getBoundingClientRect().left - document.querySelector(".occ-wrap").getBoundingClientRect().left);
+      if (Math.abs(stays) > 3) throw new Error("The item column does not stay in view.");
+      await page.evaluate(() => { document.querySelector(".occ-wrap").scrollLeft = 0; });
+      await page.click("[data-occ-all]");
+      if ((await page.locator(".occ-tests[open]").count()) !== 14) throw new Error("The tests of each item do not open.");
+      await quiet(); await tall("what was tested on each item", 9000);
+      await page.setViewportSize({ width: 3300, height: 2600 });
+      await page.waitForTimeout(300);
+      await page.locator(".occ-wrap").scrollIntoViewIfNeeded();
+      await shot("occurrence sheet, every column");
+      await page.setViewportSize({ width: 1366, height: 768 });
+      await page.click("[data-occ-all]");
     });
     await step("results reach the list of samples", async () => {
       await sheet("procedures");
@@ -214,7 +231,7 @@ export default async function expenses() {
       await page.fill("#jnDesc", "Last year's audit fee expensed in 2025, EXC-0001");
       await page.selectOption("#jnStatus", "Waived");
       await page.click("#mSaveJnl"); await toast(/saved/);
-      for (;;) {
+      for (;) {
         const button = page.locator("[data-clear-ex]").first();
         if (!await button.count()) break;
         const words = await button.evaluate((el) => el.closest("tr").textContent);
@@ -272,9 +289,9 @@ export default async function expenses() {
       const copy = await page.request.get(new URL(await page.getAttribute("#toast a", "href"), app.url).href);
       if (!copy.ok()) throw new Error(`The copy did not open: ${copy.status()}.`);
       fs.writeFileSync(path.join(ui.dir, "other-expenses.xlsx"), await copy.body());
-      const saves = fs.readdirSync(app.data, { recursive: true }).map(String).filter((name) => path.basename(name) === "engagement.json");
-      if (saves.length !== 1) throw new Error(`${saves.length} client files were found, not one.`);
-      const kept = JSON.parse(fs.readFileSync(path.join(app.data, saves[0]), "utf8"));
+      const listed = await (await page.request.get(new URL("/api/engagements", app.url).href)).json();
+      const { engagement: kept } = await (await page.request.get(new URL(`/api/engagements/${encodeURIComponent(listed.engagements[0].id)}`, app.url).href)).json();
+      if (kept.samples.length !== 14) throw new Error(`${kept.samples.length} sample items were kept, not 14.`);
       if (kept.samples.some((row) => row.paper !== "750.40")) throw new Error(`The sample is filed under ${kept.samples[0].paper}, not 750.40.`);
       fs.writeFileSync(path.join(ui.dir, "client-file.json"), JSON.stringify(kept));
     });

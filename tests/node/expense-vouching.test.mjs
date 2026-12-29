@@ -47,6 +47,7 @@ function load() {
   const code = [
     curMapMatch ? curMapMatch[0] : "const CURRENCY_SYMBOLS = {};",
     "let activeLeadSheet = '750'; let activeLeadSheetClass = '';",
+    /const TICK_WORDS = \{.*?\};/s.exec(appSource)[0], "const inWords = () => activeLeadSheet === '750';",
     "function wpHeader() { return ''; }",
     "function effectiveInitials() { return 'AUD'; }",
     "const CAT = catalog.EAF_CATALOG || catalog;",

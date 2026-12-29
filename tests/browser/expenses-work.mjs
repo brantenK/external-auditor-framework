@@ -62,7 +62,7 @@ export function invoiceFor(reference) {
       answer: "The work was done before the end of 2024 and was not accrued then. The client agrees and chose not to correct it, because it is below materiality." });
   if (kind === "PRO") return paid("2025-10-27", "MSA-1174", "Mabena Steyn Attorneys", "Review of the distributor contracts", 18500, "Audit and legal invoices 2025",
     { received: "Signed advice and the four reviewed contracts", approvedBy: "L. Pillay, finance director" });
-  if (kind === "JNL") return { alternative: true, doc: {}, work: { received: "Attorney's letter of 14 January 2026", approvedBy: "L. Pillay, finance director" },
+  if (kind === "JNL") return { alternative: true, doc: { evidenceRef: "Attorney letter 14 January 2026" }, work: { period: "This year", capital: "No", classification: "Yes", received: "Attorney's letter of 14 January 2026", approvedBy: "L. Pillay, finance director" },
     reason: "A provision, so there is no invoice. The attorney's letter says a payout to a former distributor is probable, between 8,000 and 12,000." };
   if (kind === "RNT") return paid(day("01"), `KIP-25${month}`, "Kopanong Industrial Park (Pty) Ltd", "Rent, rates and metered utilities, Unit 4", 11400, "Rent and utility invoices 2025",
     { received: "Lease, and the month's meter reading signed on site", approvedBy: "T. Naidoo, operations manager" });

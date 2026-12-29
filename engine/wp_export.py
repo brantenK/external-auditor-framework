@@ -99,16 +99,28 @@ LEGEND_ROWS = (
 )
 
 
+# The expenses paper says each tick in words, so nobody needs a key to read it.
+TICK_WORDS = {
+    "B^TB": "Agrees to the trial balance", "B^PYTB": "Agrees to last year's trial balance", "B^GL": "Agrees to the ledger", "B^AFS": "Agrees to the financial statements",
+    "V^CINV": "Agrees to the invoice", "V^CN": "Agrees to the credit note", "V^DN": "Agrees to the delivery note", "V^AGR": "Agrees to the contract",
+    "V^BANK": "Agrees to the bank statement", "V^DOC": "Agrees to the document named", "O^CONF": "Confirmed by a third party", "I^INS": "Inspected",
+    "A^REV": "Analysed", "E^ENQ": "Asked management", "P^DONE": "Performed as described", "^": "Added up", "^CC": "Added up both ways", "®": "Tax recalculated", "m": "Below clearly trivial"}
+WORD_LABELS = {"CY tick": "Current year checked", "PY tick": "Prior year checked", "Ledger tick": "Ledger checked", "Doc tick": "Document checked", "Tick": "Kind of check",
+               "Above PM": "Above performance materiality"}
+IN_WORDS = {"750"}
+
+
 def _build_legends_sheet(wb: Workbook, firm_name: str = "", used: set[str] | None = None) -> None:
     ws = wb.create_sheet("Legends")
     sheet = PaperSheet(ws, [16, 14, 58, 44, 16], "Legends")
     prefix = f"{firm_name.strip().upper()} — " if firm_name and firm_name.strip() else ""
     sheet.title(f"{prefix}TICKMARK AND STATUS LEGENDS", "")
     sheet.gap()
-    sheet.table(
-        [Column("Tickmark", "tick"), Column("Written as"), Column("Meaning"), Column("Where it is used"), Column("In this workbook")],
-        [[Tick(tick), tick, meaning, where or "On the item or procedure tested", "Yes" if tick in (used or ()) else "-"]
-         for tick, meaning, where in LEGEND_ROWS])
+    if sheet.tick_words is None:
+        sheet.table(
+            [Column("Tickmark", "tick"), Column("Written as"), Column("Meaning"), Column("Where it is used"), Column("In this workbook")],
+            [[Tick(tick), tick, meaning, where or "On the item or procedure tested", "Yes" if tick in (used or ()) else "-"]
+             for tick, meaning, where in LEGEND_ROWS])
     sheet.gap()
     sheet.banner("STATUS AND ADJUSTMENT KEY")
     sheet.table(
@@ -123,7 +135,7 @@ def _build_legends_sheet(wb: Workbook, firm_name: str = "", used: set[str] | Non
             ["Recorded", "Schedule result", "A register or assessment with no two amounts to compare", "Read the entries", "-"],
             ["Exception", "Work status", "Difference identified and logged in the exceptions register", "Resolve before sign-off", "-"],
             ["N/A", "Work status", "Not applicable to this engagement or section", "Document the reason", "-"],
-            ["OVR", "Adjustment type", "Difference below clearly trivial", "Not adjusted; summary only", "Below CT"],
+            ["OVR", "Adjustment type", "Difference below clearly trivial", "Not adjusted; summary only", "Below clearly trivial"],
             ["RCL", "Adjustment type", "Reclassification within the same statement only", "Never P&L to BS", "Same statement"],
             ["AUD", "Adjustment type", "Audit adjustment", "Post to the AFS or carry to the misstatement summary", "-"],
         ])
@@ -455,11 +467,17 @@ def export_working_paper_xlsx(
     wb = Workbook()
     ws = wb.active
     ws.title = main_sheet
+    if str(code).strip() in IN_WORDS:
+        wb.tick_words, wb.word_labels = TICK_WORDS, WORD_LABELS
     sheet = PaperSheet(ws, [16, 30, 15, 15, 15, 11, 15, 12, 15, 13, 14, 30, 13], ref_text)
     width = sheet.cols
     sheet.title(banner, f"Working paper {ref_text} — {section_name}")
     sheet.pairs(header(ref_text, prepared, performed), across=3)
-    sheet.pairs([("Materiality", _materiality_note(eng, template_mode=template_mode))])
+    materiality = _materiality_note(eng, template_mode=template_mode)
+    if sheet.tick_words is not None:
+        for short, words in (("OM ", "Overall "), ("| PM ", "| Performance "), ("| CT ", "| Clearly trivial ")):
+            materiality = materiality.replace(short, words, 1)
+    sheet.pairs([("Materiality", materiality)])
     for text in section_warnings:
         sheet.note(text, warn=True)
 
@@ -551,7 +569,7 @@ def export_working_paper_xlsx(
         if untied:
             sheet.note(f"Not agreed to the trial balance: {', '.join(untied)}. Resolve before relying on this lead sheet.", warn=True)
         elif accounts and not tb and not imported:
-            sheet.note("These balances were not compared with a trial balance, so they carry no tick.", warn=True)
+            sheet.note("These balances were not compared with a trial balance, so nothing shows that they agree.", warn=True)
     elif section.get("linkedTo") or lead.get("linkedTo"):
         sheet.note(f"This section has no accounts of its own. Its balances are on lead sheet {section.get('linkedTo') or lead.get('linkedTo')}.")
     else:
