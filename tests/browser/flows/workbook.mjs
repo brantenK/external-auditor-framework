@@ -108,7 +108,7 @@ export default async function workbook() {
       await choose(/^Repairs/i);
       const at = await page.evaluate(() => { const heads = [...document.querySelectorAll(".wb-cells .wb-cell")].find((el) => /earliest/i.test(el.textContent)); return heads ? Number(heads.getAttribute("aria-colindex")) : 0; });
       if (!at) throw new Error("The cut-off sheet has no column for the earliest date.");
-      await right(at - 1);
+      await right(at - 2);
       await type("03/01/2027");
       if (!/year first/.test(await said())) throw new Error(`It says: ${await said()}`);
       await page.keyboard.press("Escape");

@@ -713,9 +713,9 @@
           if (text === undefined) continue;
           const c = gaps ? starts[j] : where.c1 + j, cell = c ? cellAt(where.r1 + i, c) : null;
           if (!c) { if (text !== "") skipped += 1; continue; }
-          if (cell && cell.c !== c) { if (text !== "") skipped += 1; continue; }
-          const spill = cell && cell.e ? null : beyond(where.r1, i, c);
-          const target = cell && cell.e ? cell : spill && spill.cell;
+          const spill = beyond(where.r1, i, c);
+          if (!spill && cell && cell.c !== c) { if (text !== "") skipped += 1; continue; }
+          const target = spill ? spill.cell : cell && cell.e ? cell : null;
           if (!target) { if (text !== "") skipped += 1; continue; }
           const read = understand(target, text);
           if (read.problem) { skipped += 1; wrong ||= read.problem; continue; }
