@@ -88,7 +88,8 @@
       traceAmount(v, isFinite(v));
       return isFinite(v) ? v : 0;
     }
-    const cleaned = amountText(v);
+    if (/^(?:n\/?a|-|–|—)$/i.test(str(v))) return 0; // Not applicable: no amount, and no mistake either.
+    const cleaned = /^(?:none|nil)$/i.test(str(v)) ? "0" : amountText(v);
     traceAmount(v, cleaned !== null);
     if (!cleaned) return 0;
     const n = Number(cleaned);
@@ -194,6 +195,14 @@
       return isPostYearEndDate(s, yearEnd) ? "Post-YE" : "Pre-YE";
     }
     const low = s.toLowerCase();
+    // "December 2026" and "2026-12" mean the last day of that month.
+    const named = /^([a-z]{3})[a-z]*\.?[ -](\d{4})$/.exec(low);
+    const month = named ? "janfebmaraprmayjunjulaugsepoctnovdec".indexOf(named[1]) / 3 + 1 : Number((/^\d{4}-(\d{2})$/.exec(low) || [])[1]);
+    if (Number.isInteger(month) && month >= 1 && month <= 12 && parseIsoDate(yearEnd)) {
+      const year = Number(named ? named[2] : low.slice(0, 4));
+      const last = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+      return isPostYearEndDate(last, yearEnd) ? "Post-YE" : "Pre-YE";
+    }
     if (/post|next/.test(low)) return "Post-YE";
     if (/pre|cy|curr/.test(low)) return "Pre-YE";
     return s;
@@ -367,7 +376,7 @@
     // P5 - A18 Finance costs (3)
     ["A18", "A18.01", "FC.10", "Interest-bearing facilities", "reconciliation", "linked", "750.40-G", ["Facility", "Loan ref", "Statement cost", "Ledger interest", "Fees", "Unmatched amount"]],
     ["A18", "A18.02", "FC.20", "Interest recalculation", "recalculation", "linked", "750.40-G", ["Facility", "Start", "End", "Principal", "Rate", "Day basis", "Expected", "Ledger interest", "GL difference"]],
-    ["A18", "A18.03", "FC.30", "Accrual and presentation", "presentation-and-disclosure", "linked", "750.40-G", ["Facility", "Last payment", "Year-end accrual", "Subsequent settlement", "Cash interest", "AFS line"]],
+    ["A18", "A18.03", "FC.30", "Accrual and presentation", "presentation-and-disclosure", "linked", "750.40-G", ["Facility", "Last payment", "Opening accrual", "Interest incurred", "Cash interest", "Year-end accrual", "Subsequent settlement", "AFS line"]],
 
     // P5 - A19 Other income (3)
     ["A19", "A19.01", "OI.10", "Income classification", "presentation-and-disclosure", "linked", "700", ["Source", "Account", "Description", "Agreement", "Income type", "Statement line"]],
@@ -937,8 +946,9 @@
         const disposals = round2(num(rowVal(r, ["Disposals", "disposals"])));
         const transfers = round2(num(rowVal(r, ["Transfers", "transfers"])));
         const costClosing = round2(costOpening + additions - disposals + transfers);
-        const accumDep = round2(num(rowVal(r, ["Accumulated depreciation", "accumulatedDepreciation", "accumDepreciation"])));
-        const impairment = round2(num(rowVal(r, ["Impairment", "impairment"])));
+        // Copied from the trial balance these are negative, typed as a deduction they are not.
+        const accumDep = Math.abs(round2(num(rowVal(r, ["Accumulated depreciation", "accumulatedDepreciation", "accumDepreciation"]))));
+        const impairment = Math.abs(round2(num(rowVal(r, ["Impairment", "impairment"]))));
         const carrying = round2(costClosing - accumDep - impairment);
         const hasTb = hasVal(rowVal(r, ["TB", "tb", "tbBalance"]));
         const tb = hasTb ? round2(num(rowVal(r, ["TB", "tb", "tbBalance"]))) : 0;
@@ -2048,7 +2058,8 @@
         const disc = str(rowVal(r, ["Disclosure", "disclosure"]));
         totalCash = round2(totalCash + bal);
         restrictedSum = round2(restrictedSum + rest);
-        if ((sec || rest > EPS) && (!disc || rest <= 0)) {
+        const pledged = sec && !/^(?:none|nil|no|n\/?a|-)$/i.test(sec);
+        if ((pledged || rest > EPS) && (!disc || rest <= 0)) {
           alerts.push(`${acc}: restricted/pledged account missing Restricted amount or Disclosure.`);
         }
         return { index: i, account: acc, restrictedAmount: rest };
@@ -3073,6 +3084,7 @@
     if (meta.ref === "VAT.10") {
       let yeOutstanding = 0;
       let subSettlement = 0;
+      let unsettled = 0;
       const evalRows = rows.map((r, i) => {
         const period = str(rowVal(r, ["Period", "period"])) || `VAT-${i + 1}`;
         const outVat = round2(num(rowVal(r, ["Output tax", "outputTax", "Output VAT", "outputVat"])));
@@ -3084,6 +3096,11 @@
         const postYePaid = Boolean(payDate && yearEnd && isPostYearEndDate(payDate, yearEnd));
         const outstandingAtYe = postYePaid ? netReturn : round2(netReturn - paid);
         yeOutstanding = round2(yeOutstanding + outstandingAtYe);
+        const entered = rowVal(r, ["Outstanding", "outstanding"]);
+        if (hasVal(entered) && Math.abs(round2(num(entered)) - outstandingAtYe) > EPS) {
+          variances.push({ label: `${period} outstanding entered vs calculated`, amount: round2(num(entered) - outstandingAtYe) });
+        }
+        if (Math.abs(outstandingAtYe) > EPS && !(postYePaid && Math.abs(paid - netReturn) <= EPS)) unsettled += 1;
         if (postYePaid) {
           subSettlement = round2(subSettlement + paid);
           alerts.push(`${period}: payment dated ${payDate} (> YE ${yearEnd}) — return remains outstanding ${curPrefix()}${money(outstandingAtYe)} at year-end with subsequent settlement linked separately.`);
@@ -3091,7 +3108,8 @@
         return { index: i, period, netReturn, paidOrRefunded: paid, paymentDate: payDate, yearEndOutstanding: outstandingAtYe, subsequentSettlement: postYePaid ? paid : 0 };
       });
       return buildResult(meta, {
-        status: Math.abs(yeOutstanding) > EPS ? "Open" : "Agreed",
+        // A return paid or refunded in full after year-end is outstanding at year-end, but the work on it is done.
+        status: variances.length ? "Exception" : unsettled ? "Open" : "Agreed",
         alerts,
         blockers,
         variances,
@@ -3684,11 +3702,12 @@
       rows.forEach((r, i) => {
         const cls = str(rowVal(r, ["Class", "class"])) || `Class-${i + 1}`;
         const closing = round2(num(rowVal(r, ["Closing", "closing"])));
-        const cos = round2(num(rowVal(r, ["Cost of sales", "costOfSales"])));
+        const costOfSales = rowVal(r, ["Cost of sales", "costOfSales"]);
+        const cos = round2(num(costOfSales));
         const listing = round2(num(rowVal(r, ["Listing", "listing"])));
         const tb = round2(num(rowVal(r, ["TB", "tb"])));
         const diff = round2(listing - tb);
-        if (cos === 0) alerts.push(`${cls}: Cost of sales is zero — inventory days unavailable.`);
+        if (cos === 0 && hasVal(costOfSales)) alerts.push(`${cls}: Cost of sales is zero — inventory days unavailable.`);
         if (Math.abs(diff) > EPS) variances.push({ label: `${cls} listing vs TB`, amount: diff });
       });
       return buildResult(meta, { alerts, blockers, variances, metrics: { rowCount: rows.length }, rows });
@@ -4192,6 +4211,7 @@
     "795.30": [["Note value", ["Tax effect"], []]],
     "805.10": [["Available", ["Authorised"], ["Issued"]]],
     "810.20": [["Net", ["Gross"], ["Withholding"]]],
+    "INV.50": [["Recalculated cost", ["Unit cost", "Freight", "Labour", "Overhead"], ["Discount"]]],
     "RP.30": [["Closing", ["Opening", "Transactions"], ["Settlements"]]],
     "SE.30": [["Headroom", ["Opening cash", "Inflows", "Funding"], ["Outflows"]]],
     "FA.20": [["Closing", ["Opening", "Acquisitions", "Reinvestment", "Value change"], ["Disposals"]]],
@@ -4235,9 +4255,18 @@
     "630.50", "420.40", "420.70", "347.10", "348.10", "348.30", "550.10", "550.20", "550.50", "620.20", "805.20",
     "805.30", "805.40", "810.30", "810.40", "395.20", "VAT.40", "OI.10", "JM.20", "JM.30", "RP.10", "RP.20",
     "RP.40", "65.10", "430.50", "620.10", "805.10", "OI.30", "SE.30", "SE.10", "SE.20", "SE.40", "INV.20", "INV.70", "IP.10", "IP.30", "FA.30", "FA.50", "IA.10",
+    "INV.80", "IA.30", "IP.40",
   ]);
 
-  function checkAgreement(meta, data, result) {
+  // Cut-off schedules compare two dates or periods, not two amounts: [one side, the other side, amount at stake].
+  const PERIOD_PAIRS = {
+    "420.20": [["Debit date"], ["Credit date"], "Amount"],
+    "430.60": [["GL period"], ["Expected period", "Delivery date"], "Amount"],
+    "630.60": [["GL date"], ["Expected period", "Receipt date"], "Amount"],
+    "INV.40": [["GL period"], ["Movement date"], "Units"],
+  };
+
+  function checkAgreement(meta, data, result, yearEnd) {
     const trace = _trace;
     _trace = null;
     const invalid = [...trace.invalid.values()].map((bad) => `${bad.label}: "${bad.text}" is not an amount.`);
@@ -4251,6 +4280,11 @@
     const allRows = extractRows(data).filter((row) => row && typeof row === "object");
     const filled = allRows.filter((row) => Object.values(row).some(hasVal));
     const problems = invalid.slice();
+    const isAmount = (row, field) => { const v = findRowVal(row, [field]); return hasVal(v) && amountText(v) !== null; };
+    const pair = PERIOD_PAIRS[meta.ref];
+    const comparesOtherwise = (row) => (pair
+      ? [pair[0], pair[1]].every((names) => hasVal(findRowVal(row, names)))
+      : (ENTERED_TOTALS[meta.ref] || []).some(([field, add, less]) => isAmount(row, field) && [...add, ...less].some((f) => isAmount(row, f))));
     // An amount held on the schedule itself, such as a control total, is one side of the comparison.
     const outsideRows = Array.isArray(data.rows)
       && Object.keys(data).some((k) => !["materiality", "sampleBasis"].includes(k) && hasVal(data[k]) && typeof data[k] !== "object"
@@ -4261,8 +4295,10 @@
       const seen = trace.rows.get(row) || { entries: 0, amounts: new Set() };
       const known = seen.entries > 0 || hasVal(findRowVal(row, meta.fields));
       if (!known) problems.push(`${label}: nothing is entered in this schedule's columns.`);
-      else if (!recordOnly && seen.amounts.size === 0) problems.push(`${label}: no amounts are entered.`);
-      else if (!recordOnly && seen.amounts.size === 1 && !outsideRows) {
+      else if (pair && !comparesOtherwise(row)) problems.push(`${label}: enter ${pair[0][0]} and ${pair[1][0]} to compare them.`);
+      else if (recordOnly || comparesOtherwise(row)) return;
+      else if (seen.amounts.size === 0) problems.push(`${label}: no amounts are entered.`);
+      else if (seen.amounts.size === 1 && !outsideRows) {
         problems.push(`${label}: only ${[...seen.amounts][0]} is entered, so there is nothing to compare it with.`);
       }
     });
@@ -4279,6 +4315,10 @@
     filled.forEach((row) => {
       const label = `Row ${allRows.indexOf(row) + 1}`;
       const value = (field) => findRowVal(row, [field]);
+      if (pair && meta.ref === "INV.40" && comparesOtherwise(row)) {
+        const [side, other] = [pair[0], pair[1]].map((names) => periodSide(findRowVal(row, names), yearEnd));
+        if (side !== other) variances.push({ label: `${label} ${pair[0][0]} vs ${pair[1][0]}: wrong period`, amount: num(value(pair[2])) });
+      }
       (ENTERED_TOTALS[meta.ref] || []).forEach(([field, add, less]) => {
         if (!hasVal(value(field)) || ![...add, ...less].some((f) => hasVal(value(f)))) return;
         const expected = round2(add.reduce((t, f) => t + num(value(f)), 0) - less.reduce((t, f) => t + Math.abs(num(value(f))), 0));
@@ -4361,7 +4401,7 @@
       }
       const evaluator = AREA_EVALUATORS[meta.areaId];
       _trace = { rows: new Map(), invalid: new Map(), last: null };
-      return checkAgreement(meta, data || {}, evaluator(meta, data || {}, eng || {}));
+      return checkAgreement(meta, data || {}, evaluator(meta, data || {}, eng || {}), (data && data.yearEnd) || (eng && (eng.yearEnd || (eng.engagement && eng.engagement.yearEnd))) || "");
     } finally {
       _trace = null;
       _activeCurSym = prevSym;

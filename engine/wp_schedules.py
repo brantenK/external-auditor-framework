@@ -129,14 +129,14 @@ def is_empty(schedule: dict) -> bool:
 # --- Generic tables -----------------------------------------------------------
 
 _AMOUNT_LABEL = re.compile(
-    r"amount|total|opening|closing|balance|debit|credit|difference|residual|variance|profit|dividend|transfer|cost"
+    r"amount|total|within (?:a |one )?year|long[- ]?term|opening|closing|balance|debit|credit|difference|residual|variance|profit|dividend|transfer|cost"
     r"|depreciation|impairment|value|\btb\b|\bgl\b|pay|bonus|overtime|\buif\b|\bsdl\b|salary|benefit|allowance|proceeds"
     r"|rate|days|hours|limit|drawn|unit|price|tax|vat|fee|interest|headroom|statement|confirmation|movement|sales"
     r"|receipts|charge|addition|disposal|recalculated|carrying|income|book", re.I)
-_NOT_AN_AMOUNT = re.compile(r"(?<!control )account|code|\bref\b|number|\bid\b|date|\byear\b", re.I)
+_NOT_AN_AMOUNT = re.compile(r"(?<!control )account|code|\bref\b|number|\bid\b|date|(?<!within )(?<!current )(?<!prior )\byear\b", re.I)
 _COUNTED = re.compile(r"(?<!\d )days|\b(head)?count\b|units|shares|votes|voting|%", re.I)
 _TYPED_TOTAL = re.compile(r"\s*(grand |sub-?)?total", re.I)
-_NOT_ADDED = re.compile(r"rate|days|hours|price|unit|percent|%|ratio|margin|date|year|number|count|per ", re.I)
+_NOT_ADDED = re.compile(r"rate|days|hours|price|unit|percent|%|ratio|margin|date|(?<!within )(?<!current )(?<!prior )year|number|count|per ", re.I)
 
 
 def _slug(text: Any) -> str:
@@ -503,6 +503,13 @@ _MONTHS = ("March", "April", "May", "June", "July", "August", "September", "Octo
 _VAT_PERIODS = ("March/April", "May/June", "July/August", "September/October", "November/December", "January/February")
 
 
+def _months_for(year_end: Any) -> tuple:
+    """The months of the financial year in order, from the month after year-end."""
+    match = re.match(r"\d{4}[-/](\d{2})", str(year_end or ""))
+    first = (int(match.group(1)) + 10) % 12 if match else 0  # _MONTHS starts in March.
+    return _MONTHS[first:] + _MONTHS[:first]
+
+
 class _Fields:
     """The values typed on the fixed papers, noting which were printed so that none is lost."""
 
@@ -528,6 +535,7 @@ def fixed_papers(code: str, lead: dict, eng: dict, context: dict) -> list[Paper]
     """Work kept directly on the 700, 720 and 750 lead sheets rather than in a schedule."""
     listed = {str(item.get("key")): item for item in context.get("workingPapers") or [] if isinstance(item, dict)}
     fields = _Fields(lead.get("fields"))
+    months = _months_for(eng.get("yearEnd") or lead.get("yearEnd"))
     accounts = [row for row in lead.get("accounts") or [] if isinstance(row, dict)]
     papers: list[Paper] = []
 
@@ -645,7 +653,7 @@ def fixed_papers(code: str, lead: dict, eng: dict, context: dict) -> list[Paper]
         found = sum(to_float(row[column], 0.0) for row in rows for column in columns)
         return [("Revenue per lead sheet", abs(revenue)), ("Total below", round(found, 2)), ("Difference", round(abs(revenue) - found, 2))]
 
-    sales = _by_period(fields, "sa", _MONTHS, ("cy", "py", "note"))
+    sales = _by_period(fields, "sa", months, ("cy", "py", "note"))
     journals = [fields.get("sa.journals.cy"), fields.get("sa.journals.py")]
     if recorded(journals):
         sales.append(["Journals", *journals, None])
@@ -655,7 +663,7 @@ def fixed_papers(code: str, lead: dict, eng: dict, context: dict) -> list[Paper]
               [[row[0], row[1], row[2], Formula("={Current year}-{Prior year}"),
                 Formula('=IF(N({Prior year})=0,"n/a",({Current year}-{Prior year})/ABS({Prior year}))'), row[3]] for row in sales],
               total="Total") if sales else None], against_lead_sheet(sales, 1))
-    margin = _by_period(fields, "gp", _MONTHS, ("turnover", "cost", "note"))
+    margin = _by_period(fields, "gp", months, ("turnover", "cost", "note"))
     paper("gross_profit", "Gross profit analysis", "Recalculate the gross margin by month and investigate unusual months.", [
         Table("GROSS PROFIT BY MONTH", [Column("Month", width=16), Column("Turnover", "money", total=True), Column("Cost of sales", "money", total=True),
                                         Column("Gross profit", "money", total=True), Column("Margin", "percent"), Column("Comment", width=46)],
