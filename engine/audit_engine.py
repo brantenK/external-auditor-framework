@@ -31,6 +31,12 @@ except ImportError:  # pragma: no cover
     ZoneInfo = None
 from pathlib import Path
 
+try:
+    from .amounts import AMOUNT_FORMATS, COMMA, POINT, AmbiguousAmount, amount_style, parse_amount, parse_typed_amount
+except ImportError:
+    from amounts import AMOUNT_FORMATS, COMMA, POINT, AmbiguousAmount, amount_style, parse_amount, parse_typed_amount
+
+
 def _resolve_initial_root() -> Path:
     for env_key in ("EAF_DATA", "EAF_ROOT"):
         val = os.environ.get(env_key, "").strip()
@@ -412,7 +418,13 @@ ALLOWED_MATERIALITY_KEYS = {
 
 def _normalize_money_text(value) -> str:
     raw = str(value).strip() if value is not None else ""
-    return re.sub(r"[ ,]", "", re.sub(r"^(?:[$€£R]|USD|ZAR|EUR|GBP)\s*", "", raw, flags=re.I))
+    text = re.sub(r"^(?:[$€£R]|USD|ZAR|EUR|GBP)\s*", "", raw, flags=re.I)
+    if not text:
+        return ""
+    try:
+        return format(parse_typed_amount(text), "f")
+    except ValueError:
+        return text
 
 
 def validate_materiality(mat: dict, *, allow_blank=False) -> bool:
@@ -627,6 +639,12 @@ def read_engagement(child: Path, identity=None) -> dict:
     }
     eng["reviewEventId"] = next((event["id"] for event in reversed(history) if "review" in event), "")
     eng["revision"] = revision
+    # A sealed file is shown exactly as it was signed. Otherwise the lead sheets carry
+    # the posted journals even where they were last saved by a version that left them out.
+    eng["leadSheetJournalsUnsaved"] = []
+    if not eng["sealed"]:
+        eng["sections"], eng["leadSheetJournalsUnsaved"] = carry_journals_to_lead_sheets(
+            eng.get("sections") or [], eng.get("journals") or [], _tb_source_rows(child, eng)[0])
     eng["status"] = "SIGNED OFF" if eng["review"].get("final") else "IN REVIEW" if eng["review"].get("prepared") else "DRAFT"
     if eng["status"] == "SIGNED OFF":
         gate = blocking_reasons(child, eng, eng["review"], load_checklist())
@@ -637,6 +655,7 @@ def read_engagement(child: Path, identity=None) -> dict:
         eng["status"] = "SIGNED OFF"
         eng["sealedWorkingCopyChanged"] = seal.get("revision") != revision
     eng["misstatementSummary"] = misstatement_summary(eng)
+    eng["adjustedTb"] = adjusted_tb_summary(eng, child)
     eng["glLines"] = imported_gl_lines(child)
     return eng
 
@@ -759,6 +778,12 @@ def _check_register_shape(value, key: str) -> None:
             value["materialityImpact"], dict
         ):
             raise ValueError("Invalid materialityImpact record.")
+        exclusions = value.get("accountExclusions") or []
+        if not isinstance(exclusions, list) or any(not isinstance(item, dict) for item in exclusions):
+            raise ValueError("accountExclusions must be a list of records.")
+        for item in exclusions:
+            if not str(item.get("accountCode") or "").strip() or not has_reference(item.get("reason")):
+                raise ValueError("Each account left out needs an accountCode and a reason.")
     if key == "completion":
         for field in ("events", "related"):
             if field in value and not isinstance(value[field], list):
@@ -782,6 +807,11 @@ def _check_register_shape(value, key: str) -> None:
                     if isinstance(num_val, bool):
                         raise ValueError(f"afsTieOut.{num_field} must be numeric.")
                     _decimal(num_val, f"afsTieOut.{num_field}")
+            tb_sections = afs_tie.get("tbSections")
+            if tb_sections is not None and (
+                not isinstance(tb_sections, list) or any(not isinstance(code, str) for code in tb_sections)
+            ):
+                raise ValueError("afsTieOut.tbSections must be a list of section codes.")
             if "sourceRef" in afs_tie and afs_tie["sourceRef"] is not None and not isinstance(afs_tie["sourceRef"], str):
                 raise ValueError("afsTieOut.sourceRef must be text.")
     if key == "allocation":
@@ -1038,6 +1068,12 @@ def apply_app_update(child: Path, eng: dict, command: dict, role=None, approval_
                             and _match_risk_procedures(risk, {"procedures": [previous]})
                         }
                 sections_modified |= proc != old_fields
+
+    if updates:
+        journals_next = updates["journals"]["value"] if "journals" in updates else (eng.get("journals") or [])
+        sections_next, journal_sections = carry_journals_to_lead_sheets(
+            sections_next, journals_next, _tb_source_rows(child, eng)[0])
+        sections_modified |= bool(journal_sections or eng.get("leadSheetJournalsUnsaved"))
 
     if planning_modified:
         updates["planning"] = {"base": base.get("planning"), "value": planning_next}
@@ -2006,6 +2042,14 @@ def closeout_readiness(eng: dict, child: Path | None = None) -> dict:
                         coverage_open.append(f"{code}: schedule {ref} conclusion is blank")
 
     coverage_open.extend(_sample_coverage(eng, resolved_child, sections_by_code, exceptions_by_id))
+    adjusted_tb = None if eng.get("sealed") else adjusted_trial_balance(eng, resolved_child)
+    unmapped_accounts = unmapped_tb_accounts(eng, adjusted_tb)
+    if unmapped_accounts:
+        coverage_open.append(_unmapped_accounts_message(unmapped_accounts))
+    if adjusted_tb is not None:
+        coverage_open.extend(adjusted_tb["journalProblems"])
+    for code in eng.get("leadSheetJournalsUnsaved") or []:
+        coverage_open.append(f"{code}: posted journals are not saved in this lead sheet yet; save any change to the file to add them")
 
     for idx, req in enumerate(eng.get("evidenceRequests") or [], start=1):
         if not isinstance(req, dict):
@@ -2074,6 +2118,7 @@ def closeout_readiness(eng: dict, child: Path | None = None) -> dict:
                     _decimal(afs_tie["variance"], "AFS tie-out variance") - tie_variance
                 ) > Decimal("0.005"):
                     completion_open.append("AFS tie-out variance does not match the source totals")
+                completion_open.extend(_afs_tb_problems(afs_tie, eng, adjusted_tb))
         except ValueError:
             completion_open.append("AFS tie-out totals are invalid")
         if afs_tie.get("comparativesAgreed") is not True:
@@ -2154,6 +2199,7 @@ def closeout_readiness(eng: dict, child: Path | None = None) -> dict:
         "samples": sample_open_count,
         "recons": recon_open_count,
         "planning": len(planning_open),
+        "accounts": len(unmapped_accounts),
     }
     return {
         "planning": planning_open,
@@ -2922,7 +2968,302 @@ def _match_journal_account_code(raw_account: str, account_map: dict[str, dict], 
     return head or text
 
 
-def _extract_final_adjusted_tb(src_child: Path, src_eng: dict) -> dict:
+POSTED_JOURNAL_STATUSES = {"Adjusted", "Posted"}
+
+
+def _lead_account_code(acct: dict) -> str:
+    return next((str(acct[key]).strip() for key in ("code", "accountCode", "account", "acct", "accountNumber")
+                 if str(acct.get(key) or "").strip()), "")
+
+
+def _lead_account_name(acct: dict) -> str:
+    return next((str(acct[key]).strip() for key in ("name", "accountName", "description", "label")
+                 if str(acct.get(key) or "").strip()), "")
+
+
+def _posted_journal_effects(journals: list, account_map: dict, name_index: dict) -> dict:
+    """Net effect of every posted journal by account code.
+
+    The lead sheets, the statements tie-out and next year's comparatives all use this
+    one rule: only journals marked Adjusted or Posted change a balance.
+    """
+    effects: dict[str, dict] = {}
+    applied: list[str] = []
+    problems: list[str] = []
+    for jnl in journals or []:
+        if not isinstance(jnl, dict) or str(jnl.get("status") or "").strip() not in POSTED_JOURNAL_STATUSES:
+            continue
+        jid = str(jnl.get("id") or "").strip()
+        try:
+            lines = [
+                (sign, str(jnl.get(f"{side}Account") or "").strip(), _parse_positive_journal_amount(
+                    jnl.get(f"{side}Amount") if jnl.get(f"{side}Amount") not in (None, "") else jnl.get("amount"),
+                    f"Journal {jid} {side}Amount"))
+                for side, sign in (("dr", 1), ("cr", -1))
+            ]
+        except ValueError as exc:
+            problems.append(str(exc))
+            continue
+        codes = [_match_journal_account_code(account, account_map, name_index) for _, account, _ in lines]
+        if not all(codes):
+            problems.append(f"Journal {jid}: name the accounts to debit and credit")
+            continue
+        for (sign, account, amount), code in zip(lines, codes):
+            if code not in account_map:
+                problems.append(f"Journal {jid}: account {account} is not on the trial balance or a lead sheet")
+            effect = effects.setdefault(code, {"amount": Decimal(0), "refs": [], "account": account})
+            effect["amount"] += sign * amount
+            if jid and jid not in effect["refs"]:
+                effect["refs"].append(jid)
+        if jid:
+            applied.append(jid)
+    return {"effects": effects, "applied": applied, "problems": problems}
+
+
+def _tb_row_balance(row: dict, code: str) -> Decimal:
+    if row.get("tbBalance") is not None:
+        return _decimal(row.get("tbBalance"), f"TB {code} balance")
+    if row.get("balance") is not None:
+        return _decimal(row.get("balance"), f"TB {code} balance")
+    return _decimal(row.get("debit", 0), f"TB {code} debit") - _decimal(row.get("credit", 0), f"TB {code} credit")
+
+
+def _tb_source_rows(child: Path | None, eng: dict) -> tuple[list[dict], str]:
+    """Current-year trial balance rows: the import, or the reconciled balances when there is none."""
+    if child is not None:
+        store = load_json(_batches_path(child, "tb"), {"batches": []})
+        rows = [
+            row for batch in (store.get("batches") if isinstance(store, dict) else None) or [] if isinstance(batch, dict)
+            for row in batch.get("rows") or [] if isinstance(row, dict)
+        ]
+        if rows:
+            return rows, "trial balance import"
+    rows = [row for row in eng.get("tbRecons") or []
+            if isinstance(row, dict) and row.get("inTb") is not False and _has_value(row.get("tbBalance"))]
+    return rows, "TB-GL reconciliation" if rows else ""
+
+
+def carry_journals_to_lead_sheets(sections: list, journals: list, tb_rows: list) -> tuple[list, list[str]]:
+    """Set Unadjusted, Adjustments and Final on every lead-sheet account a posted journal touches.
+
+    Safe to repeat: the unadjusted balance is kept, so the result doesn't depend on how
+    often it runs. Accounts without journals are left as the preparer entered them.
+    Returns the sections and the codes of those that changed.
+    """
+    tb_balances: dict[str, Decimal] = {}
+    known: dict[str, dict] = {}
+    names: dict[str, str] = {}
+    for row in tb_rows or []:
+        code = str(row.get("accountCode") or row.get("code") or "").strip()
+        name = str(row.get("accountName") or row.get("name") or "").strip()
+        if not code:
+            continue
+        try:
+            tb_balances[code] = tb_balances.get(code, Decimal(0)) + _tb_row_balance(row, code)
+        except EngineError:
+            continue
+        known[code] = row
+        if name:
+            names[name.casefold()] = code
+    for sec in sections or []:
+        lead = sec.get("leadSheet") if isinstance(sec, dict) else None
+        for acct in (lead.get("accounts") if isinstance(lead, dict) else None) or []:
+            if isinstance(acct, dict) and _lead_account_code(acct):
+                known.setdefault(_lead_account_code(acct), acct)
+                if _lead_account_name(acct):
+                    names.setdefault(_lead_account_name(acct).casefold(), _lead_account_code(acct))
+    effects = _posted_journal_effects(journals, known, names)["effects"]
+
+    result, changed = [], []
+    for sec in sections or []:
+        lead = sec.get("leadSheet") if isinstance(sec, dict) else None
+        accounts = lead.get("accounts") if isinstance(lead, dict) else None
+        if not isinstance(accounts, list):
+            result.append(sec)
+            continue
+        seen: set[str] = set()
+        rows, movement, touched = [], Decimal(0), False
+        for acct in accounts:
+            code = _lead_account_code(acct) if isinstance(acct, dict) else ""
+            effect = effects.get(code) if code and code not in seen else None
+            seen.add(code)
+            updated = _adjusted_lead_account(acct, effect, tb_balances.get(code)) if isinstance(acct, dict) else None
+            if updated is None or updated[0] == acct:
+                rows.append(acct)
+                continue
+            rows.append(updated[0])
+            movement += updated[1]
+            touched = True
+        if not touched:
+            result.append(sec)
+            continue
+        lead = {**lead, "accounts": rows}
+        if lead.get("totalCy") not in (None, ""):
+            try:
+                lead["totalCy"] = _money(_decimal(lead["totalCy"], "Lead sheet total") + movement)
+            except EngineError:
+                pass
+        result.append({**sec, "leadSheet": lead})
+        changed.append(str(sec.get("code") or sec.get("areaId") or "section"))
+    return result, changed
+
+
+def _adjusted_lead_account(acct: dict, effect: dict | None, tb_balance: Decimal | None) -> tuple[dict, Decimal] | None:
+    """Return (account with journals, change in its current-year figure), or None to leave it alone."""
+    carried = isinstance(acct.get("adjustmentRefs"), list)
+    if effect is None and not carried:
+        return None
+
+    def figure(*keys) -> Decimal | None:
+        for key in keys:
+            if acct.get(key) not in (None, ""):
+                return _decimal(acct[key], f"Lead sheet {_lead_account_code(acct)} {key}")
+        return None
+
+    try:
+        recorded = figure("adjustments") or Decimal(0)
+        before = figure("cy", "final", "currentYear", "cyBalance", "currentYearBalance")
+        unadjusted = figure("unadjusted")
+        if unadjusted is None:
+            unadjusted = before - recorded if before is not None else figure("balance", "tb", "tbBalance")
+        prior = figure("py", "priorYear", "pyBalance", "prior", "priorYearBalance") or Decimal(0)
+    except EngineError:
+        return None
+    if unadjusted is None:
+        unadjusted = tb_balance if tb_balance is not None else Decimal(0)
+    if before is None:
+        before = unadjusted + recorded
+    amount = effect["amount"] if effect else Decimal(0)
+    if tb_balance is not None:
+        close = Decimal("0.005")
+        if abs(unadjusted - tb_balance) > close:
+            if abs(unadjusted + tb_balance) <= close:
+                amount = -amount  # the lead sheet shows this credit balance as a positive figure
+            elif not carried and abs(unadjusted - tb_balance - amount) <= close:
+                unadjusted = tb_balance  # the balance entered already included the journals
+            elif not carried and abs(unadjusted + tb_balance + amount) <= close:
+                unadjusted, amount = -tb_balance, -amount
+    final = unadjusted + amount
+    updated = {
+        **acct, "unadjusted": _money(unadjusted), "adjustments": _money(amount),
+        "final": _money(final), "cy": _money(final), "adjustmentRefs": list(effect["refs"]) if effect else [],
+    }
+    if acct.get("variance") not in (None, ""):
+        updated["variance"] = _money(final - prior)
+    if acct.get("variancePct") not in (None, "") and prior:
+        updated["variancePct"] = _money((final - prior) / abs(prior) * 100)
+    return updated, final - before
+
+
+def adjusted_trial_balance(eng: dict, child: Path | None) -> dict | None:
+    """The trial balance after posted journals, or None when the file holds no trial balance."""
+    rows, source = _tb_source_rows(child, eng)
+    if not rows:
+        return None
+    try:
+        return {**_extract_final_adjusted_tb(child, eng, tb_rows=rows, require_balance=False), "source": source}
+    except EngineError:
+        return None
+
+
+def _account_key(value) -> str:
+    """Match 001000 with 1000, as spreadsheets drop leading zeros."""
+    text = str(value or "").strip()
+    return text.lstrip("0") or "0" if text.isdigit() else text.casefold()
+
+
+def _account_sections(eng: dict) -> dict[str, set[str]]:
+    """Account keys each section covers. A section out of scope counts only with a recorded reason."""
+    covered: dict[str, set[str]] = {}
+    for sec in eng.get("sections") or []:
+        if not isinstance(sec, dict):
+            continue
+        lead = sec.get("leadSheet") if isinstance(sec.get("leadSheet"), dict) else {}
+        out_of_scope = sec.get("scoped") is False or (
+            sec.get("scoped") is not True and (sec.get("dormantTemplate") is True or lead.get("dormantTemplate") is True))
+        if out_of_scope and not any(has_reference(holder.get(key)) for holder in (sec, lead)
+                                    for key in ("scopeNote", "rationale", "dormantRationale")):
+            continue
+        section_code = str(sec.get("code") or sec.get("areaId") or "").strip()
+        keys = covered.setdefault(section_code, set())
+        for acct in [*(lead.get("accounts") or []), *(sec.get("accounts") if isinstance(sec.get("accounts"), list) else [])]:
+            if isinstance(acct, dict):
+                code, name = _lead_account_code(acct), _lead_account_name(acct)
+                keys.update(_account_key(value) for value in ((code,) if code else (name,)) if value)
+    return covered
+
+
+def unmapped_tb_accounts(eng: dict, adjusted_tb: dict | None) -> list[dict]:
+    """Trial balance accounts with a balance that no section covers and nobody has explained."""
+    if adjusted_tb is None:
+        return []
+    covered = set().union(*_account_sections(eng).values()) if eng.get("sections") else set()
+    planning = eng.get("planning") if isinstance(eng.get("planning"), dict) else {}
+    covered |= {_account_key(item.get("accountCode")) for item in planning.get("accountExclusions") or []
+                if isinstance(item, dict) and has_reference(item.get("reason"))}
+    return [
+        {key: row[key] for key in ("accountCode", "accountName", "balance", "unadjustedBalance")}
+        for row in adjusted_tb["rows"]
+        if (abs(row["balance"]) > 0.005 or abs(row["unadjustedBalance"]) > 0.005)
+        and _account_key(row["accountCode"]) not in covered
+    ]
+
+
+def _unmapped_accounts_message(accounts: list[dict]) -> str:
+    largest = sorted(accounts, key=lambda row: -abs(row["balance"]))
+    named = "; ".join(f"{row['accountCode']} {row['accountName']}".strip() + f" ({row['balance']:,.2f})" for row in largest[:5])
+    more = f" and {len(largest) - 5} more" if len(largest) > 5 else ""
+    total = sum(abs(row["balance"]) for row in accounts)
+    count = f"{len(accounts)} trial balance account{'s' if len(accounts) != 1 else ''}"
+    return (f"{count} totalling {total:,.2f} in no section: {named}{more}. "
+            "Add each to a lead sheet, or record why it is left out")
+
+
+def _tb_total_for(tie: dict, eng: dict, adjusted_tb: dict) -> tuple[float, str, list[str]]:
+    """The trial balance figure a tie-out is measured against: total debits, or the sections it names."""
+    codes = list(dict.fromkeys(str(code).strip() for code in tie.get("tbSections") or [] if str(code).strip()))
+    if not codes:
+        return adjusted_tb["totalDebits"], "total debits", []
+    covered = _account_sections(eng)
+    unknown = [code for code in codes if code not in covered]
+    keys = set().union(*(covered.get(code, set()) for code in codes))
+    total = sum((Decimal(str(row["balance"])) for row in adjusted_tb["rows"] if _account_key(row["accountCode"]) in keys), Decimal(0))
+    return _money(total), f"sections {', '.join(codes)}", unknown
+
+
+def _afs_tb_problems(tie: dict, eng: dict, adjusted_tb: dict | None) -> list[str]:
+    if adjusted_tb is None:
+        return []
+    problems = []
+    if not adjusted_tb["balanced"]:
+        problems.append(f"The adjusted trial balance is out of balance by {adjusted_tb['variance']:,.2f}")
+    expected, basis, unknown = _tb_total_for(tie, eng, adjusted_tb)
+    if unknown:
+        problems.append(f"AFS tie-out names sections that are not in scope: {', '.join(unknown)}")
+    entered = abs(_decimal(tie["adjustedTbTotal"], "AFS adjusted TB total"))
+    expected = abs(expected)
+    if abs(entered - Decimal(str(expected))) > Decimal("0.005"):
+        problems.append(f"AFS tie-out: the adjusted TB total entered ({entered:,.2f}) is not the trial balance total "
+                        f"after posted journals ({expected:,.2f}, {basis})")
+    return problems
+
+
+def adjusted_tb_summary(eng: dict, child: Path | None) -> dict | None:
+    """Totals and gaps the app shows beside the tie-out and on the reconciliation page."""
+    adjusted_tb = adjusted_trial_balance(eng, child)
+    if adjusted_tb is None:
+        return None
+    return {
+        **{key: adjusted_tb[key] for key in ("totalDebits", "totalCredits", "variance", "balanced", "source")},
+        "appliedJournalIds": adjusted_tb["appliedJournalIds"],
+        "sectionTotals": {code: _tb_total_for({"tbSections": [code]}, eng, adjusted_tb)[0] for code in _account_sections(eng) if code},
+        "accounts": [{key: row[key] for key in ("accountCode", "accountName", "balance")} for row in adjusted_tb["rows"]],
+        "unmappedAccounts": [] if eng.get("sealed") else unmapped_tb_accounts(eng, adjusted_tb),
+    }
+
+
+def _extract_final_adjusted_tb(src_child: Path | None, src_eng: dict, *, tb_rows: list | None = None,
+                               require_balance: bool = True) -> dict:
     """Extract the source engagement's final adjusted TB (unadjusted CY TB + posted/adjusted journals).
 
     Read-only: never modifies src_child. Falls back to lead-sheet accounts when no
@@ -2939,21 +3280,14 @@ def _extract_final_adjusted_tb(src_child: Path, src_eng: dict) -> dict:
             for acct in ls.get("accounts") or []:
                 if not isinstance(acct, dict):
                     continue
-                code = str(acct.get("code") or "").strip()
+                code = _lead_account_code(acct)
                 if code:
                     if sec_code and code not in section_by_code:
                         section_by_code[code] = sec_code
                     lead_accounts.append((sec_code, acct))
 
-    tb_store = load_json(_batches_path(src_child, "tb"), {"batches": []})
-    tb_batches = tb_store.get("batches") if isinstance(tb_store, dict) else []
-    tb_rows = [
-        row
-        for batch in (tb_batches or [])
-        if isinstance(batch, dict)
-        for row in (batch.get("rows") or [])
-        if isinstance(row, dict)
-    ]
+    if tb_rows is None:
+        tb_rows = _tb_source_rows(src_child, {})[0]
 
     account_map: dict[str, dict] = {}
     name_index: dict[str, str] = {}
@@ -2962,16 +3296,11 @@ def _extract_final_adjusted_tb(src_child: Path, src_eng: dict) -> dict:
     if tb_rows:
         for row in tb_rows:
             code = str(row.get("accountCode") or row.get("code") or "").strip()
+            if not code and not require_balance:
+                code = str(row.get("accountName") or row.get("name") or "").strip()
             if not code:
                 continue
-            if row.get("tbBalance") is not None:
-                bal = _decimal(row.get("tbBalance"), f"TB {code} balance")
-            elif row.get("balance") is not None:
-                bal = _decimal(row.get("balance"), f"TB {code} balance")
-            else:
-                dr = _decimal(row.get("debit", 0), f"TB {code} debit")
-                cr = _decimal(row.get("credit", 0), f"TB {code} credit")
-                bal = dr - cr
+            bal = _tb_row_balance(row, code)
             acct_name = str(row.get("accountName") or row.get("name") or "").strip()
             sec_code = str(row.get("section") or section_by_code.get(code, "")).strip()
             if code in account_map:
@@ -2989,7 +3318,7 @@ def _extract_final_adjusted_tb(src_child: Path, src_eng: dict) -> dict:
                 name_index[acct_name.casefold()] = code
     else:
         for sec_code, acct in lead_accounts:
-            code = str(acct.get("code") or "").strip()
+            code = _lead_account_code(acct)
             if not code or code in account_map:
                 continue
             raw_bal = acct.get("final") if acct.get("final") not in (None, "") else acct.get("cy", 0)
@@ -3007,57 +3336,27 @@ def _extract_final_adjusted_tb(src_child: Path, src_eng: dict) -> dict:
                 name_index[acct_name.casefold()] = code
 
     applied_journal_ids: list[str] = []
+    journal_problems: list[str] = []
     if source_type == "tb_import":
-        for jnl in src_eng.get("journals") or []:
-            if not isinstance(jnl, dict):
-                continue
-            j_type = str(jnl.get("type") or "").strip().upper()
-            status = str(jnl.get("status") or "").strip()
-            should_apply = (
-                (j_type == "AUD" and status in {"Adjusted", "Posted"})
-                or (j_type == "RCL" and status not in {"Rejected", "Waived", "Unadjusted"})
-                or (j_type == "OVR" and status in {"Adjusted", "Posted"})
-            )
-            if not should_apply:
-                continue
-            try:
-                dr_amt = _parse_positive_journal_amount(
-                    jnl.get("drAmount") if jnl.get("drAmount") not in (None, "") else jnl.get("amount"),
-                    f"Journal {jnl.get('id', '')} drAmount",
-                )
-                cr_amt = _parse_positive_journal_amount(
-                    jnl.get("crAmount") if jnl.get("crAmount") not in (None, "") else jnl.get("amount"),
-                    f"Journal {jnl.get('id', '')} crAmount",
-                )
-            except ValueError:
-                continue
-            dr_code = _match_journal_account_code(str(jnl.get("drAccount") or ""), account_map, name_index)
-            cr_code = _match_journal_account_code(str(jnl.get("crAccount") or ""), account_map, name_index)
-            if not dr_code or not cr_code:
-                continue
-            if dr_code not in account_map:
-                account_map[dr_code] = {
-                    "accountCode": dr_code,
-                    "accountName": str(jnl.get("drAccount") or dr_code).strip(),
-                    "section": section_by_code.get(dr_code, ""),
+        known = dict(account_map)
+        for sec_code, acct in lead_accounts:
+            code = _lead_account_code(acct)
+            known.setdefault(code, acct)
+            if _lead_account_name(acct):
+                name_index.setdefault(_lead_account_name(acct).casefold(), code)
+        posted = _posted_journal_effects(src_eng.get("journals") or [], known, name_index)
+        applied_journal_ids, journal_problems = posted["applied"], posted["problems"]
+        for code, effect in posted["effects"].items():
+            if code not in account_map:
+                account_map[code] = {
+                    "accountCode": code,
+                    "accountName": _lead_account_name(known.get(code, {})) or effect["account"],
+                    "section": section_by_code.get(code, ""),
                     "unadjustedBalance": Decimal(0),
                     "adjustmentAmount": Decimal(0),
-                    "sourceRef": str(jnl.get("id") or "").strip(),
+                    "sourceRef": effect["refs"][0] if effect["refs"] else "",
                 }
-            if cr_code not in account_map:
-                account_map[cr_code] = {
-                    "accountCode": cr_code,
-                    "accountName": str(jnl.get("crAccount") or cr_code).strip(),
-                    "section": section_by_code.get(cr_code, ""),
-                    "unadjustedBalance": Decimal(0),
-                    "adjustmentAmount": Decimal(0),
-                    "sourceRef": str(jnl.get("id") or "").strip(),
-                }
-            account_map[dr_code]["adjustmentAmount"] += dr_amt
-            account_map[cr_code]["adjustmentAmount"] -= cr_amt
-            jid = str(jnl.get("id") or "").strip()
-            if jid:
-                applied_journal_ids.append(jid)
+            account_map[code]["adjustmentAmount"] += effect["amount"]
 
     rows: list[dict] = []
     by_code: dict[str, dict] = {}
@@ -3086,7 +3385,7 @@ def _extract_final_adjusted_tb(src_child: Path, src_eng: dict) -> dict:
 
     variance = total_debits - total_credits
     balanced = abs(variance) <= Decimal("0.005")
-    if source_type == "tb_import" and rows and not balanced:
+    if require_balance and source_type == "tb_import" and rows and not balanced:
         raise ValueError(
             f"Source engagement final adjusted TB is out of balance by {_money(variance)} "
             f"(debits {_money(total_debits)} vs credits {_money(total_credits)})."
@@ -3100,6 +3399,7 @@ def _extract_final_adjusted_tb(src_child: Path, src_eng: dict) -> dict:
         "variance": _money(variance),
         "balanced": balanced,
         "appliedJournalIds": applied_journal_ids,
+        "journalProblems": journal_problems,
         "sourceType": source_type,
     }
 
@@ -3179,7 +3479,7 @@ def _roll_forward_sections(
             for prior_account in prior_lead.get("accounts") or []:
                 if not isinstance(prior_account, dict):
                     continue
-                code = str(prior_account.get("code") or "").strip()
+                code = _lead_account_code(prior_account)
                 if code and code in adjusted_by_code:
                     prior_final = adjusted_by_code[code]["balance"]
                 elif prior_account.get("final") not in (None, ""):
@@ -3929,20 +4229,10 @@ def _actor(value, fallback="External Auditor Framework CLI") -> str:
 
 
 def _decimal(value, label: str) -> Decimal:
-    text = str(value if value is not None else "").strip()
-    negative = text.startswith("(") and text.endswith(")")
-    text = text.replace("(", "").replace(")", "")
-    text = re.sub(r"^R\s*", "", text, flags=re.I)
-    text = text.replace(" ", "").replace(",", "")
-    if text in {"", "-"}:
-        return Decimal(0)
     try:
-        number = Decimal(text)
-    except InvalidOperation:
+        return parse_typed_amount(value)
+    except ValueError:
         raise EngineError(f"{label} must be a number.")
-    if not number.is_finite():
-        raise EngineError(f"{label} must be a number.")
-    return -number if negative else number
 
 
 def _money(value: Decimal) -> float:
@@ -6009,12 +6299,73 @@ def _match_age_analysis_header(row) -> tuple[dict, str]:
     return found, subtype
 
 
+def _csv_table(text: str) -> list[list]:
+    """Split delimited text on the separator that yields a usable header row.
+
+    Excel writes semicolons where the decimal separator is a comma.
+    """
+    tables = [list(csv.reader(io.StringIO(text, newline=""), delimiter=mark)) for mark in (",", ";", "\t")]
+    for table in tables:
+        for row in table[:40]:
+            found = _match_import_header(row)
+            has_account = "accountCode" in found or "accountName" in found
+            if (has_account and ("balance" in found or {"debit", "credit"} <= set(found))) or _match_age_analysis_header(row)[0]:
+                return table
+    return tables[0]
+
+
+def _split_amount_error(row, header_width: int) -> str:
+    """Spot an unquoted 1000,50 that a comma-separated file has cut into two cells."""
+    extra = [str(cell).strip() for cell in row[header_width:] if str(cell or "").strip()]
+    if extra and all(re.fullmatch(r"[\d\s.,()]+", cell) for cell in extra):
+        return ("The row has more columns than the header, so an amount was split at its comma. "
+                "Save the file with semicolons between columns, or put quotes around the amounts.")
+    return ""
+
+
+def _resolve_amount_format(cells, requested: str = "") -> tuple[str, str]:
+    """Settle how a file writes amounts from every (row, text) cell. Returns (format, problem)."""
+    if requested:
+        return requested, ""
+    examples: dict[str, tuple] = {}
+    for row_label, text in cells:
+        style = amount_style(text)
+        if style and style not in examples:
+            examples[style] = (row_label, str(text).strip())
+    if POINT in examples and COMMA in examples:
+        (point_row, point_text), (comma_row, comma_text) = examples[POINT], examples[COMMA]
+        return "", (f"The amounts use two formats: {point_text} in row {point_row} and {comma_text} in row {comma_row}. "
+                    "Correct the source file, or choose the amount format.")
+    known = POINT if POINT in examples else COMMA if COMMA in examples else ""
+    if not known and "ambiguous" in examples:
+        row_label, text = examples["ambiguous"]
+        thousands = parse_amount(text, COMMA if "." in text else POINT)
+        decimals = parse_amount(text, POINT if "." in text else COMMA)
+        return "", (f"{text} in row {row_label} could mean {thousands} or {decimals}, and nothing else in the file shows which. "
+                    "Choose the amount format: decimal-point for 1,234.56 or decimal-comma for 1 234,56.")
+    return known, ""
+
+
+def _import_amount(value, label: str, amount_format: str) -> Decimal:
+    try:
+        return parse_amount(value, amount_format or None)
+    except AmbiguousAmount:
+        raise EngineError(f"{label}: choose whether {str(value).strip()} uses a decimal point or a decimal comma.")
+    except ValueError as exc:
+        reason = f" ({exc})" if str(exc).startswith("not written") else ""
+        raise EngineError(f"{label} must be a number{reason}.")
+
+
 def _read_tabular_source(source: Path) -> tuple[list[list], list[list]]:
     """Return (val_table, raw_table) from .csv or .xlsx/.xlsm; raw_table preserves Excel formulas."""
     suffix = source.suffix.casefold()
     if suffix == ".csv":
-        with source.open(encoding="utf-8-sig", newline="") as handle:
-            table = [row for row in csv.reader(handle)]
+        payload = source.read_bytes()
+        try:
+            text = payload.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = payload.decode("cp1252", errors="replace")  # Excel's "CSV" on Windows
+        table = _csv_table(text)
         return table, table
     if suffix in {".xlsx", ".xlsm"}:
         try:
@@ -6124,14 +6475,24 @@ def _batches_path(child: Path, kind: str) -> Path:
     return _imports_dir(child) / f"{kind}-batches.json"
 
 
+def _requested_amount_format(value) -> str:
+    text = str(value or "").strip().casefold()
+    if text in {"", "auto"}:
+        return ""
+    if text not in AMOUNT_FORMATS:
+        raise EngineError("Choose an amount format: auto, decimal-point or decimal-comma.")
+    return text
+
+
 def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
                  currency: str = "USD", mapping_version: str = "v1", commit: bool = False, *,
                  csv_text: str = "", coverage_type: str = "", coverage_note: str = "",
-                 revision: str | None = None) -> dict:
+                 revision: str | None = None, amount_format: str = "") -> dict:
     """Parse, validate, and optionally commit a TB, GL, PY, or subledger import batch."""
     norm_kind = str(kind or "tb").strip().casefold()
     if norm_kind not in VALID_IMPORT_KINDS:
         raise EngineError(f"Unsupported import kind {kind!r}. Choose one of: tb, gl, py, subledger.")
+    amount_format = _requested_amount_format(amount_format)
     child = engagement_dir(folder) if str(folder or "").strip() else None
     eng = read_engagement(child) if child is not None else {}
     if revision not in (None, "") and revision != eng.get("revision"):
@@ -6142,9 +6503,8 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
             raise EngineError("Enter a source reference for pasted financial rows.")
         csv_text = csv_text.lstrip("\ufeff")
         file_sha256 = hashlib.sha256(csv_text.encode("utf-8")).hexdigest()
-        first_line = csv_text.partition("\n")[0]
-        delimiter = "\t" if "\t" in first_line else ","
-        val_table = raw_table = list(csv.reader(io.StringIO(csv_text, newline=""), delimiter=delimiter))
+        val_table = raw_table = _csv_table(csv_text)
+        is_text = True
     else:
         path = Path(source)
         if not path.is_file():
@@ -6152,6 +6512,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
         source_name = path.name
         file_sha256 = file_hash(path)
         val_table, raw_table = _read_tabular_source(path)
+        is_text = path.suffix.casefold() == ".csv"
 
     coverage_type = str(coverage_type or "").strip()
     coverage_note = str(coverage_note or "").strip()
@@ -6202,8 +6563,26 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
     detected_explicit_conventions: set[str] = set()
     dates_seen: list[dt_date] = []
 
+    amount_fields = (*AGE_BUCKET_FIELDS, "total", "recast") if is_age_analysis else ("debit", "credit", "balance")
+    amount_columns = [columns[field] for field in amount_fields if field in columns]
+    detected_format, format_problem = _resolve_amount_format(
+        ((header_at + 2 + offset, row[index]) for offset, row in enumerate(val_table[header_at + 1:])
+         for index in amount_columns if index < len(row)),
+        amount_format,
+    )
+    if format_problem:
+        errors.append({"row": 0, "side": "amountFormat", "message": format_problem})
+    if is_text:
+        header_width = len(val_table[header_at])
+        for offset, row in enumerate(val_table[header_at + 1:]):
+            problem = _split_amount_error(row, header_width)
+            if problem:
+                errors.append({"row": header_at + 2 + offset, "side": "columns", "message": problem})
+    # A file whose format is unknown is refused as a whole, so only the format error is reported.
+    data_rows = [] if format_problem else val_table[header_at + 1:]
+
     if is_age_analysis:
-        for offset, val_row in enumerate(val_table[header_at + 1:]):
+        for offset, val_row in enumerate(data_rows):
             sheet_row = header_at + 2 + offset
             raw_row = raw_table[header_at + 1 + offset] if (header_at + 1 + offset) < len(raw_table) else val_row
             row_has_formula = False
@@ -6270,7 +6649,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
                     buckets[bucket] = Decimal(0)
                 else:
                     try:
-                        buckets[bucket] = _decimal(raw_val, f"Row {sheet_row} {bucket}")
+                        buckets[bucket] = _import_amount(raw_val, f"Row {sheet_row} {bucket}", detected_format)
                     except EngineError as exc:
                         errors.append({"row": sheet_row, "side": bucket, "message": str(exc)})
                         row_numeric_ok = False
@@ -6281,7 +6660,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
                 raw_tot = age_cell("total")
                 if raw_tot is not None and str(raw_tot).strip() != "":
                     try:
-                        balance_dec = _decimal(raw_tot, f"Row {sheet_row} total")
+                        balance_dec = _import_amount(raw_tot, f"Row {sheet_row} total", detected_format)
                     except EngineError as exc:
                         errors.append({"row": sheet_row, "side": "total", "message": str(exc)})
                         row_numeric_ok = False
@@ -6291,7 +6670,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
                 raw_rec = age_cell("recast")
                 if raw_rec is not None and str(raw_rec).strip() != "":
                     try:
-                        recast_dec = _decimal(raw_rec, f"Row {sheet_row} recast")
+                        recast_dec = _import_amount(raw_rec, f"Row {sheet_row} recast", detected_format)
                     except EngineError as exc:
                         errors.append({"row": sheet_row, "side": "recast", "message": str(exc)})
                         row_numeric_ok = False
@@ -6328,7 +6707,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
                 "mappingVersion": eff_mapping,
             })
 
-    for offset, val_row in ([] if is_age_analysis else enumerate(val_table[header_at + 1:])):
+    for offset, val_row in ([] if is_age_analysis else enumerate(data_rows)):
         sheet_row = header_at + 2 + offset
         raw_row = raw_table[header_at + 1 + offset] if (header_at + 1 + offset) < len(raw_table) else val_row
 
@@ -6399,7 +6778,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
             raw_dr = cell("debit")
             if raw_dr is not None and str(raw_dr).strip() != "":
                 try:
-                    debit_dec = _decimal(raw_dr, f"Row {sheet_row} debit")
+                    debit_dec = _import_amount(raw_dr, f"Row {sheet_row} debit", detected_format)
                 except EngineError as exc:
                     errors.append({"row": sheet_row, "side": "debit", "message": str(exc)})
                     row_numeric_ok = False
@@ -6407,7 +6786,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
             raw_cr = cell("credit")
             if raw_cr is not None and str(raw_cr).strip() != "":
                 try:
-                    credit_dec = _decimal(raw_cr, f"Row {sheet_row} credit")
+                    credit_dec = _import_amount(raw_cr, f"Row {sheet_row} credit", detected_format)
                 except EngineError as exc:
                     errors.append({"row": sheet_row, "side": "credit", "message": str(exc)})
                     row_numeric_ok = False
@@ -6421,7 +6800,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
                     row_numeric_ok = False
             else:
                 try:
-                    balance_dec = _decimal(raw_bal, f"Row {sheet_row} balance")
+                    balance_dec = _import_amount(raw_bal, f"Row {sheet_row} balance", detected_format)
                 except EngineError as exc:
                     errors.append({"row": sheet_row, "side": "balance", "message": str(exc)})
                     row_numeric_ok = False
@@ -6537,6 +6916,15 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
         (b for b in existing_store["batches"] if isinstance(b, dict) and b.get("fileSha256") == file_sha256),
         None,
     )
+    misread_batch = None
+    amounts_read = ("debit", "credit", "balance", "recast", *AGE_BUCKET_FIELDS)
+    if matching_batch is not None and not errors and (
+        [[row.get(key) for key in amounts_read] for row in matching_batch.get("rows", []) if isinstance(row, dict)]
+        != [[row.get(key) for key in amounts_read] for row in parsed_rows]
+    ):
+        # Same file, different amounts: it was committed before its number format was read correctly.
+        misread_batch, matching_batch = matching_batch, None
+        existing_store["batches"] = [b for b in existing_store["batches"] if b is not misread_batch]
     if matching_batch is not None and not errors:
         if coverage_type and (coverage_type != matching_batch.get("coverageType", "")
                               or coverage_note != matching_batch.get("coverageNote", "")):
@@ -6628,6 +7016,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
             "maxDate": max_date,
             "readOnly": norm_kind == "py",
             "columns": sorted(columns),
+            "amountFormat": detected_format,
             "rowCount": len(parsed_rows),
             "rows": parsed_rows,
             "errors": [],
@@ -6649,6 +7038,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
         "period": eff_period,
         "currency": eff_currency,
         "mappingVersion": eff_mapping,
+        "amountFormat": detected_format,
         "minDate": min_date,
         "maxDate": max_date,
         "importedAt": now_local(),
@@ -6656,6 +7046,10 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
         "rowCount": len(parsed_rows),
         "rows": parsed_rows,
     }
+    if misread_batch is not None:
+        batch_record["replacesBatchId"] = misread_batch.get("batchId", "")
+        batch_record["coverageType"] = coverage_type or misread_batch.get("coverageType", "")
+        batch_record["coverageNote"] = coverage_note or misread_batch.get("coverageNote", "")
     batches = [*existing_store["batches"], batch_record]
     _history_copy(child, "01_Source_Data", batch_file)
     save_json(batch_file, {"kind": norm_kind, "batches": batches})
@@ -6664,7 +7058,9 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
         "phase": "01 - Source Data & Imports",
         "section": f"{norm_kind.upper()} import",
         "action": f"Committed validated {norm_kind.upper()} import batch {batch_id}",
-        "summary": f"Imported {len(parsed_rows)} row(s) from {source_name} (sha256 {file_sha256[:12]}).",
+        "summary": f"Imported {len(parsed_rows)} row(s) from {source_name} (sha256 {file_sha256[:12]})."
+                   + (f" Replaces {misread_batch.get('batchId', '')}, which read the same file with different amounts."
+                      if misread_batch is not None else ""),
         "sources": [source_name],
         "checks": ["No formulas", "Valid dates and amounts", "Consistent sign conventions", "No overlapping batch"],
         "evidenceStatus": "Attempted",
@@ -6690,7 +7086,7 @@ def stage_import(folder: str, source: str, kind: str = "tb", period: str = "",
 
 
 def commit_import(folder: str, source: str, kind: str = "tb", period: str = "",
-                  currency: str = "USD", mapping_version: str = "v1") -> dict:
+                  currency: str = "USD", mapping_version: str = "v1", amount_format: str = "") -> dict:
     """Validate and commit a financial import batch."""
     return stage_import(
         folder=folder,
@@ -6700,10 +7096,11 @@ def commit_import(folder: str, source: str, kind: str = "tb", period: str = "",
         currency=currency,
         mapping_version=mapping_version,
         commit=True,
+        amount_format=amount_format,
     )
 
 
-def _read_tb_rows(source: Path) -> tuple[list, list]:
+def _read_tb_rows(source: Path, amount_format: str = "") -> tuple[list, list]:
     val_table, raw_table = _read_tabular_source(source)
     header_at, columns = None, {}
     for index, row in enumerate(val_table[:40]):
@@ -6715,6 +7112,13 @@ def _read_tb_rows(source: Path) -> tuple[list, list]:
         raise EngineError("No trial balance header was found. The sheet needs an account code or account name column.")
     if "balance" not in columns and not {"debit", "credit"} <= set(columns):
         raise EngineError("The header needs a balance column, or both debit and credit columns.")
+    detected_format, problem = _resolve_amount_format(
+        ((header_at + 2 + offset, row[columns[field]]) for offset, row in enumerate(val_table[header_at + 1:])
+         for field in ("debit", "credit", "balance") if field in columns and columns[field] < len(row)),
+        _requested_amount_format(amount_format),
+    )
+    if problem:
+        raise EngineError(problem)
     rows, skipped = [], 0
     for offset, row in enumerate(val_table[header_at + 1:]):
         raw_row = raw_table[header_at + 1 + offset] if (header_at + 1 + offset) < len(raw_table) else row
@@ -6730,25 +7134,29 @@ def _read_tb_rows(source: Path) -> tuple[list, list]:
         if not code and not name:
             skipped += 1
             continue
-        if "balance" in columns:
-            balance = _decimal(cell("balance"), f"Balance for {code or name}")
-        else:
-            balance = _decimal(cell("debit"), "Debit") - _decimal(cell("credit"), "Credit")
+        if source.suffix.casefold() == ".csv":
+            split_problem = _split_amount_error(row, len(val_table[header_at]))
+            if split_problem:
+                raise EngineError(f"Row {header_at + 2 + offset}: {split_problem}")
+
+        def number(field):
+            return _import_amount(cell(field), f"{field.title()} for {code or name}", detected_format)
+        balance = number("balance") if "balance" in columns else number("debit") - number("credit")
         rows.append({"accountCode": code, "accountName": name,
-                     "debit": _money(_decimal(cell("debit"), "Debit")) if "debit" in columns else 0.0,
-                     "credit": _money(_decimal(cell("credit"), "Credit")) if "credit" in columns else 0.0,
+                     "debit": _money(number("debit")) if "debit" in columns else 0.0,
+                     "credit": _money(number("credit")) if "credit" in columns else 0.0,
                      "balance": _money(balance)})
     if not rows:
         raise EngineError("No trial balance rows were found under the header.")
     return rows, sorted(columns)
 
 
-def import_tb(folder: str, source: str, preview: bool = True) -> dict:
+def import_tb(folder: str, source: str, preview: bool = True, amount_format: str = "") -> dict:
     path = Path(source)
     if not path.is_file():
         raise EngineError("The trial balance file was not found.")
     digest_value = file_hash(path)
-    rows, columns = _read_tb_rows(path)
+    rows, columns = _read_tb_rows(path, amount_format)
     result = {"sourcePath": str(path), "sourceName": path.name, "sourceSha256": digest_value,
               "bytes": path.stat().st_size, "columns": columns, "rowCount": len(rows),
               "rows": rows[:500], "truncated": max(0, len(rows) - 500),
@@ -6814,6 +7222,15 @@ def export_closeout(folder: str) -> dict:
                          f"{row.get('crAccount', '')} | {row.get('amount', '')} | {row.get('status', '')} |")
     else:
         lines.append("No journals proposed.")
+    exclusions = (eng.get("planning") or {}).get("accountExclusions") or []
+    if exclusions:
+        balances = {row["accountCode"]: row["balance"] for row in (eng.get("adjustedTb") or {}).get("accounts", [])}
+        lines += ["", "## Accounts left out of the audit sections", "", "| Account | Balance | Reason | Recorded by |", "|---|---|---|---|"]
+        for row in exclusions:
+            balance = balances.get(str(row.get("accountCode") or "").strip())
+            lines.append(f"| {row.get('accountCode', '')} {row.get('accountName', '')} | "
+                         f"{f'{balance:,.2f}' if balance is not None else 'not on the trial balance'} | "
+                         f"{row.get('reason', '')} | {row.get('recordedBy', '')} |")
     misstatements = misstatement_summary(eng)
     lines += [
         "",
@@ -7394,6 +7811,7 @@ def main():
     p_stage_imp.add_argument("--currency", default="USD")
     p_stage_imp.add_argument("--mapping-version", default="v1")
     p_stage_imp.add_argument("--commit", action="store_true")
+    p_stage_imp.add_argument("--amount-format", default="", choices=["", "auto", *AMOUNT_FORMATS])
     sub.add_parser("list-groups", help="List saved group drafts")
     p_put = sub.add_parser("put-file", help="Copy an evidence file into 05_Evidence and index it")
     p_put.add_argument("--folder", required=True)
@@ -7406,6 +7824,7 @@ def main():
     p_tb.add_argument("--file", required=True)
     p_tb.add_argument("--folder", default="")
     p_tb.add_argument("--preview", action="store_true", default=True)
+    p_tb.add_argument("--amount-format", default="", choices=["", "auto", *AMOUNT_FORMATS])
     p_close = sub.add_parser("export-closeout", help="Generate the close-out pack for one engagement")
     p_close.add_argument("--folder", required=True)
     p_exp_wp = sub.add_parser("export-wp", help="Export a standard Excel working paper for one section")
@@ -7611,6 +8030,7 @@ def run(args):
                 currency=args.currency,
                 mapping_version=args.mapping_version,
                 commit=args.commit,
+                amount_format=args.amount_format,
             )
         else:
             payload = json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
@@ -7638,6 +8058,7 @@ def run(args):
                 coverage_type=payload.get("coverageType", ""),
                 coverage_note=payload.get("coverageNote", ""),
                 revision=payload.get("revision"),
+                amount_format=payload.get("amountFormat", ""),
             )
         if bool(args.commit or (not args.file and payload.get("commit", False))):
             sync_all(DEFAULT_APP_DIR, DEFAULT_SYNC_DIR)
@@ -7649,7 +8070,7 @@ def run(args):
         sync_all(DEFAULT_APP_DIR, DEFAULT_SYNC_DIR)
         print(json.dumps(res, indent=2, ensure_ascii=False))
     elif args.cmd == "import-tb":
-        print(json.dumps(import_tb(args.folder, args.file, args.preview), indent=2, ensure_ascii=False))
+        print(json.dumps(import_tb(args.folder, args.file, args.preview, args.amount_format), indent=2, ensure_ascii=False))
     elif args.cmd == "export-closeout":
         res = export_closeout(args.folder)
         sync_all(DEFAULT_APP_DIR, DEFAULT_SYNC_DIR)

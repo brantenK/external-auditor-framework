@@ -50,6 +50,8 @@ function loadAppHelpers(extraGlobals = {}) {
     extractFn(appSource, "currencySymbolFor"),
     extractFn(appSource, "formatMoney"),
     extractFn(appSource, "formatMoney2"),
+    extractFn(appSource, "wpTemplatesLib"),
+    extractFn(appSource, "plainAmountText"),
     extractFn(appSource, "parseMoney"),
     extractFn(appSource, "misstatements"),
     extractFn(appSource, "inferTimelinePhase"),
@@ -60,7 +62,10 @@ function loadAppHelpers(extraGlobals = {}) {
     extractFn(appSource, "sampleEvidenceLabel"),
     "this.helpers = { currencySymbolFor, formatMoney, formatMoney2, parseMoney, misstatements, inferTimelinePhase, resolveTimelineStepStatus, sampleStratumLabel, sampleReferenceLabel, sampleSourceRowLabel, sampleEvidenceLabel };",
   ].join("\n\n");
+  const templates = {};
+  vm.runInNewContext(fs.readFileSync(path.join(REPO_ROOT, "wp-templates.js"), "utf8"), { window: templates }, { filename: "wp-templates.js" });
   const sandbox = {
+    window: templates,
     state: { preferences: { currency: "USD", currencySymbol: "$" } },
     getActiveEngagement: () => null,
     ...extraGlobals,
@@ -85,6 +90,17 @@ test("currency formatting puts minus sign before symbol and respects engagement 
   assert.equal(formatMoney2(-42000, { currency: "GBP" }), "-£42,000.00");
   assert.equal(formatMoney2(-42000, { currency: "CHF" }), "-CHF 42,000.00");
   assert.equal(formatMoney2(-0.0, { currency: "ZAR" }), "R0.00");
+});
+
+test("typed amounts read a decimal comma as a decimal, never as thousands", () => {
+  const { parseMoney, formatMoney } = loadAppHelpers();
+  assert.equal(parseMoney("R 1 000,50"), 1000.5);
+  assert.equal(parseMoney("1.234,56"), 1234.56);
+  assert.equal(parseMoney("1,234.56"), 1234.56);
+  assert.equal(parseMoney("400,000"), 400000);
+  assert.equal(parseMoney("(250.00)"), -250);
+  assert.equal(parseMoney("1,2m"), null);
+  assert.equal(formatMoney("1 000,50", { currency: "ZAR" }), "R1,000.5");
 });
 
 test("misstatements summary deduplicates linked adjusted exceptions and excludes cleared non-misstatements", () => {

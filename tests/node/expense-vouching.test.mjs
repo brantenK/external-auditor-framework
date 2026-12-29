@@ -30,7 +30,7 @@ function extractFn(source, fnName) {
 }
 
 const FUNCTIONS = [
-  "esc", "parseMoney", "currencySymbolFor",
+  "esc", "wpTemplatesLib", "plainAmountText", "parseMoney", "currencySymbolFor",
   "taxRateFor", "wpAccountField", "normalizeLeadAccount", "normalizeLeadSheetBlock",
   "wpNum", "wpMoney", "wpPct", "wpTick", "wpDatList", "vouchingCfg",
   "wpRecalcVat", "wpRowVerified", "wpAccountList", "wpClassTotals", "wpTotals",
@@ -56,7 +56,9 @@ function load() {
   ].join("\n\n");
   const catalog = {};
   vm.runInNewContext(fs.readFileSync(path.join(REPO_ROOT, "catalog.js"), "utf8"), { window: catalog }, { filename: "catalog.js" });
-  const sandbox = { catalog, state: { preferences: { currency: "ZAR", currencySymbol: "R" } }, getActiveEngagement: () => null };
+  const templates = {};
+  vm.runInNewContext(fs.readFileSync(path.join(REPO_ROOT, "wp-templates.js"), "utf8"), { window: templates }, { filename: "wp-templates.js" });
+  const sandbox = { window: templates, catalog, state: { preferences: { currency: "ZAR", currencySymbol: "R" } }, getActiveEngagement: () => null };
   vm.runInNewContext(code, sandbox, { filename: "app-expense.js" });
   return sandbox.api;
 }

@@ -734,7 +734,8 @@ let groupActorName = '';
 
   function formatMoney(val, eng, opts = {}) {
     if (val === "" || val == null) return "To confirm";
-    const num = Number(String(val).replace(/[^0-9.-]/g, ""));
+    const plain = typeof val === "string" && val.includes(",") ? plainAmountText(val) : null;
+    const num = Number(plain || String(val).replace(/[^0-9.-]/g, ""));
     if (!isFinite(num)) return String(val);
     const normalized = Math.abs(num) < 1e-9 ? 0 : num;
     const isNeg = normalized < 0;
@@ -786,11 +787,16 @@ let groupActorName = '';
     return dot >= 0 ? base + raw.slice(dot) : base;
   }
 
-  // Strict money parsing: accepts "$1,200,000.00", "€ 1 200", "R 50000", "1200000".
+  // Reads 1,234.56, 1 234,56 and 1.234,56; null when the text is not an amount.
+  function plainAmountText(value) {
+    return wpTemplatesLib().normalizeAmountText(value);
+  }
+
+  // Strict money parsing: accepts "$1,200,000.00", "€ 1 200,50", "R 50000", "1200000".
   // Rejects shorthand such as "1,2m" instead of silently reading it as 12.
   function parseMoney(value) {
     if (value == null) return null;
-    const cleaned = String(value).trim().replace(/^(?:US\$|CA\$|AU\$|[$€£¥]|R|ZAR|USD|EUR|GBP)\s?/i, "").replace(/\s/g, "").replace(/,/g, "");
+    const cleaned = plainAmountText(String(value).trim().replace(/^(?:US\$|CA\$|AU\$|[$€£¥]|R|ZAR|USD|EUR|GBP)\s?/i, ""));
     if (!cleaned) return null;
     if (!/^-?\d+(\.\d{1,2})?$/.test(cleaned)) return null;
     const num = Number(cleaned);
@@ -1500,7 +1506,7 @@ let groupActorName = '';
     if (bbd) {
       Object.entries(bbd).forEach(([k, v]) => {
         const n = Number(v || 0);
-        if (n > 0) breakdownParts.push(`${n} ${k}`);
+        if (n > 0) breakdownParts.push(`${n} ${k === "accounts" ? "accounts in no section" : k}`);
       });
     } else if (readiness) {
       if (gate?.exceptions?.length) breakdownParts.push(`${gate.exceptions.length} exceptions`);
@@ -1896,6 +1902,13 @@ let groupActorName = '';
             <div class="field"><label for="impPeriod">Period</label>
               <input class="input" id="impPeriod" value="${esc(eng.fy ? `FY${eng.fy}` : "")}" placeholder="FY2026 or 2026-02" required />
             </div>
+            <div class="field"><label for="impAmountFormat">Amount format</label>
+              <select class="select-input" id="impAmountFormat" style="width:100%">
+                <option value="auto">Work it out from the file</option>
+                <option value="decimal-point">1,234.56 (decimal point)</option>
+                <option value="decimal-comma">1 234,56 (decimal comma)</option>
+              </select>
+            </div>
             <div class="field"><label for="impCoverageType">GL coverage</label>
               <select class="select-input" id="impCoverageType" style="width:100%">
                 <option value="Full GL">Full GL</option>
@@ -1909,7 +1922,7 @@ let groupActorName = '';
               <input class="input" id="impSourceRef" placeholder="e.g. 01_Source_Data/GL_Extract.xlsx" required />
             </div>
             <div class="field" style="grid-column:1/-1"><label for="impRows">Paste CSV or tab-separated rows (optional)</label>
-              <textarea class="textarea" id="impRows" rows="4" placeholder="Include the header row. Leave blank to import the source file."></textarea>
+              <textarea class="textarea" id="impRows" rows="4" placeholder="Include the header row. Leave blank to import the source file. Semicolons between columns also work."></textarea>
             </div>
           </div>
         </div>
@@ -1945,7 +1958,8 @@ let groupActorName = '';
         toast("Enter the source reference, period and limitation for partial GL coverage.");
         return;
       }
-      const input = { kind, period, sourceRef, rowsText, commit: true };
+      const amountFormat = document.getElementById("impAmountFormat").value;
+      const input = { kind, period, sourceRef, rowsText, amountFormat, commit: true };
       if (kind === "gl") Object.assign(input, { coverageType, coverageNote: coverageType === "AP-only extract" ? coverageNote : "" });
       closeModal();
       const execute = () => {
@@ -2216,6 +2230,110 @@ let groupActorName = '';
     });
   }
 
+  function tbAccountExclusions(eng) {
+    const list = eng.planning && eng.planning.accountExclusions;
+    return Array.isArray(list) ? list.filter((item) => item && typeof item === "object") : [];
+  }
+
+  // Trial balance accounts the engine found in no section, less any dealt with since the last save.
+  function tbUnmappedAccounts(eng) {
+    const rows = (eng.adjustedTb && eng.adjustedTb.unmappedAccounts) || [];
+    const handled = new Set(tbAccountExclusions(eng).map((item) => wpNormalizeAccountKey(item.accountCode)));
+    (eng.sections || []).forEach((sec) => {
+      if (!sec || sec.scoped === false) return;
+      ((sec.leadSheet && sec.leadSheet.accounts) || []).forEach((a) => a && handled.add(wpNormalizeAccountKey(a.code || a.accountCode)));
+    });
+    return rows.filter((row) => !handled.has(wpNormalizeAccountKey(row.accountCode)));
+  }
+
+  function tbCoverageHtml(eng) {
+    if (!eng.adjustedTb || eng.sealed) return "";
+    const open = tbUnmappedAccounts(eng);
+    const excluded = tbAccountExclusions(eng);
+    if (!open.length && !excluded.length) return "";
+    const balances = new Map((eng.adjustedTb.accounts || []).map((row) => [wpNormalizeAccountKey(row.accountCode), row.balance]));
+    const options = wpActiveScopedSections(eng)
+      .filter((s) => s.code && (s.mode || (s.leadSheet && s.leadSheet.mode) || "lead") === "lead")
+      .map((s) => `<option value="${esc(s.code)}">${esc(wpReconSectionLabel(s))}</option>`).join("");
+    return `<div class="card review-card" id="tbCoverageCard">
+        <h3 class="card-title">Accounts in no section</h3>
+        <div class="card-sub">Every trial balance account needs a lead sheet, or a recorded reason for leaving it out. The file can't be sealed until then.</div>
+        ${open.length ? `<div class="table-scroll"><table class="review-table">
+          <thead><tr><th>Account</th><th class="num">Balance</th><th>Add to section</th><th>Or reason for leaving it out</th></tr></thead>
+          <tbody>${open.map((row) => `<tr>
+            <td>${esc([row.accountCode, row.accountName].filter(Boolean).join(" · "))}</td>
+            <td class="num">${esc(formatMoney2(row.balance, eng))}</td>
+            <td><select class="select-input" data-map-account="${esc(row.accountCode)}" aria-label="Section for ${esc(row.accountCode)}"><option value="">Choose a section</option>${options}</select></td>
+            <td><div class="pill-row"><input class="input" data-exclude-reason="${esc(row.accountCode)}" aria-label="Reason for leaving out ${esc(row.accountCode)}" />
+              <button type="button" class="btn btn-sm" data-exclude-account="${esc(row.accountCode)}">Leave out</button></div></td>
+          </tr>`).join("")}</tbody></table></div>`
+        : '<div class="card-sub" style="margin-top:8px">Every account is now in a section or left out with a reason.</div>'}
+        ${excluded.length ? `<h4 style="margin-top:12px">Left out with a reason</h4>
+          <ul>${excluded.map((item) => {
+            const balance = balances.get(wpNormalizeAccountKey(item.accountCode));
+            return `<li>${esc([item.accountCode, item.accountName].filter(Boolean).join(" · "))}${balance === undefined ? "" : ` (${esc(formatMoney2(balance, eng))})`}: ${esc(item.reason)}
+              <button type="button" class="btn btn-ghost btn-sm" data-include-account="${esc(item.accountCode)}">Undo</button></li>`;
+          }).join("")}</ul>` : ""}
+      </div>`;
+  }
+
+  function tbMapAccount(eng, accountCode, sectionCode) {
+    const row = tbUnmappedAccounts(eng).find((item) => item.accountCode === accountCode);
+    const sec = (eng.sections || []).find((s) => s && s.code === sectionCode);
+    if (!row || !sec) return false;
+    if (!sec.leadSheet) sec.leadSheet = { accounts: [], schedules: {}, conclusion: "" };
+    if (!Array.isArray(sec.leadSheet.accounts)) sec.leadSheet.accounts = [];
+    // The engine adds any posted journals when the file is saved.
+    sec.leadSheet.accounts.push({ code: row.accountCode, name: row.accountName || "", cy: row.unadjustedBalance });
+    const total = sec.leadSheet.totalCy;
+    if (total !== undefined && total !== null && total !== "") sec.leadSheet.totalCy = Math.round((wpNum(total) + wpNum(row.unadjustedBalance)) * 100) / 100;
+    return true;
+  }
+
+  function tbExcludeAccount(eng, accountCode, reason) {
+    const text = String(reason || "").trim();
+    const row = tbUnmappedAccounts(eng).find((item) => item.accountCode === accountCode);
+    if (!row || !text) return false;
+    eng.planning = eng.planning || {};
+    eng.planning.accountExclusions = [...tbAccountExclusions(eng), {
+      accountCode: row.accountCode, accountName: row.accountName || "", reason: text,
+      recordedBy: effectiveInitials("AUD"), recordedAt: nowLocal(),
+    }];
+    return true;
+  }
+
+  function bindTbCoverage(eng) {
+    const card = document.getElementById("tbCoverageCard");
+    if (!card) return;
+    const saved = (key, action) => {
+      markPending(eng, key);
+      appendHistoryEntry(eng, {
+        actor: effectiveInitials("AUD"), phase: "02 - Planning & Materiality", section: "Trial balance coverage",
+        action, summary: action, sources: [], evidenceStatus: "Attempted",
+      });
+      saveState();
+      renderMainContent();
+    };
+    card.querySelectorAll("[data-map-account]").forEach((select) => select.addEventListener("change", () => {
+      const code = select.dataset.mapAccount;
+      if (select.value && tbMapAccount(eng, code, select.value)) saved("sections", `Added account ${code} to section ${select.value}`);
+    }));
+    card.querySelectorAll("[data-exclude-account]").forEach((btn) => btn.addEventListener("click", () => {
+      const code = btn.dataset.excludeAccount;
+      const input = [...card.querySelectorAll("[data-exclude-reason]")].find((el) => el.dataset.excludeReason === code);
+      if (!tbExcludeAccount(eng, code, input && input.value)) {
+        toast("Enter the reason for leaving this account out.");
+        return;
+      }
+      saved("planning", `Left account ${code} out of the audit sections`);
+    }));
+    card.querySelectorAll("[data-include-account]").forEach((btn) => btn.addEventListener("click", () => {
+      const code = btn.dataset.includeAccount;
+      eng.planning.accountExclusions = tbAccountExclusions(eng).filter((item) => item.accountCode !== code);
+      saved("planning", `Withdrew the reason for leaving out account ${code}`);
+    }));
+  }
+
   function wpNormalizeAccountKey(value) {
     const raw = String(value == null ? "" : value).trim();
     if (!raw) return "";
@@ -2457,6 +2575,7 @@ let groupActorName = '';
             <p class="card-sub">Run the account-by-account TB-to-GL for the section, then sync the rows into 02_Reconciliations.</p></div>`}
         ${reconsShown.length ? `<div class="toolbar" style="margin-top:8px"><span class="card-sub">Rows ${reconsShown.length} · TB ${esc(formatMoney2(sum(reconsShown, "tbBalance"), eng))} · GL ${esc(formatMoney2(sum(reconsShown, "glClosing"), eng))} · Net variance ${esc(formatMoney2(netReconVariance, eng))} · Non-zero rows ${nonZeroReconRows.length}</span></div>` : ""}
       </div>
+      ${tbCoverageHtml(eng)}
       <div class="card review-card">
         <h3 class="card-title">Sample selections</h3>
         ${samples.length ? table(
@@ -2612,6 +2731,7 @@ let groupActorName = '';
       renderDataTab(container);
     };
     document.getElementById("btnRunRecon").addEventListener("click", runRecon);
+    bindTbCoverage(eng);
     document.getElementById("btnRunSample").addEventListener("click", runSample);
     document.getElementById("btnIndexEvidence").addEventListener("click", runEvidence);
     const uploadEvidenceFiles = async (fileList) => {
@@ -4768,6 +4888,30 @@ let groupActorName = '';
     return c;
   }
 
+  // The trial balance figure the tie-out is measured against, worked out by the engine:
+  // total debits after posted journals, or the total of the sections named.
+  function afsTrialBalanceTotal(eng, tieOut) {
+    const tb = eng.adjustedTb;
+    if (!tb) return null;
+    const codes = Array.isArray(tieOut?.tbSections) ? tieOut.tbSections.filter(Boolean) : [];
+    if (!codes.length) return Number(tb.totalDebits);
+    if (codes.some((code) => !(code in (tb.sectionTotals || {})))) return null;
+    return Math.abs(Math.round(codes.reduce((sum, code) => sum + Number(tb.sectionTotals[code]), 0) * 100) / 100);
+  }
+
+  function afsTieOutState(eng, tieOut) {
+    const variance = computeAfsTieOutVariance(tieOut);
+    const expected = afsTrialBalanceTotal(eng, tieOut);
+    const entered = parseMoney(tieOut?.adjustedTbTotal);
+    if (entered !== null && expected !== null && Math.abs(Math.abs(entered) - expected) > 0.005) {
+      return { cls: "badge-open", text: `Trial balance says ${formatMoney(expected, eng)}` };
+    }
+    if (variance === null) return { cls: "badge-neutral", text: "Pending totals" };
+    return Math.abs(variance) < 0.005
+      ? { cls: "badge-verified", text: `Tied out (${currencySymbolFor(eng)} 0.00)` }
+      : { cls: "badge-open", text: `Variance ${formatMoney(variance, eng)}` };
+  }
+
   function computeAfsTieOutVariance(tieOut) {
     const adj = parseMoney(tieOut?.adjustedTbTotal);
     const stmt = parseMoney(tieOut?.statementTotal);
@@ -5104,6 +5248,7 @@ let groupActorName = '';
     const repsDone = CAT.REPRESENTATION_ITEMS.filter((i) => (c.representations[i.id]?.status || "Pending") === "Obtained").length;
     const tieOutVariance = computeAfsTieOutVariance(c.afsTieOut);
     c.afsTieOut.variance = tieOutVariance;
+    const tieOutState = afsTieOutState(eng, c.afsTieOut);
     const canRollForward = Boolean(eng.sealed || eng.status === "SIGNED OFF");
 
     container.innerHTML = `
@@ -5118,7 +5263,7 @@ let groupActorName = '';
       <div class="card">
         <div class="card-header"><div><h2 class="card-title">AFS &amp; Adjusted TB Tie-Out</h2>
           <div class="card-sub">Reconcile final adjusted trial balance totals to face AFS statements and notes before opinion evaluation</div></div>
-          <span id="afsTieOutBadge" class="badge ${tieOutVariance === null ? "badge-neutral" : Math.abs(tieOutVariance) < 0.005 ? "badge-verified" : "badge-open"}">${tieOutVariance === null ? (c.afsTieOut.comparativesAgreed || c.afsTieOut.cashFlowAgreed ? "Agreements recorded" : "Pending totals") : Math.abs(tieOutVariance) < 0.005 ? `Tied out (${esc(currencySymbolFor(eng))} 0.00)` : `Variance ${esc(formatMoney(tieOutVariance, eng))}`}</span>
+          <span id="afsTieOutBadge" class="badge ${tieOutState.cls}">${esc(tieOutVariance === null && tieOutState.cls === "badge-neutral" && (c.afsTieOut.comparativesAgreed || c.afsTieOut.cashFlowAgreed) ? "Agreements recorded" : tieOutState.text)}</span>
         </div>
         <div class="inline-form-grid">
           <div class="field"><label for="afsAdjustedTbTotal">Adjusted TB Total (${esc(currencySymbolFor(eng))})</label>
@@ -5129,6 +5274,11 @@ let groupActorName = '';
             <input class="input" inputmode="decimal" id="afsNotesTotal" value="${esc(c.afsTieOut.notesTotal ?? "")}" placeholder="e.g. 1250000" /></div>
           <div class="field"><label for="afsTieOutVariance">Computed Variance (Adj TB − Statement)</label>
             <input class="input ctx-mono" id="afsTieOutVariance" value="${esc(tieOutVariance === null ? "" : formatMoney(tieOutVariance))}" readonly /></div>
+          <div class="field" style="grid-column:1/-1"><label for="afsTbSections">Sections in this total (leave blank for the whole trial balance)</label>
+            <input class="input" id="afsTbSections" value="${esc((c.afsTieOut.tbSections || []).join(", "))}" placeholder="e.g. 305, 420, 430 for total assets" />
+            <p class="field-hint">${eng.adjustedTb
+              ? `The adjusted TB total is checked against the trial balance after posted journals. Total debits are ${esc(formatMoney(eng.adjustedTb.totalDebits, eng))}.`
+              : "Import the trial balance to check this total against it."}</p></div>
           <div class="field" style="grid-column:1/-1"><label for="afsSourceRef">Tie-out source ref</label>
             <input class="input ctx-mono" id="afsSourceRef" value="${esc(c.afsTieOut.sourceRef || "")}" placeholder="e.g. 04_Working_Papers/AFS-TieOut.xlsx / CaseWare AFS v3" /></div>
         </div>
@@ -5310,10 +5460,15 @@ let groupActorName = '';
       const badgeEl = document.getElementById("afsTieOutBadge");
       if (vEl) vEl.value = v === null ? "" : formatMoney(v);
       if (badgeEl) {
-        badgeEl.className = `badge ${v === null ? "badge-neutral" : Math.abs(v) < 0.005 ? "badge-verified" : "badge-open"}`;
-        badgeEl.textContent = v === null ? "Pending totals" : Math.abs(v) < 0.005 ? `Tied out (${currencySymbolFor(eng)} 0.00)` : `Variance ${formatMoney(v, eng)}`;
+        const tieState = afsTieOutState(eng, c.afsTieOut);
+        badgeEl.className = `badge ${tieState.cls}`;
+        badgeEl.textContent = tieState.text;
       }
     };
+    document.getElementById("afsTbSections").addEventListener("input", (e) => {
+      c.afsTieOut.tbSections = e.target.value.split(",").map((code) => code.trim()).filter(Boolean);
+      updateTieOutVariance();
+    });
     document.getElementById("afsAdjustedTbTotal").addEventListener("input", (e) => {
       c.afsTieOut.adjustedTbTotal = e.target.value;
       updateTieOutVariance();
@@ -5836,6 +5991,7 @@ let groupActorName = '';
       return amount === null || Math.abs(amount) >= 0.005;
     });
     const open = blockers.length || varianceOpen || /exception|blocked|fail|unreconciled/i.test(status);
+    const recorded = status === "Recorded";
     const pendingStatus = /open|pending|draft|incomplete/i.test(status);
     const pending = alerts.length || pendingStatus;
     const badgeText = blockers.length ? `${blockers.length} blocker(s)` : open ? "Open differences"
@@ -5860,7 +6016,7 @@ let groupActorName = '';
             <h3 class="card-title">Domain Calculator &amp; Validation (${esc(formatWpRefForScheme((schedDef && schedDef.ref) || "", typeof wpSchemeAreaDef === "function" ? wpSchemeAreaDef(activeLeadSheet) : null))})</h3>
             <div class="card-sub">Live roll-forward, variance, and completion blocker evaluation.</div>
           </div>
-          <span class="badge ${open ? "badge-open" : pending ? "badge-draft" : "badge-verified"}">${esc(badgeText)}</span>
+          <span class="badge ${open ? "badge-open" : pending ? "badge-draft" : recorded ? "badge-neutral" : "badge-verified"}">${esc(badgeText)}</span>
         </div>
         ${metricEntries.length ? `<div class="area-calc-metrics">${metricEntries.map((m) => `<div class="area-calc-metric"><span>${esc(m.label)}</span><strong>${esc(m.value)}</strong></div>`).join("")}</div>` : ""}
         ${variances.length ? `<div class="area-calc-alerts">${variances.map((v) => `<div class="banner banner-info"><span>${esc(typeof v === "string" ? v : JSON.stringify(v))}</span></div>`).join("")}</div>` : ""}
@@ -6041,7 +6197,7 @@ let groupActorName = '';
   }
 
   function wpNum(value) {
-    const n = Number(value);
+    const n = Number(typeof value === "string" && /[,\s(]/.test(value.trim()) ? plainAmountText(value) : value);
     return isFinite(n) ? n : 0;
   }
 
@@ -7914,7 +8070,7 @@ let groupActorName = '';
 
   function wpParseMoney(value) {
     if (value == null) return null;
-    const cleaned = String(value).trim().replace(/^R\s?/i, "").replace(/\s/g, "").replace(/,/g, "");
+    const cleaned = plainAmountText(value);
     if (!cleaned) return null;
     if (!/^-?\d+(\.\d{1,2})?$/.test(cleaned)) return null;
     const num = Number(cleaned);

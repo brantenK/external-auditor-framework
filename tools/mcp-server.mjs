@@ -702,6 +702,11 @@ export const MCP_TOOLS = [
         period: { type: "string" },
         currency: { type: "string" },
         mappingVersion: { type: "string" },
+        amountFormat: {
+          type: "string",
+          enum: ["auto", "decimal-point", "decimal-comma"],
+          description: "How the file writes amounts. Leave out to work it out from the file; the import is refused when it can't tell.",
+        },
         commit: { type: "boolean" },
         agentRunId: { type: "string" },
       },
@@ -744,7 +749,7 @@ export const MCP_TOOLS = [
   // ---- Planning, Risk & Recon (4) ----
   {
     name: "update_planning",
-    description: "Update engagement planning fields (engagementProfile, riskAssessment, walkthroughs, strategy, etc.) as preparer.",
+    description: "Update engagement planning fields (engagementProfile, riskAssessment, walkthroughs, strategy, etc.) as preparer. planning.accountExclusions records trial balance accounts deliberately left out of every section: [{accountCode, reason}].",
     inputSchema: {
       type: "object",
       properties: {
@@ -1424,6 +1429,7 @@ async function executeTool(paths, toolName, rawArgs = {}, hub = null) {
         period: String(args.period || ""),
         currency: String(args.currency || meta.currency || "USD"),
         mappingVersion: String(args.mappingVersion || "v1"),
+        amountFormat: String(args.amountFormat || "auto"),
         commit: Boolean(args.commit),
       };
       const res = await runEngine(paths, ["--error-format", "json", "stage-import"], { input: JSON.stringify(input) });

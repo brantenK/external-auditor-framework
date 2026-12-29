@@ -26,10 +26,36 @@ const eafWpTemplates = (function () {
       .replace(/'/g, "&#39;");
   }
 
+  // Turn an amount typed as 1,234.56, 1 234,56, 1.234,56 or (1 234.56) into plain
+  // digits with a decimal point. The same rules as engine/amounts.py: a lone 1,234
+  // means 1234, because that is how the app writes thousands. Returns "" for a blank
+  // and null for text that is not an amount.
+  function normalizeAmountText(value) {
+    let text = String(value == null ? "" : value).replace(/[$€£¥]/g, "").trim();
+    const bracketed = /^\(.*\)$/.test(text);
+    if (bracketed) text = text.slice(1, -1).trim();
+    text = text.replace(/^([+-]?)\s*R\s*(?=[\d.,+-])/i, "$1").replace(/^([+-])\s+/, "$1");
+    if (!text || text === "-" || text === "–") return "";
+    const sign = /^[+-]/.test(text) ? text[0] : "";
+    let body = sign ? text.slice(1) : text;
+    if (/^\d{1,3}(\s\d{3})+(?=$|[.,]\d*$)/.test(body)) {
+      body = body.replace(/\s/g, "").replace(",", ".");
+    } else if (/^\d{1,3}(,\d{2,3})*,\d{3}(\.\d*)?$/.test(body) && !/^0,/.test(body)) {
+      body = body.replace(/,/g, "");
+    } else if (/^\d{1,3}(\.\d{3})+,\d*$/.test(body) || /^\d{1,3}(\.\d{3}){2,}$/.test(body)) {
+      body = body.replace(/\./g, "").replace(",", ".");
+    } else if (/^\d*,\d+$/.test(body)) {
+      body = body.replace(",", ".");
+    }
+    if (!/^(\d+\.?\d*|\.\d+)$/.test(body)) return null;
+    const negative = (sign === "-") !== bracketed;
+    return (negative ? "-" : "") + body;
+  }
+
   function wpNum(value) {
     if (typeof value === "number") return isFinite(value) ? value : 0;
-    const cleaned = String(value == null ? "" : value).replace(/[$€£]/g, "").replace(/(^|\s|-|\+)R(?=\s*[\d.-])/gi, "$1").replace(/[\s,]/g, "").trim();
-    if (!cleaned || cleaned === "-" || cleaned === "–") return 0;
+    const cleaned = normalizeAmountText(value);
+    if (!cleaned) return 0;
     const n = Number(cleaned);
     return isFinite(n) ? n : 0;
   }
@@ -217,8 +243,31 @@ const eafWpTemplates = (function () {
     return false;
   }
 
+  // Amount columns a row must hold before its difference means anything.
+  function rowAmountProblem(row, columns) {
+    const missing = [];
+    for (const [label, ...keys] of columns) {
+      const raw = rowVal(row, [label, ...keys]);
+      if (!hasRawValue(raw)) missing.push(label);
+      else if (typeof raw !== "number" && normalizeAmountText(raw) === null) return `${label}: "${String(raw).trim()}" is not an amount`;
+    }
+    return missing.length ? `Enter ${missing.join(" and ")}` : "";
+  }
+
+  function rowAmountProblems(rows, columns) {
+    const anyFilled = rows.some((row) => row && Object.values(row).some(hasRawValue));
+    return rows.map((row) => (anyFilled && !(row && Object.values(row).some(hasRawValue)) ? "" : rowAmountProblem(row, columns)));
+  }
+
+  function incompleteAlerts(problems) {
+    return problems.map((problem, i) => (problem ? `Row ${i + 1}: ${problem}.` : "")).filter(Boolean);
+  }
+
   function calculateOB10(rows) {
     const list = Array.isArray(rows) ? rows : [];
+    const problems = rowAmountProblems(list, [
+      ["Final prior TB", "finalPriorTB", "finalPriorTb", "priorTB", "prior_tb", "priorClosing"], ["Opening GL", "openingGL", "openingGl", "opening_gl", "cyOpening"],
+    ]);
     let priorTbTotal = 0;
     let openingGlTotal = 0;
     let positiveDiffSum = 0;
@@ -230,8 +279,8 @@ const eafWpTemplates = (function () {
       const account = String(rowVal(row, ["Account", "account", "code"]) || "").trim();
       const description = String(rowVal(row, ["Description", "description", "name"]) || "").trim();
       const sourceRef = String(rowVal(row, ["Source ref", "sourceRef", "source_ref"]) || "").trim();
-      const finalPriorTB = round2(wpNum(rowVal(row, ["Final prior TB", "finalPriorTB", "finalPriorTb", "priorTB", "prior_tb"])));
-      const openingGL = round2(wpNum(rowVal(row, ["Opening GL", "openingGL", "openingGl", "opening_gl"])));
+      const finalPriorTB = round2(wpNum(rowVal(row, ["Final prior TB", "finalPriorTB", "finalPriorTb", "priorTB", "prior_tb", "priorClosing"])));
+      const openingGL = round2(wpNum(rowVal(row, ["Opening GL", "openingGL", "openingGl", "opening_gl", "cyOpening"])));
       const rejectedPnL = isPnLAccountRow(row);
       const diff = round2(openingGL - finalPriorTB);
       const hasDiff = Math.abs(diff) > 0.005;
@@ -259,7 +308,7 @@ const eafWpTemplates = (function () {
         hasDifference: hasDiff,
         flag: rejectedPnL
           ? "Rejected (P&L account excluded from BS tie-out)"
-          : (hasDiff ? "Variance open" : "Agreed"),
+          : (problems[idx] || (hasDiff ? "Variance open" : "Agreed")),
       };
     });
 
@@ -277,8 +326,10 @@ const eafWpTemplates = (function () {
       negativeDiffSum,
       absDiffSum,
       varianceCount,
-      passed: bsCount > 0 && varianceCount === 0 && rejectedPnLCount === 0,
+      incompleteRowCount: problems.filter(Boolean).length,
+      passed: bsCount > 0 && varianceCount === 0 && rejectedPnLCount === 0 && !problems.some(Boolean),
       alerts: [
+        ...incompleteAlerts(problems),
         ...(rejectedPnLCount > 0 ? [`${rejectedPnLCount} P&L account(s) rejected from balance sheet opening tie-out (verify closed to equity).`] : []),
         ...(varianceCount > 0 ? [`${varianceCount} balance sheet account(s) have non-zero opening variance (gross absolute difference ${curPrefix()}${wpMoney(absDiffSum)}; net ${curPrefix()}${wpMoney(netDifference)}).`] : []),
       ],
@@ -378,6 +429,7 @@ const eafWpTemplates = (function () {
 
   function calculateOB30(rows) {
     const list = Array.isArray(rows) ? rows : [];
+    const problems = rowAmountProblems(list, [["Prior retained income", "priorRetainedIncome"], ["GL opening", "glOpening"]]);
     let totalExpected = 0;
     let totalGlOpening = 0;
     let totalDifference = 0;
@@ -411,7 +463,7 @@ const eafWpTemplates = (function () {
         difference,
         hasDifference,
         autoBalanceBlocked: hasDifference,
-        flag: hasDifference ? `Difference ${curPrefix()}${wpMoney(difference)} (no auto-balancing entry)` : "Agreed",
+        flag: hasDifference ? `Difference ${curPrefix()}${wpMoney(difference)} (no auto-balancing entry)` : (problems[idx] || "Agreed"),
       };
     });
 
@@ -424,10 +476,14 @@ const eafWpTemplates = (function () {
       absDifferenceSum,
       exceptionCount,
       autoBalanceBlocked: exceptionCount > 0,
-      passed: list.length > 0 && exceptionCount === 0,
-      alerts: exceptionCount > 0
-        ? [`Retained income opening differs from expected by gross ${curPrefix()}${wpMoney(absDifferenceSum)}. Propose a manual adjustment with evidence; auto-balancing is disabled.`]
-        : [],
+      incompleteRowCount: problems.filter(Boolean).length,
+      passed: list.length > 0 && exceptionCount === 0 && !problems.some(Boolean),
+      alerts: [
+        ...incompleteAlerts(problems),
+        ...(exceptionCount > 0
+          ? [`Retained income opening differs from expected by gross ${curPrefix()}${wpMoney(absDifferenceSum)}. Propose a manual adjustment with evidence; auto-balancing is disabled.`]
+          : []),
+      ],
     };
   }
 
@@ -490,6 +546,7 @@ const eafWpTemplates = (function () {
 
   function calculateAR20(rows) {
     const list = Array.isArray(rows) ? rows : [];
+    const tbProblems = rowAmountProblems(list, [["TB balance", "tbBalance", "tb"]]);
     let openingTotal = 0;
     let debitsTotal = 0;
     let creditsTotal = 0;
@@ -557,7 +614,7 @@ const eafWpTemplates = (function () {
         missingInGL,
         hasDifference: hasDiff,
         isException,
-        flag: flags.length ? flags.join("; ") : "Matched",
+        flag: flags.length ? flags.join("; ") : (tbProblems[idx] || "Matched"),
       };
     });
 
@@ -576,19 +633,21 @@ const eafWpTemplates = (function () {
       exceptionCount,
       missingInTBCount,
       missingInGLCount,
-      passed: list.length > 0 && exceptionCount === 0,
-      alerts: exceptionCount > 0
+      incompleteRowCount: tbProblems.filter(Boolean).length,
+      passed: list.length > 0 && exceptionCount === 0 && !tbProblems.some(Boolean),
+      alerts: [...incompleteAlerts(tbProblems), ...(exceptionCount > 0
         ? [
           `${exceptionCount} TB-to-GL exception(s) (positive ${curPrefix()}${wpMoney(positiveDiffSum)}, negative ${curPrefix()}${wpMoney(negativeDiffSum)}, gross abs ${curPrefix()}${wpMoney(absDiffSum)}, net ${curPrefix()}${wpMoney(netDifference)}).`
           + (missingInTBCount ? ` ${missingInTBCount} missing in TB.` : "")
           + (missingInGLCount ? ` ${missingInGLCount} missing in GL.` : ""),
         ]
-        : [],
+        : [])],
     };
   }
 
   function calculateAR30(rows) {
     const list = Array.isArray(rows) ? rows : [];
+    const problems = rowAmountProblems(list, [["Source amount", "sourceAmount"], ["GL amount", "glAmount"]]);
     let sourceTotal = 0;
     let glTotal = 0;
     let absDiffSum = 0;
@@ -621,7 +680,7 @@ const eafWpTemplates = (function () {
         glAmount,
         difference,
         hasDifference: hasDiff,
-        flag: hasDiff ? `Unreconciled ${curPrefix()}${wpMoney(difference)}` : "Matched",
+        flag: hasDiff ? `Unreconciled ${curPrefix()}${wpMoney(difference)}` : (problems[idx] || "Matched"),
       };
     });
 
@@ -633,8 +692,9 @@ const eafWpTemplates = (function () {
       netDifference,
       absDiffSum,
       exceptionCount,
-      passed: list.length > 0 && exceptionCount === 0,
-      alerts: exceptionCount > 0 ? [`${exceptionCount} subledger-to-control variance(s) open (gross abs ${curPrefix()}${wpMoney(absDiffSum)}; no cross-control netting).`] : [],
+      incompleteRowCount: problems.filter(Boolean).length,
+      passed: list.length > 0 && exceptionCount === 0 && !problems.some(Boolean),
+      alerts: [...incompleteAlerts(problems), ...(exceptionCount > 0 ? [`${exceptionCount} subledger-to-control variance(s) open (gross abs ${curPrefix()}${wpMoney(absDiffSum)}; no cross-control netting).`] : [])],
     };
   }
 
@@ -792,7 +852,7 @@ const eafWpTemplates = (function () {
       let numericCount = 0;
       rows.forEach((r) => {
         const raw = rowVal(r, [label, slug]);
-        if (hasRawValue(raw) && !isNaN(Number(String(raw).replace(/[\s,R]/g, "")))) {
+        if (hasRawValue(raw) && normalizeAmountText(raw) !== null) {
           sum = round2(sum + wpNum(raw));
           numericCount += 1;
         }
@@ -2308,6 +2368,7 @@ const eafWpTemplates = (function () {
     bindStandardSchedule,
     evaluateTestingRows,
     computeScheduleSummary,
+    normalizeAmountText,
     renderSalesSequenceRows,
     summarizeSalesSequence,
     renderCutoffRows,

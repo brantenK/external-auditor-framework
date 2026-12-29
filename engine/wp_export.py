@@ -15,8 +15,10 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import column_index_from_string, get_column_letter
 
 try:
+    from .amounts import parse_typed_amount
     from .xlstyle import BOX, FONT_NAME, HEADER_FILL, NUM, font
 except ImportError:  # pragma: no cover - direct engine-dir import
+    from amounts import parse_typed_amount
     from xlstyle import BOX, FONT_NAME, HEADER_FILL, NUM, font
 
 
@@ -145,7 +147,7 @@ def _to_float(value: Any, default: float | None = 0.0) -> float | None:
     if isinstance(value, bool):
         return default
     try:
-        return float(value)
+        return float(parse_typed_amount(value))
     except (TypeError, ValueError):
         return default
 
@@ -560,7 +562,12 @@ def export_working_paper_xlsx(
         pct_cell.number_format = "0.0%"
         pct_cell.alignment = Alignment(horizontal="right", vertical="center")
 
-        ws.cell(r, 9, acct.get("status") or None).font = font(False, 10)
+        source_note = str(acct.get("status") or "").strip()
+        if acct.get("adjustmentRefs"):
+            carried = (f"TB {_format_money_text(acct.get('unadjusted'))}, adjusted {_format_money_text(acct.get('adjustments'))}"
+                       f" by {', '.join(map(str, acct['adjustmentRefs']))}")
+            source_note = f"{source_note}; {carried}" if source_note else carried
+        ws.cell(r, 9, source_note or None).font = font(False, 10)
         _style_box(ws, r, 1, 9, border=BOX)
         ws.row_dimensions[r].height = 19
         r += 1

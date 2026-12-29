@@ -805,6 +805,31 @@ test("MCP v1.1.1 fixes: FY2026 normalization, age-analysis subledger, propose_jo
     });
     assert.equal(schedUp.isError, false, "update_schedule failed: " + JSON.stringify(schedUp.parsed));
 
+    // Revenue is on the trial balance but in no section yet, so the file can't be ready.
+    const uncovered = await mcp.callTool("get_closeout_readiness", { engagementId: engId });
+    assert.equal(uncovered.parsed.ready, false);
+    assert.match(uncovered.parsed.coverage.join("\n"), /1 trial balance account totalling 10,000\.00 in no section: 4000 Revenue/);
+
+    const revFile = path.join(tmp, "revenue-invoices.txt");
+    fs.writeFileSync(revFile, "Invoice evidence for Seal Ready Corp FY2026");
+    const revUp = await mcp.callTool("upload_and_index_evidence", {
+      engagementId: engId, ref: "revenue-invoices.txt", sourcePath: revFile, section: "700", type: "Invoice", description: "Revenue invoices", expectedRev: await currentRev(engId),
+    });
+    assert.equal(revUp.isError, false, "revenue evidence failed: " + JSON.stringify(revUp.parsed));
+    const revenueUp = await mcp.callTool("update_schedule", {
+      engagementId: engId,
+      areaId: "700",
+      code: "700",
+      name: "Revenue",
+      mode: "lead",
+      assertions: ["Occurrence"],
+      procedures: [{ id: "PROC-700-1", ref: "PROC-700-1", assertionId: "Occurrence", active: true, status: "Tested", evidenceRef: "revenue-invoices" }],
+      accounts: [{ code: "4000", name: "Revenue", cy: -10000 }],
+      leadSheetConclusion: "Revenue is fairly stated.",
+      expectedRev: await currentRev(engId),
+    });
+    assert.equal(revenueUp.isError, false, "revenue section failed: " + JSON.stringify(revenueUp.parsed));
+
     // Fix 1: propose_journal succeeds both with explicit assertion/owner/basis and with defaults
     const jnlExplicit = await mcp.callTool("propose_journal", {
       engagementId: engId,
@@ -877,6 +902,21 @@ test("MCP v1.1.1 fixes: FY2026 normalization, age-analysis subledger, propose_jo
       },
     });
     assert.equal(compUp.isError, false, "update_completion failed: " + JSON.stringify(compUp.parsed));
+
+    // Matching totals that aren't the trial balance's are refused.
+    const typed = await mcp.callTool("get_engagement", { engagementId: engId });
+    const wrongTie = await mcp.callTool("update_completion", {
+      engagementId: engId, expectedRev: typed.parsed.revision,
+      completion: { afsTieOut: { ...typed.parsed.completion.afsTieOut, adjustedTbTotal: 100, statementTotal: 100 } },
+    });
+    assert.equal(wrongTie.isError, false, "wrong tie-out failed: " + JSON.stringify(wrongTie.parsed));
+    const untied = await mcp.callTool("get_closeout_readiness", { engagementId: engId });
+    assert.match(untied.parsed.completion.join("\n"), /total entered \(100\.00\) is not the trial balance total after posted journals \(10,000\.00/);
+    const rightTie = await mcp.callTool("update_completion", {
+      engagementId: engId, expectedRev: await currentRev(engId),
+      completion: { afsTieOut: typed.parsed.completion.afsTieOut },
+    });
+    assert.equal(rightTie.isError, false, "tie-out restore failed: " + JSON.stringify(rightTie.parsed));
 
     // Verify closeout readiness has ZERO blockers
     const readiness = await mcp.callTool("get_closeout_readiness", { engagementId: engId });
