@@ -3988,10 +3988,10 @@ let groupActorName = '';
     body.innerHTML = `
       <div class="toolbar" style="margin-top:0">
         <div>
-          <strong>Which section are you auditing?</strong>
-          <div class="field-hint">Select a standard Standard ISA / CaseWare section or add a custom section.</div>
+          <strong>Which section is this paper for?</strong>
+          <div class="field-hint">Choose one, or add your own at the end.</div>
         </div>
-        <input type="text" id="secFilter" class="input search-input" placeholder="Filter sections (e.g. Cash, 66, PPE)..." value="${esc(filters.sectionSearch)}" />
+        <input type="text" id="secFilter" class="input search-input" placeholder="Search, e.g. cash" value="${esc(filters.sectionSearch)}" />
       </div>
 
       ${groups
@@ -5971,7 +5971,7 @@ let groupActorName = '';
       };
     };
     const comparisons = { ct: compare(ct), pm: compare(pm), om: compare(om) };
-    let conclusion = "Confirm materiality (CT / PM / OM) to evaluate misstatements";
+    let conclusion = "Confirm materiality to see how much the misstatements matter.";
     if (comparisons.om.exceeded) {
       conclusion = "Exceeds Overall Materiality (OM) — adjustment or modified opinion evaluation required";
     } else if (comparisons.pm.exceeded) {
