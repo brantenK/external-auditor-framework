@@ -20,31 +20,27 @@
 
 ## Preview
 
-All screenshots below show a synthetic IFRS for SMEs engagement, **Karoo Industrial Supplies (Pty) Ltd**. No real client data is shown.
+The pictures show two fictional clients, Apex Widgets Ltd and Protea Advisory Ltd. They come from the tests that run an audit through the screens, so they show the app as it is.
 
-![Engagement Home showing materiality, ISA workflow progress, and the completed agent timeline](docs/screenshots/home-overview.png)
+![Home, with the next step, the five stages of the audit and materiality](docs/screenshots/home-overview.png)
 
-*Engagement Home — materiality, ISA workflow progress, and completed agent timeline.*
+*Home says what to do next and how far each part of the audit is.*
 
-**Lead sheets with live Unadjusted → Adjustments → Final balances**
+![Client records, with the trial balance, ledger, prior year and ageing brought in and agreed](docs/screenshots/client-records.png)
 
-![Cash and cash equivalents lead sheet (420) with Unadjusted, Adjustments, and Final balances](docs/screenshots/workpaper-cash-420.png)
+*Client records: choose the client's files, and the trial balance is compared to the ledger account by account.*
 
-*420 · Cash and cash equivalents — Unadjusted → Adjustments → Final, tied to the trial balance.*
+![A working paper with its procedures, what was found and the evidence](docs/screenshots/working-paper.png)
 
-![Trade and other payables lead sheet (630) with Unadjusted, Adjustments, and Final balances](docs/screenshots/workpaper-payables-630.png)
+*Working paper: the work to do, what was found and the evidence, in one place.*
 
-*630 · Trade and other payables — Unadjusted → Adjustments → Final, including the posted audit adjustment.*
+![Revenue, cost of sales, margin and costs for each month](docs/screenshots/month-by-month.png)
 
-![Other expenses lead sheet (750) with Unadjusted, Adjustments, and Final balances](docs/screenshots/workpaper-expenses-750.png)
+*Month by month: straight from the ledger.*
 
-*750 · Other expenses — Unadjusted → Adjustments → Final, including the posted audit adjustment.*
+![Sign-off, with the preparer, senior reviewer and partner, and the review checks](docs/screenshots/review-gates.png)
 
-**Senior review checklist (`SR-01`–`SR-14`) and misstatement summary**
-
-![Review screen showing the senior review checklist SR-01 to SR-14 and the misstatement summary](docs/screenshots/review-gates.png)
-
-*Review — senior review checklist (`SR-01`–`SR-14`, 14/14 passed) and the corrected / uncorrected / projected misstatement summary.*
+*Sign-off: what is still open, the review checks, and one approval after the other.*
 
 ---
 
@@ -164,15 +160,15 @@ If the earlier copy is version 1.2.0 or older, or kept its files in a folder you
 
 ## Screenshots
 
-Both screenshots show the fictional **Apex Widgets Ltd — FY2026** synthetic demo.
+Both show the fictional **Apex Widgets Ltd, FY2026**.
 
-![External Auditor Framework Home screen showing an AI agent run timeline, the 10-phase ISA workflow stepper, next action guidance, and materiality summary](docs/assets/home.png)
+![Home of a file in progress, with the next step and what is left in planning](docs/assets/home.png)
 
-*Home: live agent run timeline, 10-phase ISA workflow stepper, next action guidance, and OM / PM / CT materiality.*
+*Home of a file in progress: the next step, and what is left in this part.*
 
-![External Auditor Framework Workpapers screen showing the Property, plant and equipment lead sheet with current-year and prior-year balances, TB tick marks, and CaseWare / International reference switching](docs/assets/workpapers.png)
+![The lead sheet of other expenses, agreed to the trial balance](docs/assets/workpapers.png)
 
-*Workpapers: Property, plant and equipment lead sheet with trial-balance tie-out, tick marks, and CaseWare ↔ International reference switching.*
+*A lead sheet, filled from the trial balance and agreed to it.*
 
 ---
 
@@ -196,7 +192,7 @@ Both screenshots show the fictional **Apex Widgets Ltd — FY2026** synthetic de
 ┌──────────────────────────────────────────────────────────────────────┐
 │  Browser UI (index.html, app.js, styles.css)                         │
 │  · Dual CaseWare / International toggle   · Live Agent telemetry bar │
-│  · 10-phase ISA stepper & HITL inbox      · Non-clobbering SSE sync  │
+│  · Next step, five stages and sign-off    · Work saves itself        │
 └──────────────────────────┬───────────────────────────────────────────┘
                            │ HTTP + SSE (127.0.0.1:4175)
 ┌──────────────────────────▼───────────────────────────────────────────┐

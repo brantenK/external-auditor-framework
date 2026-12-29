@@ -200,6 +200,8 @@ export default async function signoff() {
     await step("read the sealed papers", async () => {
       await nav("workpapers");
       await page.waitForSelector(".reading-note");
+      const room = await page.$eval("#mainContent", (el) => [el.scrollWidth - el.clientWidth, el.querySelector(".reading-note").offsetHeight, el.querySelector(".workpapers-layout").lastElementChild.offsetWidth]);
+      if (room[0] > 1 || room[1] > 80 || room[2] < 600) throw new Error(`The sealed paper is squeezed: ${room.join(", ")}.`);
       await page.click(`[data-wp-select="${papers[0]}"]`);
       await page.click('[data-wp-sheet="procedures"]');
       const editable = await page.$$eval("#mainContent input:not(#wpIndexSearch), #mainContent select, #mainContent textarea",

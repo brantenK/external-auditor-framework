@@ -603,8 +603,7 @@ async function route(req, res) {
         error: {
           code: "ENOTFOUND",
           message:
-            "No local IFRS for SMEs PDF was found. Place your own licensed copy at " +
-            `${file} to view it inside External Auditor Framework.`,
+            `Save your own copy of the IFRS for SMEs standard as ${file}, then press Look again to read it here.`,
           byoPath: file,
           officialLinks: {
             ifrsFoundation: "https://www.ifrs.org/issued-standards/ifrs-for-smes/",
