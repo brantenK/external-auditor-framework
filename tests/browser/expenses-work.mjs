@@ -48,7 +48,7 @@ export const DOCUMENTS = [
 const vat = (amount) => Math.round(amount * 15) / 100;
 const paid = (date, invoiceNumber, supplier, description, excl, evidenceRef, work) => ({
   doc: { date, invoiceNumber, supplier, description, excl, vat: vat(excl), evidenceRef },
-  work: { companyName: "Yes", vatCorrect: "Tax shown", casts: "Totals agree", capital: "No", classification: "Yes", ...work },
+  work: { period: "This year", companyName: "Yes", vatCorrect: "Tax shown", casts: "Totals agree", capital: "No", classification: "Yes", ...work },
 });
 
 /** What the auditor saw for one ledger entry, found by its reference. */
@@ -58,7 +58,7 @@ export function invoiceFor(reference) {
   if (reference.startsWith("ACC-YE")) return paid("2025-12-30", "NGA-0912", "Northgate Auditors Inc.", "Interim visit for the 2025 audit", 29500, "Audit and legal invoices 2025",
     { received: "Timesheets for the interim visit, 6 October to 12 December", approvedBy: "L. Pillay, finance director" });
   if (reference === "PRO-2025-01-01") return paid("2025-03-20", "NGA-0688", "Northgate Auditors Inc.", "Final account for the 2024 audit", 28000, "Audit and legal invoices 2025",
-    { received: "Timesheets, all dated November and December 2024", approvedBy: "L. Pillay, finance director", classification: "Belongs to last year", exception: "28000",
+    { received: "Timesheets, all dated November and December 2024", approvedBy: "L. Pillay, finance director", period: "Last year", exception: "28000",
       answer: "The work was done before the end of 2024 and was not accrued then. The client agrees and chose not to correct it, because it is below materiality." });
   if (kind === "PRO") return paid("2025-10-27", "MSA-1174", "Mabena Steyn Attorneys", "Review of the distributor contracts", 18500, "Audit and legal invoices 2025",
     { received: "Signed advice and the four reviewed contracts", approvedBy: "L. Pillay, finance director" });
@@ -85,13 +85,13 @@ export function invoiceFor(reference) {
 }
 
 export const EXCEPTIONS = {
-  28000: { source: "PRO-2025-01-01, invoice NGA-0688", expected: "Expensed in 2024, when the work was done", actual: "28,000.00 expensed in March 2025", assertion: "Cut-off", next: "AUD",
-    evidence: "Meeting with the finance manager 12 February 2026", note: "Timesheets confirm the work was done in 2024. The client agrees with the error and did not correct it. It is carried as journal AUD01 on the list of uncorrected misstatements." },
-  300: { source: "MKT-2025-04-02, invoice VPS-0425", expected: "3,450.00 as on the invoice", actual: "3,750.00 posted from the quote", assertion: "Accuracy", next: "OVR",
+  28000: { source: "PRO-2025-01-01, invoice NGA-0688", expected: "Expensed in 2024, when the work was done", actual: "28,000.00 expensed in March 2025", assertion: "Cut-off", outcome: "Not corrected",
+    evidence: "Meeting with the finance manager 12 February 2026", note: "Timesheets confirm the work was done in 2024. The client agrees that it is an error." },
+  300: { source: "MKT-2025-04-02, invoice VPS-0425", expected: "3,450.00 as on the invoice", actual: "3,750.00 posted from the quote", assertion: "Accuracy", outcome: "Clearly trivial",
     evidence: "Repair invoices and job cards 2025", note: "All twelve repair invoices for the year checked. This is the only difference, and it is below clearly trivial." },
 };
 
-export const OCCURRENCE = "The expenses tested happened and belong to the client. Thirteen of the fourteen entries were agreed to an invoice in the client's name and to something that shows the goods or services arrived. The fourteenth is a provision, supported by the attorney's letter. "
+export const OCCURRENCE = "The expenses tested happened and belong to the client, and all but one belong to this year. Thirteen of the fourteen entries were agreed to an invoice in the client's name and to something that shows the goods or services arrived. The fourteenth is a provision, supported by the attorney's letter. "
   + "Two errors were found. Last year's audit fee of 28,000.00 was expensed this year. The client did not correct it, so it is on the list of uncorrected misstatements. One repair was posted 300.00 too high; all twelve repair invoices were checked and it is the only one. "
   + "Payroll, depreciation, amortisation, bank charges and finance costs were not sampled here. The table above says what covers each of them.";
 
@@ -102,7 +102,7 @@ export const COVER = {
   6020: "Payroll tax recalculated for the year. The bonus of 25,000.00 agreed to the board minute, and leave pay of 6,400.00 to days owed times daily pay.",
   6150: "Recalculated on the asset register, asset by asset: 97,200.00.",
   6160: "Recalculated on the asset register: licences of 117,000.00 over five years is 23,400.00.",
-  6170: "Bank charges agreed to twelve bank statements. The loss allowance of 15,000.00 is tested on the trade receivables paper.",
+  6170: "Bank charges agreed to twelve bank statements. The loss allowance of 15,000.00 was recalculated from the customer ageing.",
   6500: "Interest recalculated on the loan and lease schedules: four payments of 10,200.00 and twelve of 850.00.",
   6510: "Both revaluations recalculated at the central bank's closing rates for 30 June and 31 December.",
 };
@@ -118,7 +118,7 @@ export const COMMENTARY = {
   6140: "12 months at 3,750. The service contract went up in January, agreed to the new rate card.",
   6150: "8,100 a month. The press bought in October 2024 has its first full year. Recalculated on the asset register.",
   6160: "1,950 a month. The design licences bought in 2024 have their first full year. Recalculated on the asset register.",
-  6170: "Bank charges of 8,160 and a loss allowance of 15,000, against 11,000 last year. The allowance is tested on trade receivables.",
+  6170: "Bank charges of 8,160 and a loss allowance of 15,000, against 11,000 last year. The allowance was recalculated from the customer ageing.",
   6180: "Hosting 49,800 and petty cash 5,040. Four more users from January, agreed to the user list.",
   6500: "Interest falls as the loan is paid off. Recalculated on the loan and lease schedules.",
   6510: "4,600 at 30 June and 5,100 at 31 December. Recalculated at the closing rates.",
@@ -139,12 +139,12 @@ export const PROCEDURES = {
   O1: ["The sample was chosen from the six accounts made up of supplier invoices: 77 entries worth 414,440.00. No entry is above performance materiality. 14 were chosen by value, worth 154,700.00 or 37.3%.", "Client documents"],
   O2: ["Agreed 13 entries to the supplier's invoice, the approval and proof of receipt. Two errors: last year's audit fee of 28,000.00 (EXC-0001), and a repair posted 300.00 too high (EXC-0002).", "Audit and legal invoices 2025"],
   O3: ["One entry has no invoice: the legal provision of 10,000.00. Its invoice columns are left blank and it is not counted as agreed to an invoice. The attorney's letter supports it: a payout of 8,000 to 12,000 is probable.", "Attorney letter 14 January 2026"],
-  C4: ["Counted the monthly charges. Rent, insurance, marketing, repairs, hosting, bank charges, payroll and depreciation each have twelve. None is missing or doubled.", "Rent and utility invoices 2025"],
+  C4: ["Read the ledger month by month on the Completeness sheet. Rent, insurance, marketing, repairs, hosting, bank charges, payroll, depreciation and lease interest each have twelve charges. None is missing or doubled.", "Rent and utility invoices 2025"],
   C5: ["Read the eleven invoices received and the payments made in January 2026. One belongs to 2025, December electricity of 4,200.00, and it is accrued. Read the asset additions for repairs treated as assets: none.", "Invoices received January 2026"],
   A6: ["Added the ledger amounts and the invoice amounts separately: 154,700.00 and 144,400.00. The difference is the 10,000.00 provision, which has no invoice, and the 300.00 in EXC-0002.", "Repair invoices and job cards 2025"],
   A7: ["Recalculated VAT at 15% on the 12 invoices that show it: all agree. One supplier is not registered and charged none. All 13 invoices add up.", "Repair invoices and job cards 2025"],
   CO8: ["Read the last entry of the year on every account and the January 2026 invoices. Electricity and the interim audit fee are in the right year. Last year's audit fee is not, and is recorded as EXC-0001.", "Invoices received January 2026"],
-  CL9: ["Read what each of the 14 items was for. The press guard was repaired and not improved, so it is an expense. No item is payroll, an asset or another company's cost. The 28,000.00 audit fee is the right account in the wrong year.", "Repair invoices and job cards 2025"],
+  CL9: ["Read what each of the 14 items was for. The press guard was repaired and not improved, so it is an expense. No item is payroll, an asset or another company's cost.", "Repair invoices and job cards 2025"],
   "P&D10": ["Agreed depreciation, amortisation, audit fees, lease interest and employee costs in notes 4, 9 and 14 to this lead sheet. The audit fee note shows 57,500.00 and says that 28,000.00 is for 2024.", "Draft financial statements 2025"],
   "P&D11": ["Read the VAT number and the words 'Tax invoice' on the 12 invoices with VAT. All are valid. No VAT was claimed on the welder's invoice or on the provision.", "Repair invoices and job cards 2025"],
 };
@@ -183,3 +183,9 @@ export function december(code) {
   const dates = GL.trim().split("\n").slice(1).map(cells).filter((row) => row[2] === String(code) && row[0] >= "2025-12-01").map((row) => row[0]).sort();
   return { linesTested: String(dates.length), earliestDate: dates[0], latestDate: dates[dates.length - 1], afterYeCount: "0" };
 }
+
+export const MONTHS = "Payroll, rent, insurance, marketing, repairs, depreciation, amortisation, bank charges, hosting and lease interest have a charge in all twelve months, at the same amount. "
+  + "December is higher on five accounts because of the six year-end journals. Audit and legal fees are billed three times a year, and exchange differences are worked out in June and December.";
+
+export const RISK = { section: "750", description: "Expenses are posted without an invoice, in the wrong year or at the wrong amount, because one clerk captures and pays suppliers",
+  response: "Agree a sample chosen by value to invoices, approval and proof of receipt. Read the January 2026 invoices for costs of 2025" };

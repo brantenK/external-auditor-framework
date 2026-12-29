@@ -60,7 +60,7 @@ const RELEASE_DIR = path.resolve(HERE, "..");
 // captured document fields and work-done checks are preserved.
 
 const MCP_DOC_FIELDS = ["date", "invoiceNumber", "supplier", "description", "excl", "vat", "incl", "evidenceRef"];
-const MCP_WORK_FIELDS = ["vatCorrect", "casts", "capital", "companyName", "classification", "received", "approvedBy", "answer"];
+const MCP_WORK_FIELDS = ["vatCorrect", "casts", "capital", "companyName", "classification", "received", "approvedBy", "period", "answer"];
 
 function mcpNum(value) {
   const n = Number(value);

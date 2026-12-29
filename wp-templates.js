@@ -1366,11 +1366,21 @@ const eafWpTemplates = (function () {
   const OCCURRENCE_MARKS = [
     ["a", "Invoice seen, with its number and supplier"],
     ["b", "Amount agrees to the ledger"],
-    ["c", "Dated in the financial year"],
+    ["c", "Belongs to this financial year"],
     ["d", "Made out to the client"],
     ["e", "Goods or services received"],
     ["f", "Approved by the client"],
     ["g", "VAT treated correctly"],
+  ];
+  // Where every item ends up, so that the parts add up to the sample.
+  const OCCURRENCE_RESULTS = [
+    ["ok", "Agreed without exception"],
+    ["period", "Belongs to another year"],
+    ["amount", "Invoice shows another amount"],
+    ["none", "No invoice, supported another way"],
+    ["other", "Another error"],
+    ["query", "Queries without an answer"],
+    ["todo", "Not tested yet"],
   ];
   const EXEMPT_VAT = /exempt|zero|n\/a|not registered/i;
 
@@ -1397,7 +1407,7 @@ const eafWpTemplates = (function () {
       if (row.origin !== "sample" && !has(row.doc) && !has(row.work)) return;
       const doc = { ...(row.doc || {}) };
       if ((doc.excl === "" || doc.excl == null) && hasRawValue(other.doc?.amount)) doc.excl = wpNum(other.doc.amount);
-      if (!doc.evidenceRef) doc.evidenceRef = other.evidenceRef || "";
+      if (!doc.evidenceRef) doc.evidenceRef = other.evidenceRef || other.alternativeSupport || "";
       items.push({ cls, row, doc, work: row.work || {}, exceptionRef: other.exceptionRef || "" });
     }));
     const key = (text) => String(text || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -1411,12 +1421,13 @@ const eafWpTemplates = (function () {
       const date = /^\d{4}-\d{2}-\d{2}$/.test(said(doc.date)) ? said(doc.date) : "";
       const answer = (value) => (!said(value) ? null : !/^no\b/i.test(said(value)));
       const vat = said(work.vatCorrect).toLowerCase();
+      const period = said(work.period);
       const vatDue = round2(wpNum(doc.excl) * rate);
       item.gap = gap;
       item.marks = {
         a: seen ? true : null,
         b: gap === null ? null : Math.abs(gap) <= 0.005,
-        c: date && year ? date >= year[0] && date <= year[1] : null,
+        c: period ? /^this/i.test(period) : date && year ? date >= year[0] && date <= year[1] : null,
         d: answer(work.companyName),
         e: answer(work.received),
         f: answer(work.approvedBy),
@@ -1425,7 +1436,8 @@ const eafWpTemplates = (function () {
       const queries = [];
       if (!seen && (said(work.received) || said(work.approvedBy) || said(work.answer))) queries.push("There is no invoice, so something else has to support the entry.");
       if (gap !== null && Math.abs(gap) > 0.005) queries.push(`The invoice is ${wpMoney(Math.abs(gap))} ${gap < 0 ? "less" : "more"} than the ledger.`);
-      if (item.marks.c === false) queries.push(`The invoice is dated ${date}, outside the financial year.`);
+      if (period && !/^this/i.test(period)) queries.push(`The expense belongs to ${period.toLowerCase()}.`);
+      if (date && year && (date < year[0] || date > year[1])) queries.push(`The invoice is dated ${date}, outside the financial year.`);
       else if (date && /^\d{4}-\d{2}-\d{2}$/.test(said(row.date)) && Math.abs(days(date, said(row.date))) > 31) queries.push(`The invoice is dated ${Math.abs(days(date, said(row.date)))} days from the ledger entry.`);
       if (rate && priced && hasRawValue(doc.vat)) {
         if (!wpNum(doc.vat) && wpNum(doc.excl) && !EXEMPT_VAT.test(vat)) queries.push("The invoice shows no VAT. Find out why.");
@@ -1443,7 +1455,10 @@ const eafWpTemplates = (function () {
       item.answer = said(work.answer);
       item.exception = said(item.exceptionRef);
       item.open = queries.length > 0 && !item.answer && !item.exception;
-      item.proven = ["a", "b", "c", "d", "e"].every((mark) => item.marks[mark] === true) && !item.open;
+      item.proven = ["a", "b", "c", "d", "e"].every((mark) => item.marks[mark] === true) && !item.open && !item.exception;
+      const noInvoice = !seen && queries.length > 0;
+      item.difference = gap === null && noInvoice ? -wpNum(row.excl) : gap;
+      item.result = item.open ? "query" : noInvoice ? "none" : item.marks.c === false ? "period" : gap ? "amount" : item.proven ? "ok" : item.exception ? "other" : "todo";
     });
     return items;
   }
@@ -2463,7 +2478,7 @@ const eafWpTemplates = (function () {
     summarizeCutoffRows,
     renderTurnoverReconItems,
     summarizeTurnoverRecon,
-    OCCURRENCE_MARKS,
+    OCCURRENCE_MARKS, OCCURRENCE_RESULTS, occurrenceYear,
     occurrenceItems,
     bindSequenceRows,
     bindCutoffRows,

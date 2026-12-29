@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { openBrowser, startApp } from "../harness.mjs";
-import { CLASSES, COMMENTARY, CONCLUSION, COVER, CUTOFF, DISCLOSURE, DOCUMENTS, EXCEPTIONS, GL, JOURNALS, MATTERS, OCCURRENCE, PRIOR_TB, PROCEDURES, TB, debits, december, invoiceFor } from "../expenses-work.mjs";
+import { CLASSES, COMMENTARY, CONCLUSION, COVER, CUTOFF, DISCLOSURE, DOCUMENTS, EXCEPTIONS, GL, JOURNALS, MATTERS, MONTHS, OCCURRENCE, PRIOR_TB, PROCEDURES, RISK, TB, debits, december, invoiceFor } from "../expenses-work.mjs";
 import { file, screens } from "../small-client.mjs";
 import { wholeFile } from "../whole-file.mjs";
 
@@ -40,7 +40,7 @@ export default async function expenses() {
       await page.waitForFunction(() => !document.getElementById("impSubmit").disabled);
       await quiet(); await page.click("#impSubmit"); await toast(/brought in/);
     });
-    await step("fill the lead sheets", async () => { await page.click("#tbFillLeadSheets"); await saved(); });
+    await step("fill the lead sheets", async () => { await page.click("#tbFillLeadSheets"); await saved(); await page.click("#tbPlacementsChecked"); await saved(); });
     await step("add the client's documents", async () => {
       await page.setInputFiles("#evidenceFileInput", DOCUMENTS.map((name) => ({ name: `${name}.pdf`, mimeType: "application/pdf",
         buffer: Buffer.from(`%PDF-1.4\n% ${name}, made up for this test\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n`) })));
@@ -52,6 +52,15 @@ export default async function expenses() {
       await page.fill("#matOm", "45000"); await page.fill("#matPm", "33750"); await page.fill("#matCt", "2250");
       await page.click("#btnSaveEngagement"); await saved();
       await role("preparer", "Sipho Preparer");
+    });
+    await step("plan the audit", async () => {
+      await plan("Client documents", 2025);
+      await page.click("#btnAddRisk");
+      const risk = (field) => page.locator(`[data-risk="1"][data-risk-field="${field}"]`);
+      await risk("section").selectOption(RISK.section);
+      await risk("description").fill(RISK.description);
+      await risk("response").fill(RISK.response);
+      await saved();
     });
     await step("occurrence sheet before a sample", async () => { await sheet("occurrence"); await shot("occurrence sheet before a sample"); });
     await step("choose the sample", async () => {
@@ -120,7 +129,7 @@ export default async function expenses() {
       await shot("occurrence sheet");
       const wide = await page.evaluate(() => { const box = document.querySelector(".occ-table").parentElement; return box.scrollWidth - box.clientWidth; });
       if (wide > 1) throw new Error(`The occurrence table is ${wide} pixels wider than the page on a laptop.`);
-      await quiet(); await tall("occurrence sheet whole", 2900);
+      await quiet(); await tall("occurrence sheet whole", 3150);
     });
     await step("results reach the list of samples", async () => {
       await sheet("procedures");
@@ -161,6 +170,11 @@ export default async function expenses() {
       }
       await saved();
     });
+    await step("completeness", async () => {
+      await sheet("completeness");
+      await page.fill('[data-wp-field="cmp.months"]', MONTHS);
+      await saved();
+    });
     await step("journals, related parties and matters", async () => {
       await sheet("journals");
       for (const [key, value] of Object.entries(JOURNALS)) await page.fill(`[data-wp-field="${key}"]`, value);
@@ -172,7 +186,6 @@ export default async function expenses() {
       }
       await sheet("presentation");
       for (const [at, matter] of MATTERS.entries()) await page.fill(`[data-wp-matter-field="to"][data-wp-matter-idx="${at}"]`, matter.to);
-      await page.fill('[data-wp-field^="pres.cleared."]', "Carried to uncorrected misstatements");
       await saved();
     });
     await step("where each class is disclosed", async () => {
@@ -207,13 +220,14 @@ export default async function expenses() {
         const words = await button.evaluate((el) => el.closest("tr").textContent);
         const found = Object.values(EXCEPTIONS).find((one) => words.includes(one.actual));
         await button.click();
-        await page.fill("#exEvidence", found.evidence); await page.fill("#exNote", found.note);
+        await page.fill("#exEvidence", found.evidence); await page.fill("#exNote", found.note); await page.selectOption("#exOutcome", found.outcome);
         await page.click("#mClearEx");
         await page.waitForFunction(() => document.getElementById("modalBackdrop").classList.contains("hidden"));
       }
       await saved();
       await shot("both errors settled");
-      if (!/28,000/.test(await text("#mainContent .card"))) throw new Error("The error that was not corrected is missing from the misstatements.");
+      const found = await text("#mainContent");
+      if (!/Not corrected\. Corrected, profit would be 28,000\.00 higher/.test(found)) throw new Error("The effect of the error that was not corrected is missing.");
     });
     await step("finish the other papers", async () => {
       await nav("workpapers");
@@ -233,15 +247,21 @@ export default async function expenses() {
         await saved();
       }
     });
-    await step("plan the audit", () => plan("Client documents", 2025));
     await step("complete the audit", () => complete(debits(TB), "Client documents", 2025));
+    await step("reportable irregularities", async () => {
+      const at = "#rec-reportableIrregularities-";
+      await page.selectOption(`${at}conclusion`, { index: 1 });
+      await page.fill(`${at}by`, "Thandi Partner"); await page.fill(`${at}date`, "2026-02-27");
+      await page.fill(`${at}basis`, "Read the minutes, the legal letter and all six year-end journals. Nothing unlawful by management came up.");
+      await saved();
+    });
     await step("check totals and names", checks);
     await step("submit for review", () => sign("prepared"));
     await step("record every review check", recordChecks);
     await step("nothing is left to finish", async () => { const gaps = await left(); if (gaps.length) throw new Error(`Still left: ${gaps.join(" | ")}`); });
     await step("senior review and partner sign-off", async () => { await sign("reviewed"); await role("partner", "Thandi Partner"); await sign("final"); });
     await step("every sheet of the signed paper", async () => {
-      for (const [name, height] of [["lead", 1000], ["procedures", 4200], ["disclosure", 1000], ["analytical", 1200], ["occurrence", 2900], ["schedules", 2200], ["completeness", 1100], ["cutoff", 1100], ["journals", 1100], ["presentation", 900], ["conclusion", 900]]) {
+      for (const [name, height] of [["lead", 1000], ["procedures", 4200], ["disclosure", 1000], ["analytical", 1200], ["occurrence", 3150], ["schedules", 2200], ["completeness", 1750], ["cutoff", 1100], ["journals", 1100], ["presentation", 900], ["conclusion", 900]]) {
         await sheet(name);
         await tall(`signed ${name}`, height);
       }

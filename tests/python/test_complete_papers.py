@@ -125,7 +125,7 @@ class CompletePaperTests(unittest.TestCase):
     def test_the_occurrence_items_say_what_the_screen_says(self) -> None:
         cases = json.loads((REPO_ROOT / "tests" / "fixtures" / "occurrence-cases.json").read_text(encoding="utf-8"))
         found = [{"id": item["row"]["id"], "marks": "".join({True: "y", False: "n", None: "-"}[item["marks"][mark]] for mark, _ in wps.OCCURRENCE_MARKS),
-                  "gap": item["gap"], "open": item["open"], "proven": item["proven"], "queries": item["queries"]}
+                  "gap": item["gap"], "open": item["open"], "proven": item["proven"], "queries": item["queries"], "difference": item["difference"], "result": item["result"]}
                  for item in wps.occurrence_items(cases["lead"], cases["yearEnd"], cases["taxRate"])]
         self.assertEqual(found, cases["expected"])
 
@@ -142,6 +142,22 @@ class CompletePaperTests(unittest.TestCase):
         for words in ("Kopanong Park", "KIP-3", "The invoice is 300.00 less than the ledger.", "EXC-0001", "Bank charges", "A provision, supported by the attorney's letter.",
                       "The expenses tested happened and belong to the client."):
             self.assertIn(words, said)
+
+    def test_what_became_of_an_error_is_said_with_its_effect_on_profit(self) -> None:
+        cases = json.loads((REPO_ROOT / "tests" / "fixtures" / "exception-outcomes.json").read_text(encoding="utf-8"))
+        eng = {key: cases[key] for key in ("journals", "exceptions", "materiality")}
+        self.assertEqual([wpe.exception_outcome(eng, row) for row in eng["exceptions"]], cases["outcomes"])
+        self.assertEqual(ae.misstatement_summary(eng)["totalUncorrected"], cases["uncorrected"])
+
+    def test_the_completeness_paper_shows_each_month(self) -> None:
+        eng = engagement()
+        eng["glLines"] = [{"accountCode": "7700", "date": f"2026-{month:02d}-15", "debit": 1000.0, "credit": 0} for month in range(1, 12)]
+        eng["sections"][0]["leadSheet"]["fields"] = {"cmp.months": "December's repair is missing and was asked about."}
+        papers = {"workingPapers": [{"ref": "750.50", "key": "completeness", "name": "Completeness"}, {"ref": "750.60", "key": "cutoff"}]}
+        ws = self.export(eng, context=papers)["750.50"]
+        repairs = next(row for row in self.rows(ws) if row[0] == "7700" and row.count(1000) == 11)
+        self.assertIn(11, repairs)
+        self.assertIn("December's repair is missing and was asked about.", self.text(ws))
 
     # --- schedules ---
 
@@ -258,8 +274,8 @@ class CompletePaperTests(unittest.TestCase):
         main = self.export(eng).worksheets[0]
         linked, unlinked = self.row(main, "S1"), self.row(main, "S2")
         self.assertIn("Risk: Creditors are left out", linked[1])
-        self.assertEqual((linked[6], unlinked[6]), ("750.AGE", "750.60"))
-        cells = {cell.value: cell.hyperlink for row in main.iter_rows() for cell in row if cell.column == 7}
+        self.assertEqual((linked[4], unlinked[4]), ("750.AGE", "750.60"))
+        cells = {cell.value: cell.hyperlink for row in main.iter_rows() for cell in row if cell.column == 5}
         self.assertEqual(cells["750.AGE"].location, "'750.AGE'!A1")
         self.assertIsNone(cells["750.60"])
 

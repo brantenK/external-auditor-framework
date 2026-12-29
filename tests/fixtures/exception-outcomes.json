@@ -1,0 +1,87 @@
+{
+ "materiality": {
+  "om": 45000,
+  "pm": 33750,
+  "ct": 2250
+ },
+ "journals": [
+  {
+   "id": "AUD01",
+   "type": "AUD",
+   "status": "Waived",
+   "amount": "28000",
+   "basis": "Factual",
+   "description": "Last year's audit fee, EXC-0001",
+   "drAccount": "3100 Retained Earnings",
+   "drStmt": "BS",
+   "crAccount": "6120 Audit fees",
+   "crStmt": "PL"
+  },
+  {
+   "id": "AUD02",
+   "type": "AUD",
+   "status": "Posted",
+   "amount": "5000",
+   "basis": "Factual",
+   "description": "EXC-0003 accrual",
+   "drAccount": "6100 Rent",
+   "drStmt": "PL",
+   "crAccount": "2300 Accruals",
+   "crStmt": "BS",
+   "postingEvidenceRef": "EV"
+  }
+ ],
+ "exceptions": [
+  {
+   "id": "EXC-0001",
+   "section": "750 - Other Expenses",
+   "variance": "28000",
+   "status": "Closed",
+   "disposition": "Unadjusted",
+   "outcome": "Not corrected",
+   "clearedEvidence": "EV"
+  },
+  {
+   "id": "EXC-0002",
+   "section": "750 - Other Expenses",
+   "variance": "300",
+   "status": "Closed",
+   "disposition": "OVR",
+   "outcome": "Clearly trivial",
+   "clearedEvidence": "EV"
+  },
+  {
+   "id": "EXC-0003",
+   "section": "750 - Other Expenses",
+   "variance": "5000",
+   "status": "Adjusted",
+   "disposition": "AUD",
+   "outcome": "Corrected",
+   "clearedEvidence": "EV"
+  },
+  {
+   "id": "EXC-0004",
+   "section": "750 - Other Expenses",
+   "variance": "900",
+   "status": "Cleared",
+   "disposition": "Further Evidence",
+   "outcome": "No error",
+   "clearedEvidence": "EV"
+  },
+  {
+   "id": "EXC-0005",
+   "section": "750 - Other Expenses",
+   "variance": "700",
+   "status": "Open",
+   "disposition": "Further Evidence"
+  }
+ ],
+ "outcomes": [
+  "Not corrected. Corrected, profit would be 28,000.00 higher: debit 3100 Retained Earnings, credit 6120 Audit fees (AUD01)",
+  "Not corrected, below clearly trivial",
+  "Corrected (AUD02)",
+  "Not an error",
+  "Open"
+ ],
+ "uncorrected": 28700.0
+}

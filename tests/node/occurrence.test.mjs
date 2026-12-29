@@ -18,7 +18,7 @@ test("the occurrence sheet marks each item and asks about what does not fit", ()
   const items = lib.occurrenceItems(cases.lead, { taxRate: cases.taxRate, yearEnd: cases.yearEnd });
   const found = items.map((item) => ({
     id: item.row.id, marks: lib.OCCURRENCE_MARKS.map(([mark]) => ({ true: "y", false: "n" }[item.marks[mark]] || "-")).join(""),
-    gap: item.gap, open: item.open, proven: item.proven, queries: [...item.queries],
+    gap: item.gap, open: item.open, proven: item.proven, difference: item.difference, result: item.result, queries: [...item.queries],
   }));
   assert.deepEqual(JSON.parse(JSON.stringify(found)), cases.expected);
 });

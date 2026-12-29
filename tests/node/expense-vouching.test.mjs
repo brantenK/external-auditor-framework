@@ -34,7 +34,7 @@ const FUNCTIONS = [
   "taxRateFor", "wpAccountField", "normalizeLeadAccount", "normalizeLeadSheetBlock",
   "wpNum", "figure", "wpMoney", "wpPct", "wpTick", "wpDatList", "vouchingCfg",
   "wpRecalcVat", "wpRowVerified", "wpAccountList", "wpClassTotals", "wpTotals",
-  "wpIsExpenseLead", "wpAccountCode", "wpAccountName", "wpGlLines", "wpSourceRowKey", "wpFindGlLine",
+  "wpIsExpenseLead", "wpAccountCode", "wpAccountName", "wpGlLines", "wpMonthsHtml", "currencyCodeFor", "wpF", "wpSourceRowKey", "wpFindGlLine",
   "wpRound2", "wpGlAmount", "wpGlVat", "wpLedgerRowFromGl", "wpSectionSamples", "wpSampleAccountCode",
   "wpHasCaptured", "wpSampleLedgerRow", "wpGlLedgerRow", "wpRowKeys", "wpClassLetter", "wpClassAccountCodes",
   "wpSyncExpenseClasses", "wpClassGlLines", "wpClassStatus", "wpPerformanceMateriality",
