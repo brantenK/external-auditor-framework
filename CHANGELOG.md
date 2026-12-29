@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- **Do the work on the working paper:** every section has a Work to do page with its procedures, what was found, the evidence and the conclusion. Add a document there and it becomes the evidence. A procedure counts as tested only once it has evidence, and until then it is kept as in progress. The list of papers shows how far each one is.
+- **Check totals and names:** Sign-off runs the two checks that need a result file, on every section's working paper, and keeps the results in `07_Review_Closeout/checks`. A person still records each outcome. Agents and scripts can use `run-review-checks`.
+- **Sealed files can be read:** the working papers of a sealed file open as they were signed, with nothing to type in. They used to show only a message.
 - **Bring in client records by choosing a file:** Data has one place for the trial balance, the general ledger, last year's trial balance and the customer or supplier ageing. Choose or drop an Excel or CSV file, check the row count, totals and first lines, then bring it in. The original is kept in `01_Source_Data`. Once the trial balance and the ledger are both in, they are compared straight away.
 - **Replacing a wrong or corrected file:** a corrected file for the same period can take the place of the earlier one, with a reason. The earlier one stays on file and in the history. Comparatives carried forward from last year's file can't be replaced.
 - **Samples from the ledger:** choose a section, tick its accounts and pick from their postings, or use a list from the client. The app shows how many items there are and what they add up to. The population used to be typed in as code.
@@ -28,6 +31,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Country:** can be chosen for a new file and changed in the engagement profile.
 
 ### Changed
+- **Sign-off says what is left in plain words:** the list is grouped by planning, papers, exceptions, completion and checks, one line for each paper, and each line opens the right place. It used to list every code separately.
+- **One way to start next year's file:** the form says what is carried over and what starts empty.
 - **New items before sign-off:** a control relied on needs a recorded test with a result, a recorded service organisation needs evidence and a conclusion, each control weakness needs the auditor's decision, and a South African file needs the auditor's record on reportable irregularities. Files already reviewed, signed or sealed are not affected.
 - **Agents can't record the auditor's decisions:** `update_planning` and `update_completion` refuse the opinion and its basis, whether a weakness is significant and whether an irregularity is reportable.
 - **South African files default to rand** when no currency is given.

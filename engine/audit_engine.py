@@ -14,6 +14,7 @@ import hashlib
 import io
 import json
 import sys
+import tempfile
 if sys.platform == "win32":
     import msvcrt
 else:
@@ -7583,6 +7584,60 @@ def export_wp(folder: str, section_code: str, out_path: str = "", template_mode:
     }
 
 
+def run_review_checks(folder: str, contexts: dict | None = None) -> dict:
+    """Check that the totals add up and that no other client's name appears, on every section's working paper.
+
+    Writes one result file for each check into the close-out folder, which is what checklist
+    items SR-03 and SR-04 ask for. Nothing is marked as passed here: a person records that.
+    """
+    wp_export_mod = _load_wp_export()
+    child = engagement_dir(folder)
+    ensure_writable(child)
+    eng = read_engagement(child)
+    firm_name, client, others = _firm_and_other_clients(eng)
+    figures = _export_figures(child, eng)
+    codes = [str(sec.get("code") or "").strip() for sec in eng.get("sections") or []
+             if isinstance(sec, dict) and sec.get("scoped") is not False and sec.get("dormantTemplate") is not True]
+    codes = [code for code in codes if code]
+    if not codes:
+        raise EngineError("There are no working papers to check yet. Fill the lead sheets first.")
+    casts, names = [], []
+    with tempfile.TemporaryDirectory(prefix="eaf-checks-") as temp:
+        for index, code in enumerate(codes):
+            path = wp_export_mod.export_working_paper_xlsx(
+                eng, code, Path(temp) / f"check-{index}.xlsx", firm_name=firm_name,
+                context=(contexts or {}).get(code), figures=figures)
+            cast = wp_export_mod.verify_workbook_casts(path)
+            scan = wp_export_mod.scan_workbook_stale_names(path, allowed_client_name=client, forbidden_terms=others or None)
+            casts.append({"section": code, "ok": cast["ok"], "issues": cast["issues"],
+                          "formulaCount": cast["formulaCount"], "totalRowsChecked": cast["totalRowsChecked"]})
+            names.append({"section": code, "ok": scan["ok"], "hits": scan["hits"]})
+    out_dir = child / "07_Review_Closeout" / "checks"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stamp, ran_at, results = _stamp(), now_local(), {}
+    for key, rows in (("cast", casts), ("stale_name", names)):
+        target = out_dir / f"{key}-{stamp}.json"
+        save_json(target, {
+            "check": key, "ok": all(row["ok"] for row in rows), "ranAt": ran_at, "engagementId": eng["id"],
+            "revision": eng["revision"], "namesLookedFor": others if key == "stale_name" else None, "sections": rows,
+        })
+        results[key] = {
+            "ok": all(row["ok"] for row in rows), "checkRef": target.relative_to(child).as_posix(), "sections": len(rows),
+            "problems": [{"section": row["section"], "problems": row.get("issues") or [
+                f"{hit['sheet']}!{hit['cell']}: {hit['term']}" for hit in row.get("hits") or []]} for row in rows if not row["ok"]],
+        }
+    results["cast"]["totalRowsChecked"] = sum(row["totalRowsChecked"] for row in casts)
+    results["stale_name"]["namesLookedFor"] = len(others)
+    append_history(child, {
+        "phase": "08 - Review", "actor": "External Auditor Framework", "action": "Ran the review checks",
+        "summary": f"Totals: {'passed' if results['cast']['ok'] else 'problems found'}. "
+                   f"Other clients' names: {'none found' if results['stale_name']['ok'] else 'found'}. "
+                   f"{len(codes)} section(s) checked. No audit record was changed.",
+        "sources": [results["cast"]["checkRef"], results["stale_name"]["checkRef"]],
+    })
+    return {"ok": True, **results, "revision": read_engagement(child)["revision"]}
+
+
 def export_client_request(folder: str, out_path: str = "") -> dict:
     """Export a client-safe evidence/confirmation request workbook and verify zero internal leaks."""
     wp_export_mod = _load_wp_export()
@@ -8125,6 +8180,9 @@ def main():
     sub.add_parser("describe-all", help="Read every engagement summary as JSON for the local app and CLI")
     p_wf = sub.add_parser("workflow-status", help="Evaluate the 10-phase ISA audit workflow state machine")
     p_wf.add_argument("--folder", required=True)
+    p_rc = sub.add_parser("run-review-checks", help="Check totals and other clients' names on every section's working paper")
+    p_rc.add_argument("--folder", required=True)
+
     p_cr = sub.add_parser("closeout-readiness", help="Evaluate engagement close-out readiness gates")
     p_cr.add_argument("--folder", required=True)
     p_lcp = sub.add_parser("list-checkpoints", help="List HITL approval checkpoints for an engagement")
@@ -8419,6 +8477,11 @@ def run(args):
         }, ensure_ascii=False))
     elif args.cmd == "workflow-status":
         print(json.dumps(workflow_status_payload(args.folder), indent=2, ensure_ascii=False))
+    elif args.cmd == "run-review-checks":
+        contexts = {} if sys.stdin.isatty() else json.loads(sys.stdin.buffer.read().decode("utf-8-sig") or "{}")
+        res = run_review_checks(args.folder, contexts)
+        sync_all(DEFAULT_APP_DIR, DEFAULT_SYNC_DIR)
+        print(json.dumps(res, indent=2, ensure_ascii=False))
     elif args.cmd == "closeout-readiness":
         print(json.dumps(closeout_readiness_payload(args.folder), indent=2, ensure_ascii=False))
     elif args.cmd == "list-checkpoints":
