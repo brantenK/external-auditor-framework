@@ -11,7 +11,7 @@ const names = fs.readdirSync(flowsDir).filter((name) => name.endsWith(".mjs")).m
   .filter((name) => !wanted.length || wanted.includes(name)).sort();
 fs.mkdirSync(OUT, { recursive: true });
 
-const runs = await Promise.all(names.map(async (name) => {
+const runOne = async (name) => {
   const flow = await import(pathToFileURL(path.join(flowsDir, `${name}.mjs`)).href);
   try {
     return await flow.default();
@@ -19,7 +19,11 @@ const runs = await Promise.all(names.map(async (name) => {
     console.log(`FAIL ${name} · did not finish: ${error.stack || error}`);
     return { name, steps: [{ label: "did not finish", ok: false }], problems: [], timings: {} };
   }
-}));
+};
+// The large ledger is timed, so it runs before the others and has the machine to itself.
+const runs = [];
+if (names.includes("large")) runs.push(await runOne("large"));
+runs.push(...await Promise.all(names.filter((name) => name !== "large").map(runOne)));
 
 let failed = 0;
 for (const run of runs) {

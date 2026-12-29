@@ -84,11 +84,12 @@ const eafWpTemplates = (function () {
 
   function wpCurPrefix(sym) {
     const s = String(sym || "$").trim() || "$";
-    return /[A-Za-z]$/.test(s) ? s + " " : s;
+    return s.length > 1 && /[A-Za-z]$/.test(s) ? s + " " : s;
   }
 
   function wpFmtCur(value, sym) {
-    return wpCurPrefix(sym) + wpMoney(value);
+    const n = Number(value);
+    return n < 0 ? `(${wpCurPrefix(sym)}${wpMoney(Math.abs(n))})` : wpCurPrefix(sym) + wpMoney(value);
   }
 
   function wpPctSafe(numerator, denominator) {
@@ -1609,7 +1610,7 @@ const eafWpTemplates = (function () {
       <div class="card wp750-card">
         <div class="wp750-schedule-title">
           <div>
-            <h2 class="card-title">${esc(ref)} &middot; Schedule worktable</h2>
+            <h2 class="card-title">Schedule lines</h2>
             <div class="card-sub">Structured fields from schedule definition (${fields.length} columns). Formulas recalculate automatically.</div>
           </div>
           <button type="button" class="btn btn-sm" data-wp-add-sched-row="1">+ Add row</button>
@@ -1677,7 +1678,7 @@ const eafWpTemplates = (function () {
       <div class="card wp750-card">
         <div class="wp750-schedule-title">
           <div>
-            <h2 class="card-title">Independent 3-block Testing &amp; Verification</h2>
+            <h2 class="card-title">Items tested</h2>
             <div class="card-sub">1 Ledger / source row &rarr; 2 Supporting document(s) captured independently (proformas &amp; missing docs excluded from verification credit) &rarr; 3 Work done &amp; exception link.</div>
           </div>
           <button type="button" class="btn btn-sm" data-wp-add-test-row="1">+ Add test row</button>

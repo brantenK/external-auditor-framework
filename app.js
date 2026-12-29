@@ -2920,7 +2920,7 @@ let groupActorName = '';
           <tbody>${open.map((row) => `<tr>
             <td>${label(row)}</td>
             <td class="num">${moneyCell(row.balance)}</td>
-            <td>${suggestions.get(row.accountCode) ? `${esc(tbSectionLabel(suggestions.get(row.accountCode).section))}<div class="field-hint">${esc(suggestions.get(row.accountCode).basis)}</div>` : "Not clear from the name"}</td>
+            <td title="${esc(suggestions.get(row.accountCode)?.basis || "")}">${suggestions.get(row.accountCode) ? esc(tbSectionLabel(suggestions.get(row.accountCode).section)) : "Not clear from the name"}</td>
             <td><select class="select-input" data-map-account="${esc(row.accountCode)}" aria-label="Section for ${esc(row.accountCode)}"><option value="">Choose a section</option>${options}</select></td>
             <td><div class="leave-out"><input class="input" placeholder="Reason" data-exclude-reason="${esc(row.accountCode)}" aria-label="Reason for leaving out ${esc(row.accountCode)}" />
               <button type="button" class="btn btn-sm" data-exclude-account="${esc(row.accountCode)}">Leave out</button></div></td>
@@ -7313,7 +7313,7 @@ let groupActorName = '';
       </div>`}
       <div class="paper-facts">
         ${progress.total ? `<span><strong>${progress.done} of ${progress.total}</strong> procedures done</span>` : ""}
-        ${hasOwnLead ? `<span>${(block.accounts || []).length} accounts, <strong>${esc(formatMoney2(totals.total, eng))}</strong></span>
+        ${hasOwnLead ? `<span>${(block.accounts || []).length} account${(block.accounts || []).length === 1 ? "" : "s"}, <strong>${esc(formatMoney2(totals.total, eng))}</strong></span>
           ${totals.documents ? `<span>${totals.documents} documents, ${wpPct(totals.pct)} of the balance</span>` : ""}` : ""}
         ${parentInfo ? `<span>Part of ${esc(schemeRefForArea(areaDef.linkedTo))}${parentInfo.totalCy == null ? "" : `, ${esc(formatMoney2(parentInfo.totalCy, eng))}`}</span>` : ""}
         ${areaDef && ((areaDef.isaRefs || []).length || (areaDef.accountingRefs || []).length) ? `<span class="paper-standards" title="Standards that apply">${esc([...(areaDef.isaRefs || []), ...(areaDef.accountingRefs || [])].join(", "))}</span>` : ""}
@@ -7587,7 +7587,7 @@ let groupActorName = '';
       </div>`;
     }).join("");
     return `<div class="card wp750-card wp-recorded-work" id="wpRecordedWork">
-      <h2 class="card-title">${esc(sectionRef)} &middot; Recorded so far</h2>
+      <h2 class="card-title">Recorded so far</h2>
       <p class="card-sub">What has been filled in on this section's schedules.</p>
       ${scheduleCards}
       ${conclusion ? `<p class="wp750-note"><strong>Section conclusion:</strong> ${esc(conclusion)}</p>` : ""}
@@ -7903,7 +7903,7 @@ let groupActorName = '';
     container.innerHTML = `
       ${wpHeader(eng, block, def, null)}
       <div class="card wp750-card">
-        <h2 class="card-title">${esc(ref)} &middot; Procedures &amp; risk</h2>
+        <h2 class="card-title">Procedures &amp; risk</h2>
         <div class="wp750-row2">
           <div class="wp750-block"><div class="wp750-block-label">Procedure</div><textarea class="wp750-textarea" rows="2" data-wp-block-prop="procedure" aria-label="Procedure">${esc(block.procedure || "")}</textarea></div>
           <div class="wp750-block"><div class="wp750-block-label">Audit risk</div><textarea class="wp750-textarea" rows="2" data-wp-block-prop="risk" aria-label="Audit risk">${esc(block.risk || "")}</textarea></div>
@@ -8306,7 +8306,7 @@ let groupActorName = '';
     container.innerHTML = `
       ${wpHeader(eng, block, def, null)}
       <div class="card wp750-card">
-        <h2 class="card-title">${esc(ref)} &middot; Current against prior year by account${block.branchAnalytical ? " and branch" : ""}</h2>
+        <h2 class="card-title">Current against prior year by account${block.branchAnalytical ? " and branch" : ""}</h2>
         <div class="table-scroll"><table class="wp750-table">
           <thead><tr><th>Account</th><th>Account name</th><th>Branch</th><th class="num">${esc(yearLabel(eng))}</th><th class="num">${esc(yearLabel(eng, -1))}</th><th class="num">Movement</th><th class="num">Movement %</th><th>Above PM?</th><th style="width:230px">Commentary</th></tr></thead>
           <tbody>
@@ -8331,7 +8331,7 @@ let groupActorName = '';
     container.innerHTML = `
       ${wpHeader(eng, block, def, null)}
       <div class="card wp750-card">
-        <h2 class="card-title">${esc(ref)} &middot; Index of class schedules</h2>
+        <h2 class="card-title">Index of class schedules</h2>
         <div class="card-sub">One Substantive Vouching Schedule schedule per class. Document counts are what has actually been captured.</div>
         <div class="table-scroll"><table class="wp750-table wp750-register">
           <thead><tr><th style="width:34px">#</th><th>Expense class</th><th class="num">${esc(yearLabel(eng))}</th><th style="width:110px">Schedule</th><th>Basis of selection</th><th class="num" style="width:76px">Documents</th><th style="width:170px">Status</th></tr></thead>
@@ -8361,7 +8361,7 @@ let groupActorName = '';
       <div class="card wp750-card wp750-schedule">
         <div class="wp750-schedule-title">
           <div>
-            <h2>${esc(cls.ref)} &middot; Expense class schedule &mdash; ${esc(cls.class)}</h2>
+            <h2>${esc(cls.ref)} &middot; ${esc(cls.class)}</h2>
             <div class="card-sub">Substantive Vouching Schedule &middot; three tables: general ledger &rarr; supporting document &rarr; work done &middot; class total ${esc(currencySymbolFor(eng))} ${wpMoney(t.cy)} current year, ${esc(currencySymbolFor(eng))} ${wpMoney(t.py)} prior year</div>
           </div>
           <span class="wp750-draft">DRAFT</span>
@@ -8512,7 +8512,7 @@ let groupActorName = '';
     container.innerHTML = `
       ${wpHeader(eng, block, def, null)}
       <div class="card wp750-card">
-        <h2 class="card-title">${esc(ref)} &middot; Intercompany charges &mdash; charge, agreement, counterparty income</h2>
+        <h2 class="card-title">Intercompany charges : charge, agreement and the other company's income</h2>
         <div class="table-scroll"><table class="wp750-table">
           <thead><tr><th>Counterparty / branch</th><th>Account</th><th class="num">Charge per ledger</th><th>Agreement</th><th class="num">Counterparty income</th><th>Agrees</th><th>Arm's length</th><th>Status</th></tr></thead>
           <tbody>
@@ -8544,7 +8544,7 @@ let groupActorName = '';
     container.innerHTML = `
       ${wpHeader(eng, block, def, null)}
       <div class="card wp750-card">
-        <h2 class="card-title">${esc(ref)} &middot; Population tied to the trial balance, account by account</h2>
+        <h2 class="card-title">Population tied to the trial balance, account by account</h2>
         <div class="table-scroll"><table class="wp750-table">
           <thead><tr><th>Account</th><th>Account name</th><th>Branch</th><th class="num">TB current year</th><th class="num">TB prior year</th><th class="num">Ledger lines held</th><th class="num">GL lines</th><th class="num">Difference</th><th>Status</th></tr></thead>
           <tbody>
@@ -8629,7 +8629,7 @@ let groupActorName = '';
     container.innerHTML = `
       ${wpHeader(eng, block, def, null)}
       <div class="card wp750-card">
-        <h2 class="card-title">${esc(ref)} &middot; Cut-off</h2>
+        <h2 class="card-title">Cut-off</h2>
         <div class="table-scroll"><table class="wp750-table">
           <thead><tr><th>Account</th><th>Account name</th><th class="num">Lines tested</th><th>Earliest date</th><th>Latest date</th><th class="num">Dated after year end</th><th>Finding</th></tr></thead>
           <tbody>
@@ -8666,7 +8666,7 @@ let groupActorName = '';
     container.innerHTML = `
       ${wpHeader(eng, block, def, null)}
       <div class="card wp750-card">
-        <h2 class="card-title">${esc(ref)} &middot; Journals in the population</h2>
+        <h2 class="card-title">Journals in the population</h2>
         <div class="table-scroll"><table class="wp750-table">
           <thead><tr><th>Module</th><th class="num">Lines</th><th class="num">Value excl VAT</th><th>Treatment</th></tr></thead>
           <tbody>
@@ -8726,7 +8726,7 @@ let groupActorName = '';
     container.innerHTML = `
       ${wpHeader(eng, block, def, null)}
       <div class="card wp750-card">
-        <h2 class="card-title">${esc(ref)} &middot; Classification findings carried from ${esc((def.workingPapers.find((w) => w.key === "schedules") || {}).ref || "")}</h2>
+        <h2 class="card-title">Classification findings carried from ${esc((def.workingPapers.find((w) => w.key === "schedules") || {}).ref || "")}</h2>
         <div class="table-scroll"><table class="wp750-table">
           <thead><tr><th>Schedule</th><th>Date</th><th>Description</th><th class="num">Amount</th><th>Finding</th><th>Cleared?</th></tr></thead>
           <tbody>
@@ -8771,7 +8771,7 @@ let groupActorName = '';
     container.innerHTML = `
       ${wpHeader(eng, block, def, null)}
       <div class="card wp750-card">
-        <h2 class="card-title">${esc(ref)} &middot; Conclusion &mdash; ${esc(activeLeadSheet)}</h2>
+        <h2 class="card-title">Conclusion</h2>
         <textarea class="wp750-textarea wp750-conclusion-text" data-wp-overall rows="8" placeholder="Recorded when the working papers are complete" aria-label="Section conclusion">${esc(block.conclusion || "")}</textarea>
         <div class="wp750-band" style="margin-top:14px">
           <div class="wp750-band-row"><span>Total value as per annual financial statements</span><strong>${wpMoney(totals.total)}</strong><span class="wp750-band-tick">${wpTick("AFS", activeLeadSheet)}</span></div>

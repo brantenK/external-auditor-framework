@@ -190,7 +190,7 @@ Both show the fictional **Apex Widgets Ltd, FY2026**.
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────┐
-│  Browser UI (index.html, app.js, styles.css)                         │
+│  Browser UI (index.html, app.js, styles.css, theme.css)              │
 │  · Dual CaseWare / International toggle   · Live Agent telemetry bar │
 │  · Next step, five stages and sign-off    · Work saves itself        │
 └──────────────────────────┬───────────────────────────────────────────┘
