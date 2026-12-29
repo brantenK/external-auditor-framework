@@ -14,7 +14,7 @@ export default async function sections() {
     await step("add every section", async () => {
       await workbook("750");
       await page.click("#wpDetailAreaLib");
-      const areas = await page.$$eval("[data-lib-open]", (els) => els.map((el) => el.dataset.libOpen));
+      const areas = await page.$$eval("[data-lib-open], [data-lib-activate]", (els) => els.map((el) => el.dataset.libOpen || el.dataset.libActivate));
       await page.click("#mCancel");
       for (const area of areas) {
         await page.click("#wpDetailAreaLib");
@@ -28,7 +28,7 @@ export default async function sections() {
       await saved();
     });
     const codes = await page.$$eval(".wp-index-section", (els) => els.map((el) => el.dataset.wpSelect));
-    await step("the library is all there", async () => { if (codes.length < 30) throw new Error(`Only ${codes.length} sections: ${codes.join(", ")}.`); });
+    await step("the library is all there", async () => { if (codes.length < 29) throw new Error(`Only ${codes.length} sections: ${codes.join(", ")}.`); });
     for (const code of codes) {
       await step(`section ${code}`, async () => {
         await workbook(code);

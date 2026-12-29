@@ -85,6 +85,12 @@ export async function openBrowser(name, { width = 1366, height = 768, papers = "
     const said = `${msg.text()} ${msg.location().url || ""}`;
     if (!expected.some((pattern) => pattern.test(said))) run.problems.push(`console: ${said}`);
   });
+  // What the server said when it refused something, beside the bare status in the console.
+  page.on("response", async (res) => {
+    if (res.status() < 400 || !res.url().includes("/api/") || expected.some((pattern) => pattern.test(`${res.status()} ${res.url()}`))) return;
+    const said = await res.json().then((body) => body?.error?.message, () => "");
+    if (said) console.log(`${name}: ${res.status()} ${new URL(res.url()).pathname}: ${said}`);
+  });
   let shots = 0;
   const shot = async (label, options = {}) => {
     shots += 1;
