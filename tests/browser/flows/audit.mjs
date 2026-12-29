@@ -11,7 +11,7 @@ export default async function audit() {
   const app = await startApp();
   const ui = await openBrowser("audit");
   const { page, step, shot, time } = ui;
-  ui.expect(/422 .*\/api\/op/);
+  ui.expect(/422 .*\/import\?/);
   const nav = (group) => page.click(`.nav-tab[data-group="${group}"]`);
   const hub = (tab) => page.click(`#hubBar [data-tab="${tab}"]`);
   const quiet = () => page.evaluate(() => { document.getElementById("toast").textContent = ""; });
@@ -161,8 +161,11 @@ export default async function audit() {
       await page.selectOption("#dataSampleSection", "750");
       await page.waitForSelector("[data-sample-account]");
     });
-    await step("escape closes a dialog", async () => {
+    await step("escape asks before losing what was chosen", async () => {
+      let asked = "";
+      page.once("dialog", (box) => { asked = box.message(); return box.accept(); });
       await page.keyboard.press("Escape");
+      if (!/lose what you typed/.test(asked)) throw new Error("Escape closed a changed form without asking.");
       const open = await page.evaluate(() => !document.getElementById("modalBackdrop").classList.contains("hidden"));
       if (open) { await page.click("#mClose"); throw new Error("Escape did not close the dialog."); }
     });
