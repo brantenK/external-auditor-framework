@@ -2368,7 +2368,7 @@ th {
 @media (prefers-reduced-motion: reduce) { .record-fold > summary::before { transition: none; } }
 #toast a { color: inherit; font-weight: 700; text-underline-offset: 3px; white-space: nowrap; }
 .sample-tests td { vertical-align: middle; }
-.sample-tests { table-layout: fixed; min-width: 700px; }
+.sample-tests { table-layout: fixed; min-width: 640px; }
 .sample-tests th:nth-child(1) { width: 23%; }
 .sample-tests th:nth-child(2) { width: 14%; }
 .sample-tests th:nth-child(3) { width: 13%; }
