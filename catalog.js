@@ -1740,6 +1740,17 @@
     return account;
   }
 
+  /** Put a new trial balance figure on a lead sheet account, keeping the journals already added to it. */
+  function setLeadSheetBalance(lead, account, balance) {
+    const before = given(account.cy) ? account.cy : account.final;
+    const unadjusted = cents(balance);
+    const now = cents(unadjusted + (Number(account.adjustments) || 0));
+    if (given(account.unadjusted)) account.unadjusted = unadjusted;
+    if (given(account.final)) account.final = now;
+    account.cy = now;
+    if (given(lead.totalCy)) lead.totalCy = cents(Number(lead.totalCy) + now - (Number(before) || 0));
+  }
+
   /**
    * Fill the lead sheets from the imported trial balance.
    *
@@ -1756,9 +1767,18 @@
     sections.forEach((section) => {
       const lead = section && section.leadSheet;
       ((lead && lead.accounts) || []).forEach((account) => {
-        const row = account && imported.get(accountKey(account.code || account.accountCode));
+        const key = account && accountKey(account.code || account.accountCode);
+        const row = account && imported.get(key);
+        if (!row && key && (options.replaceBalances || []).some((item) => item.section === section.code && item.accounts.map(accountKey).includes(key))) {
+          setLeadSheetBalance(lead, account, 0); // no longer in the client's trial balance
+          updated.push({ accountCode: account.code || account.accountCode, section: section.code });
+        }
         if (!row) return;
         let changed = false;
+        if (options.replaceBalances && options.replaceBalances.some((item) => item.section === section.code && item.accounts.map(accountKey).includes(accountKey(account.code || account.accountCode)))) {
+          setLeadSheetBalance(lead, account, row.unadjustedBalance);
+          changed = true;
+        }
         if (!given(account.unadjusted) && !Number(account.cy) && !given(account.final) && Number(row.unadjustedBalance)) {
           account.cy = cents(row.unadjustedBalance);
           if (given(lead.totalCy)) lead.totalCy = cents(Number(lead.totalCy) + account.cy);

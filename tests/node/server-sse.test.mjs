@@ -336,6 +336,30 @@ test("HTTP hardening enforces Origin checks, JSON Content-Type, and rejects inva
       assert.equal(body.error?.code, "EORIGIN");
     }
 
+    // The routes that take a file as it is, and so have no JSON content type to protect them.
+    const made = await fetch(`${baseUrl}/api/engagements`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clientName: "Harbour Foods", shortName: "Harbour", fy: "2026" }),
+    });
+    const { engagement } = await made.json();
+    assert.ok(engagement?.id, `the client should be created, got ${made.status}`);
+    const listFiles = () => fs.readdirSync(tmp, { recursive: true }).map(String).filter((name) => /planted/.test(name));
+    for (const badOrigin of ["https://evil.example", "null"]) {
+      for (const route of ["import?kind=tb&name=planted.csv&commit=1", "files?name=planted.csv"]) {
+        for (const type of ["text/plain", "text/csv", "application/octet-stream"]) {
+          const res = await fetch(`${baseUrl}/api/engagements/${encodeURIComponent(engagement.id)}/${route}`, {
+            method: "POST",
+            headers: { "Origin": badOrigin, "Content-Type": type },
+            body: "accountCode,accountName,debit,credit\n1000,Bank,5,0\n3000,Equity,0,5\n",
+          });
+          assert.equal(res.status, 403, `${route} from ${badOrigin} as ${type}`);
+          assert.equal((await res.json()).error?.code, "EORIGIN");
+        }
+      }
+    }
+    assert.deepEqual(listFiles(), [], "a refused file is not kept");
+
     for (const goodOrigin of [`http://127.0.0.1:${port}`, `http://localhost:${port}`, `http://[::1]:${port}`]) {
       const res = await fetch(`${baseUrl}/api/preferences`, {
         method: "PUT",
