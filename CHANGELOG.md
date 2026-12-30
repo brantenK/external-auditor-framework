@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-30
+
+A full audit now runs on screen, from an empty app to a sealed file, and every working paper opens and behaves like the Excel workbook it is saved as.
+
+**Before you update**
+- Once this version has saved a file, versions up to 1.2.0 can't open it. Keep a copy of your data folder first, and update every computer that shares a client folder together.
+- Coming from 1.2.0 or older, copy your `data` folder into the new folder. See "Update to a newer version" in the README.
+- It has been tested with made-up clients on Windows, macOS and Linux. Try it on a file you have already finished before you rely on it.
+
 ### Added (working papers)
 - **A working paper opens as a workbook:** the paper on screen is the workbook it is saved as, with column letters, row numbers, sheet tabs with the same names and order, a formula bar and the paper's own heading on every sheet. Type in a cell, move with the arrow keys, Tab and Enter, copy and paste to and from Excel, fill down, undo, and widen a column. A total shows its formula, and a reference to another sheet opens it. A cell with a pale blue edge can be typed in. Any other cell says where its figure comes from. Lines marked + are for new entries, and the Excel file leaves them out while they are empty.
 - **The forms are still there:** choose Form beside Workbook at the top of a paper. The choice is remembered.
@@ -223,7 +232,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - No firm-specific, client-specific, or training-material provenance metadata.
 - No hardcoded personal paths, legacy migration scripts, or single-platform lock dependencies.
 
-[Unreleased]: https://github.com/brantenK/external-auditor-framework/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/brantenK/external-auditor-framework/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/brantenK/external-auditor-framework/compare/v1.2.0...v2.0.0
 [1.2.0]: https://github.com/brantenK/external-auditor-framework/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/brantenK/external-auditor-framework/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/brantenK/external-auditor-framework/compare/v1.0.0...v1.1.0

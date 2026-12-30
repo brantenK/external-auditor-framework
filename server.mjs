@@ -102,7 +102,7 @@ const SERVER_ENV = {
   ...(CLI_OPTIONS.port ? { EAF_PORT: String(CLI_OPTIONS.port) } : {}),
 };
 const PATHS = resolveWorkspace(RELEASE_DIR, SERVER_ENV);
-const VERSION = "1.2.0";
+const VERSION = "2.0.0";
 const JSON_LIMIT = 2 * 1024 * 1024;
 const FILE_LIMIT = 25 * 1024 * 1024;
 

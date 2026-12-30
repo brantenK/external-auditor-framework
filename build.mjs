@@ -389,7 +389,7 @@ const totalBytes = written.reduce((n, w) => n + w.bytes, 0);
 
 const manifest = {
   app: "external-auditor-framework",
-  version: "1.2.0",
+  version: "2.0.0",
   schema: 1,
   buildId,
   builtAt: formatStamp(),
@@ -405,7 +405,7 @@ const manifest = {
 };
 writeFileSync(join(outDir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
 
-console.log(`External Auditor Framework 1.2.0 release -> ${outDir}`);
+console.log(`External Auditor Framework 2.0.0 release -> ${outDir}`);
 console.log(`  build ${buildId}${complete ? "" : "   *** INCOMPLETE BUILD ***"}`);
 console.log(`  files: ${written.length} (${fmt(totalBytes)}), manifest.json written`);
 if (remoteRefs.length || violations.length) {
