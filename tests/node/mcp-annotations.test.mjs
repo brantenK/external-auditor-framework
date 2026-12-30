@@ -177,7 +177,7 @@ test("initialize negotiates 2025-06-18, 2025-03-26 and 2024-11-05 and falls back
       const init = await mcp.request("initialize", { protocolVersion: version, capabilities: {}, clientInfo: { name: "proto-test", version: "1.0.0" } });
       assert.equal(init.protocolVersion, version, `server should echo supported version ${version}`);
       assert.equal(init.serverInfo.name, "external-auditor-mcp");
-      assert.equal(init.serverInfo.version, "1.2.0");
+      assert.equal(init.serverInfo.version, "2.0.0");
     }
     const future = await mcp.request("initialize", { protocolVersion: "2099-01-01", clientInfo: { name: "proto-test", version: "1.0.0" } });
     assert.equal(future.protocolVersion, "2025-06-18", "unsupported versions fall back to the latest supported version");
@@ -195,7 +195,7 @@ test("server.json is registry-ready and matches package.json without claiming an
   assert.equal(serverJson.name, "io.github.brantenK/external-auditor-framework");
   assert.match(serverJson.name, /^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/);
   assert.equal(serverJson.version, pkg.version);
-  assert.equal(serverJson.version, "1.2.0");
+  assert.equal(serverJson.version, "2.0.0");
   assert.ok(serverJson.description.length >= 1 && serverJson.description.length <= 100);
   assert.equal(serverJson.repository.url, "https://github.com/brantenK/external-auditor-framework");
   assert.equal(serverJson.repository.source, "github");

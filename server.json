@@ -3,7 +3,7 @@
   "name": "io.github.brantenK/external-auditor-framework",
   "title": "External Auditor Framework",
   "description": "Local-first ISA audit working-paper workbench with a built-in MCP server for AI audit agents.",
-  "version": "1.2.0",
+  "version": "2.0.0",
   "websiteUrl": "https://github.com/brantenK/external-auditor-framework#readme",
   "repository": {
     "url": "https://github.com/brantenK/external-auditor-framework",

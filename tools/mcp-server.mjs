@@ -329,7 +329,7 @@ function mcpApplyVouching(lead, eng, updates) {
   return results;
 }
 
-const SERVER_INFO = { name: "external-auditor-mcp", version: "1.2.0" };
+const SERVER_INFO = { name: "external-auditor-mcp", version: "2.0.0" };
 /** Latest MCP protocol revision this server implements. */
 const PROTOCOL_VERSION = "2025-06-18";
 /** Protocol revisions accepted during `initialize` (newest first). */
